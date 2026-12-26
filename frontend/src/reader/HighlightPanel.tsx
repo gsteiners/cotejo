@@ -3,6 +3,7 @@ import { Chip, find, isCode, isEssential, keyOf, pathOf } from '../codes/shared'
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
 import { ErrorNote } from '../ui';
+import { CropPicture } from './CropPicture';
 
 export const placeLabel = (h: Highlight, file: WorkFile) =>
   h.page_label ? `p. ${h.page_label}` : file.format === 'pdf' && h.page_num ? tr`p. ${h.page_num} do PDF` : file.format.toUpperCase();
@@ -77,6 +78,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
       <div className="overflow-y-auto flex-1 p-3 space-y-4">
         <p className="text-xs text-muted">{essential ? '★ ' : ''}{HIGHLIGHT_KINDS[h.kind]} · {placeLabel(h, file)}{h.review === 'todo' ? tr` · a rever` : h.kept ? tr` · mantido na revisão` : ''}{h.waiting ? tr` · ainda não está no Zotero` : ''}</p>
         <ErrorNote>{error}</ErrorNote>
+        {h.area && <div className="border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}><CropPicture id={h.id} area={h.area} width={560} className="max-h-[60vh]" /></div>}
         {h.text && <blockquote className="quote border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}>{h.text}</blockquote>}
         {locked ? (
           <p className="text-xs text-muted">{tr`Este destaque está dentro do arquivo PDF, feito em outro programa, e por enquanto só pode ser visto aqui. Para poder mudá-lo, importe as anotações do arquivo no Zotero e depois sincronize.`}</p>
@@ -113,13 +115,14 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
           <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
           {(h.text || h.comment) && <button className="btn" disabled={busy} onClick={onNote} title={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
           {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
-          {(h.text || h.comment) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
+          {(h.text || h.comment || h.area) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
           <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>
           {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext} title={tr`Tecla G`}>{tr`Juntar com o seguinte…`}</button>}
           <a className="btn" href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })}>{tr`Abrir no Zotero`}</a>
           {!locked && <button className="btn btn-danger" disabled={busy} onClick={onDelete} title={tr`Vai para a lixeira do Zotero (tecla X)`}>{tr`Excluir`}</button>}
         </div>
         {!locked && onText(h) && <p className="text-xs text-muted">{tr`Para mudar o trecho, arraste as pontas dele na página ou marque outro.`}</p>}
+        {!locked && h.area && <p className="text-xs text-muted">{tr`Para mudar o recorte, arraste as bordas dele na página.`}</p>}
       </div>
     </div>
   );

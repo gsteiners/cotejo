@@ -18,7 +18,7 @@ import { MarkLink, linkIn, markLink } from '../reader/links';
 import { ALL_MARKS, DeleteDialog, HighlightList, JoinDialog, MarkFilter, NO_CODE, TO_REVIEW, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
-import type { Target } from '../reader/PdfPages';
+import { LEAST, Target } from '../reader/PdfPages';
 import { Peek, usePeek } from '../reader/Peek';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { NotesPanel, markIn, openAddress, useReadingNote } from '../reader/ReadingNote';
@@ -34,7 +34,7 @@ import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
-import { AiSuggestion, BareNote, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
+import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 
 const LAST = 'cotejo.leitor';
@@ -129,7 +129,7 @@ const rangeIn = (written: string | null): Range | null => {
 };
 const showable = (d: WorkFile) => (d.format === 'pdf' && d.found) || (d.format === 'epub' && (d.found || d.status === 'read'));
 type Marks = { items: Highlight[]; undoable: HighlightEdit | null };
-const looks = (h: Highlight) => [h.text, h.comment, h.color, h.kind, h.sort_index].join('|');
+const looks = (h: Highlight) => [h.text, h.comment, h.color, h.kind, h.sort_index, h.area].join('|');
 
 function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, onReread }: {
   work: WorkDetail; marks: Marks; picker: ReactNode; /** Whether a work has a PDF or an EPUB. */ readable: (work: number) => boolean; version: number; onWork: (w: WorkDetail) => void; onMarks: (m: Marks) => void; onReread: () => void;
@@ -407,6 +407,21 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (marked) writeOn(marked);
   };
 
+  /** The mouse draws a rectangle on a page, to keep a map or a table that has no text. */
+  const [cropping, setCropping] = useState(false);
+  const toggleCropping = () => {
+    if (!shown) return;
+    if (cannotCrop) return say(cannotCrop);
+    setSelection(null);
+    setCropping(!cropping);
+  };
+  const crop = (page: number, box: Box) => {
+    if (Math.min(box[2] - box[0], box[3] - box[1]) < LEAST) return say(tr`O recorte é pequeno demais. Desenhe um retângulo maior.`);
+    setCropping(false);
+    mark(() => api.createCrop(shown!.id, { page, box, color: localStorage.getItem(LAST_COLOR) ?? '#ffd400' }), (r) => { setShowHighlights(true); selectMark(r.changed[0], 'stay', true); });
+  };
+  useEffect(() => setCropping(false), [file?.id]);
+
   const changeMark = (body: Parameters<typeof api.updateHighlight>[1]) => {
     const h = marked!;
     if (body.color) localStorage.setItem(LAST_COLOR, body.color);
@@ -560,7 +575,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   /** What is selected as a card: a passage is highlighted first, as the card goes by the highlight. */
   const toCards = () => {
     if (selection) highlight('highlight', undefined, undefined, (h) => { cardOf(h.id); });
-    else if (marked) { if (marked.text || marked.comment) cardOf(marked.id); }
+    else if (marked) { if (marked.text || marked.comment || marked.area) cardOf(marked.id); }
     else if (ticked.length === 1) cardOf(ticked[0]);
     else if (ticked.length) setCarding(ticked);
   };
@@ -583,6 +598,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   /** What is selected goes to the note: a passage is highlighted first, as what is there goes by the highlight. */
   const toNote = async () => {
     if (!selection && !marked) { openNotes(); return readingNote.goOn(); }
+    if (!selection && marked!.area && !marked!.comment) return say(tr`Um recorte só vai para a nota de leitura quando tem um comentário.`);
     opening.current = true;
     let id = !selection && (marked!.text || marked!.comment) ? marked!.id : 0;
     if (selection) await highlight('highlight', undefined, undefined, (h) => { id = h.id; });
@@ -744,7 +760,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     } else if (key === 'g' && marked && !selection && !creating && !fresh && joinable) setJoining({ ids: [marked.id, joinable.id] });
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
-    else if (key === 'escape') { if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
+    else if (key === 'i' && !creating && !fresh && shown) toggleCropping();
+    else if (key === 'escape') { if (cropping) setCropping(false); else if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
     else if (lone && key === 'e') setFromNote(lone.id);
     else if (lone && key === 'x') { if (!lone.is_comment) sayComment(lone, true); }
     else if (absent && key === 'a') createMissing();
@@ -803,6 +820,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const counts: Record<Show, number> = { all: work.citations.length, marked: work.citations.filter(kinds.marked).length, coded: work.citations.filter(kinds.coded).length, doubtful, suggested: work.citations.filter(kinds.suggested).length, nowhere, reviewed: work.citations.filter((c) => c.review).length, sample: work.citations.filter(kinds.sample).length };
   const toCheck = work.citations.filter((c) => !c.review && inMarks.marked.has(c.id)).length;
   const shown = canShow && doc?.id === file.id ? doc : null;
+  const cannotCrop = !shown ? '' : shown.format !== 'pdf' ? tr`Só dá para recortar páginas de PDF.` : !shown.in_zotero ? tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.` : '';
   const byId = useMemo(() => new Map(highlights.map((h) => [h.id, h])), [highlights]);
   const commented = highlights.some((h) => h.document_id === file?.id && h.comment.trim());
   const beside: CommentsShown = {
@@ -824,7 +842,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const aim: number[] | 'selection' | null = selection ? 'selection' : marked ? [marked.id] : ticked.length ? ticked : null;
   const locked = aim === 'selection' ? (shown?.in_zotero ? '' : tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`) : aim && marked?.embedded ? tr`Este destaque está dentro do arquivo PDF, e só pode ser visto.` : '';
   const aimKey = aim === 'selection' ? `${file?.id}:${selection}` : `${aim}`;
-  const aimText = aim === 'selection' ? shown && plainText(pagesOf(shown.id, selection!, version), selection!) : aim && aim.length === 1 && (highlights.find((h) => h.id === aim[0])?.text || marked?.comment);
+  const aimText = aim === 'selection' ? shown && plainText(pagesOf(shown.id, selection!, version), selection!) : aim && aim.length === 1 && (highlights.find((h) => h.id === aim[0])?.text || marked?.comment || (marked?.area && file ? `${HIGHLIGHT_KINDS.image} · ${placeLabel(marked, file)}` : ''));
   // A citation or a comment being written keeps the passage, and the code would take it away.
   useTellReader({
     work: work.id, title: work.title, sequence: !!sequence, busy, error, undo: markIsLast ? { id: all.undoable!.id, label: undoLabel || '' } : null,
@@ -882,6 +900,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         {shown?.format === 'pdf' && <button className="btn" aria-pressed={zoom.fit} onClick={zoom.toggleFit} title={tr`A página ocupa toda a coluna, e acompanha quando ela muda de largura`}>{tr`Ajustar à largura`}</button>}
         {shown && <Appearance look={look} onLook={setLook} epub={shown.format === 'epub'} focus={focus} onFocus={toggleFocus} />}
         {shown && commented && <button className="btn" aria-pressed={showComments} onClick={toggleComments} title={showComments ? tr`Esconder os comentários que estão ao lado da página` : tr`Mostrar seus comentários ao lado da página ou, sem espaço, uma marca na margem`}>{tr`Comentários`}</button>}
+        {shown && !cannotCrop && <button className="btn" aria-pressed={cropping} onClick={toggleCropping} title={tr`Guardar uma área da página como imagem: um mapa, uma tabela, uma gravura (tecla I)`}>{tr`Recortar`}</button>}
         {shown && <DivisionButtons value={division} onChange={divide} />}
         <button className="btn" disabled={!undoLabel || busy} onClick={undo} title={undoLabel ? tr`Desfazer ${undoLabel} (Ctrl+Z)` : tr`Nada para desfazer`}>{tr`Desfazer`}</button>
         {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title={tr`Uma de cada vez, só as citações que caem nos seus destaques`}>{tr`Conferir nos destaques ${toCheck || ''}`}</button>}
@@ -932,9 +951,11 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing ? undefined : over}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping ? undefined : over}
+              cropping={cropping} onCrop={crop} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => changeMark({ box })}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
+          {cropping && <p className={`${BAR} pointer-events-none text-xs`} role="status">{tr`Arraste para desenhar o recorte. Esc desiste.`}</p>}
           {!panel && !writing && selection && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Trecho marcado`}>
               {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /><Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} /></>}
@@ -945,7 +966,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               <Tool picture="close" name={tr`Cancelar (Esc)`} onClick={() => setSelection(null)} />
             </div>
           )}
-          {!panel && !writing && !selection && marked && shown && (
+          {!panel && !writing && !selection && !cropping && marked && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Destaque`}>
               {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} />
                 <Tool picture="star" name={marked.tags.some(isEssential) ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial (tecla S)`} pressed={marked.tags.some(isEssential)} disabled={busy} onClick={() => setEssential([marked.id])} />
@@ -953,6 +974,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               {(!marked.embedded || marked.comment) && <Tool picture="comment" name={marked.embedded ? tr`Ver o comentário (tecla C)` : tr`Comentar (tecla C)`} onClick={comment} />}
               {held && <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => { setSelection(held); setCreating(true); }} />}
               {(marked.text || marked.comment) && <Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />}
+              {marked.area && <Tool picture="card" name={tr`Copiar como cartão (tecla Q)`} disabled={busy} onClick={toCards} />}
               {LINE}
               <Tool picture="panel" name={tr`Abrir o painel, com tudo sobre o destaque`} onClick={() => setPanel(true)} />
               <Tool picture="close" name={tr`Soltar o destaque (Esc)`} onClick={() => select(null, 'stay')} />

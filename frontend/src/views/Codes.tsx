@@ -383,17 +383,19 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
 function Tally({ data, name, asked }: { data: CodedPassages; name: string; asked: string[] }) {
   const [carding, setCarding] = useState(false);
   const { busy, error, run } = useAction();
-  const ids = data.groups.flatMap((g) => g.items).filter((i) => i.text || i.comment).map((i) => i.id);
+  const items = data.groups.flatMap((g) => g.items);
+  const ids = items.filter((i) => i.text || i.comment).map((i) => i.id);
+  const cards = items.filter((i) => i.text || i.comment || i.area).map((i) => Number(i.id.slice(1))); // a crop with no comment has only its picture
   return (
     <>
       <div className="flex items-center gap-3">
-        <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}${ids.length < data.total && tr`; aparecem ${ids.length}`}`}</p>
+        <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}${cards.length < data.total && tr`; aparecem ${cards.length}`}`}</p>
         <HighlightsButton ids={ids.map((i) => Number(i.slice(1)))} origin={name.slice(0, 600)} />
-        <button className="btn" disabled={!ids.length} onClick={() => setCarding(true)} title={tr`Para colar no Excalidraw, com links para voltar aos trechos`}>{tr`Cartões…`}</button>
+        <button className="btn" disabled={!cards.length} onClick={() => setCarding(true)} title={tr`Para colar no Excalidraw, com links para voltar aos trechos`}>{tr`Cartões…`}</button>
         <button className="btn" disabled={busy || !ids.length} title={tr`Os trechos com a referência ABNT, a página, seu comentário e o que cada um cita, num documento do Word`} onClick={() => run(async () => saveFile(`${fileName(name)}.docx`, await api.exportExcerpts(name.slice(0, 300), ids, true)))}>{busy ? tr`Montando…` : tr`Baixar .docx`}</button>
       </div>
       <ErrorNote>{error}</ErrorNote>
-      {carding && <CardsDialog ids={ids.map((i) => Number(i.slice(1)))} asked={asked} onClose={() => setCarding(false)} />}
+      {carding && <CardsDialog ids={cards} asked={asked} onClose={() => setCarding(false)} />}
     </>
   );
 }

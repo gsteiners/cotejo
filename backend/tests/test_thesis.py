@@ -332,7 +332,7 @@ class TestExcerpts(unittest.TestCase):
         self.assertEqual((r["left"], [(w["title"], w["author"], w["year"]) for w in r["works"]]), (1, [("O camarim", "Gilda Reis", 1988)]))
         first, second = r["works"][0]["items"]
         self.assertEqual(first, {
-            "highlight": "HX0", "file": "", "page": 3, "text": "os aprendizes trabalhavam dez horas", "comment": "", "color": "#ffd400", "codes": ["som/palco"],
+            "highlight": "HX0", "file": "", "page": 3, "id": ids[0], "area": None, "text": "os aprendizes trabalhavam dez horas", "comment": "", "color": "#ffd400", "codes": ["som/palco"],
             "said": "(Reis, 1988, p. 41)", "embedded": False,
         })
         self.assertEqual((second["comment"], second["said"]), ("Rever a conta", "(Reis, 1988, p. 9 do PDF)"))

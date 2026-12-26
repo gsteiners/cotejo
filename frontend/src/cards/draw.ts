@@ -1,12 +1,17 @@
 import { above } from '../codes/shared';
+import { tr } from '../lang';
 import { MarkLink, markLink } from '../reader/links';
-import { zoteroLink } from '../types';
+import { Area, zoteroLink } from '../types';
 
 /**
  * Highlights as cards to be pasted in Excalidraw, in the text it copies itself. A card is two boxes in a group: the passage, whose
- * link opens the highlight here, and the reference with the codes, whose link opens it in Zotero and works without this program.
+ * link opens the highlight here, and the reference with the codes, whose link opens it in Zotero and works without this program. That of
+ * a crop has its picture over the first box, with the same link, and the comment under it.
  */
 export interface Card extends MarkLink {
+  id: number;
+  /** Of a crop. */
+  area: Area | null;
   text: string;
   comment: string;
   color: string;
@@ -17,12 +22,18 @@ export interface Card extends MarkLink {
   embedded: boolean;
 }
 export interface CardWork { id: number; title: string; author: string; year: number; items: Card[] }
+/** The picture of a crop, as Excalidraw keeps it: known by its content. */
+export interface Picture { id: string; dataURL: string; width: number; height: number }
 export interface CardGroup { title: string; cards: Card[] }
 
 const WIDTH = 420, PAD = 5, LINE = 1.15;
 const BETWEEN = 24, COLUMNS = 40, GROUPS = 120;
 /** From there on a group goes on in another column. */
 const TALLEST = 2000;
+/** A picture is no taller than this, nor much larger than on the page. */
+const PICTURE = 600, LARGER = 1.5;
+/** What to ask the server for: twice as many points as it takes, so that it stays sharp when one comes closer. */
+export const PIXELS = 2 * (WIDTH - 2 * PAD);
 const LONGEST = 400, TITLE = 90;
 /** Helvetica, among the letters of Excalidraw: it is measured here as it is there, as Windows has Arial for both. */
 const FONT = 2;
@@ -79,17 +90,34 @@ function box(text: string, size: number, x: number, y: number, ink: string, look
 /** The colour of a highlight as paper, where one reads. */
 const pale = (color: string) => `#${[1, 3, 5].map((i) => Math.round(255 - (255 - parseInt(color.slice(i, i + 2), 16)) * 0.15).toString(16).padStart(2, '0')).join('')}`;
 
-function card(c: Card, title: string, x: number, y: number): Element[] {
+/** The box of a crop: the picture, in the middle, and the comment under it. */
+function pictured(p: Picture, area: Area, comment: string, x: number, y: number, look: Record<string, unknown>): Element[] {
+  const point = Math.sqrt(((area[2] - area[0]) * (area[3] - area[1])) / (p.width * p.height)); // the size of a dot on the page, which may be turned
+  const width = Math.min(WIDTH - 2 * PAD, p.width * point * LARGER, (PICTURE * p.width) / p.height);
+  const height = (width * p.height) / p.width;
+  const id = newId();
+  const said = comment ? written(comment, 18, x + PAD, y + height + 2 * PAD, { containerId: id, groupIds: look.groupIds, strokeColor: '#1e1e1e', verticalAlign: 'bottom' }) : null;
+  return [
+    element('rectangle', { id, x, y, width: WIDTH, height: height + 2 * PAD + (said ? said.height + PAD : 0), boundElements: said && [{ id: said.id, type: 'text' }], ...look }),
+    ...(said ? [said] : []),
+    element('image', { x: x + (WIDTH - width) / 2, y: y + PAD, width, height, fileId: p.id, status: 'saved', scale: [1, 1], crop: null, ...look, strokeColor: 'transparent', backgroundColor: 'transparent' }),
+  ];
+}
+
+function card(c: Card, title: string, x: number, y: number, picture?: Picture): { elements: Element[]; height: number } {
   const color = /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#aaaaaa';
   const look = { groupIds: [newId()], strokeColor: color, customData: { cotejo: { highlight: c.highlight, file: c.file, page: c.page } } };
-  const body = [c.text && `“${cut(c.text, LONGEST)}”`, c.comment && `✎ ${cut(c.comment, LONGEST)}`].filter(Boolean).join('\n\n');
+  const comment = c.comment && `✎ ${cut(c.comment, LONGEST)}`;
+  const body = [c.text && `“${cut(c.text, LONGEST)}”`, comment].filter(Boolean).join('\n\n') || tr`Recorte da página`;
   const about = [`${c.said} ${cut(title, TITLE)}`, c.codes.map((p) => p.split('/').join(' › ')).join(' · ')].filter(Boolean).join('\n');
-  const passage = box(body, 18, x, y, '#1e1e1e', { ...look, backgroundColor: pale(color), link: markLink(c) });
-  return [...passage, ...box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight }) })];
+  const upper = { ...look, backgroundColor: pale(color), link: markLink(c) };
+  const passage = picture && c.area ? pictured(picture, c.area, comment, x, y, upper) : box(body, 18, x, y, '#1e1e1e', upper);
+  const reference = box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight }) });
+  return { elements: [...passage, ...reference], height: passage[0].height + reference[0].height };
 }
 
 /** The groups side by side, each under its title when there is more than one. */
-export function draw(groups: CardGroup[], titleOf: (c: Card) => string): string {
+export function draw(groups: CardGroup[], titleOf: (c: Card) => string, pictures = new Map<number, Picture>()): string {
   const elements: Element[] = [];
   let x = 0;
   for (const g of groups) {
@@ -98,19 +126,19 @@ export function draw(groups: CardGroup[], titleOf: (c: Card) => string): string 
     const top = title ? title.height + BETWEEN : 0;
     let y = top;
     for (const c of g.cards) {
-      let drawn = card(c, titleOf(c), x, y);
-      const height = drawn[0].height + drawn[2].height;
-      if (y > top && y + height > TALLEST) {
+      let drawn = card(c, titleOf(c), x, y, pictures.get(c.id));
+      if (y > top && y + drawn.height > TALLEST) {
         x += WIDTH + COLUMNS;
         y = top;
-        drawn = card(c, titleOf(c), x, y);
+        drawn = card(c, titleOf(c), x, y, pictures.get(c.id));
       }
-      elements.push(...drawn);
-      y += height + BETWEEN;
+      elements.push(...drawn.elements);
+      y += drawn.height + BETWEEN;
     }
     x += WIDTH + GROUPS;
   }
-  return JSON.stringify({ type: 'excalidraw/clipboard', elements, files: {} });
+  const files = Object.fromEntries([...pictures.values()].map(({ id, dataURL }) => [id, { mimeType: 'image/jpeg', id, dataURL, created: Date.now() }]));
+  return JSON.stringify({ type: 'excalidraw/clipboard', elements, files });
 }
 
 export const byWork = (works: CardWork[]): CardGroup[] => works.map((w) => ({ title: `${w.title}\n${[w.author, w.year || ''].filter(Boolean).join(', ')}`, cards: w.items }));

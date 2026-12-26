@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
-import type { Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
+import type { Box, Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { Comments, CommentsShown, Spot } from './Comments';
@@ -52,6 +52,12 @@ export interface ViewProps {
   onCode?: (highlight: number, paths: string[]) => void;
   /** The view puts here what tells where it is now, or null while it has nothing to show. */
   here?: React.RefObject<(() => Target | null) | null>;
+  /** The mouse draws a rectangle on a page, which is given in its points; only in a PDF. */
+  cropping?: boolean;
+  onCrop?: (page: number, box: Box) => void;
+  /** The crop whose edges can be dragged. */
+  crop?: number | null;
+  onReshape?: (box: Box) => void;
   /** The number of a note under the mouse, or null; absent in the second view. */
   onPeek?: (called: Called | null) => void;
 }

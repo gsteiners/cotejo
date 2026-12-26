@@ -5,7 +5,8 @@ This is the only module that asks Zotero to write, and only annotations, codes a
 changes wait in `highlight_queue`.
 
 Before writing, each highlight is read again, and `highlights.merge` decides what goes. Zotero refuses a change made
-over an old version, and a new highlight goes with a key of our own, so that sending twice does not make two.
+over an old version, and a new highlight goes with a key of our own, so that sending twice does not make two. A crop just
+sent waits a little before it is sent again (`_held`).
 
 After the highlights go the codes of items that are not highlights (`item_tag_queue`), the reading notes, in which
 `reading_notes.meet` decides, and then the note with the codebook: a code renamed in it before that would come back, as
@@ -190,6 +191,14 @@ def _mark(key: str, **columns: str) -> None:
 
 SETTLE = 2.0  # the plugin looks at the tags a third of a second after they change
 _tagged = float("-inf")
+REDRAW = 3.0
+_drawn: Dict[str, float] = {}
+
+
+def _held(q: sqlite3.Row) -> bool:
+    """Whether a crop has to wait. With its file open, the reader of Zotero draws the picture of each crop it gets and then,
+    about a second later, writes the whole of it back as it was: a change that arrived in between would be lost."""
+    return time.monotonic() - _drawn.get(q["zotero_key"], float("-inf")) < REDRAW
 
 
 def send_batch() -> int:
@@ -202,7 +211,8 @@ def send_batch() -> int:
             items, codebook = codes.waiting(conn)
             reviving = codes.reviving(conn)
             notes = reading_notes.waiting(conn)
-        if not (waiting or items or notes or codebook):
+        ready = [q for q in waiting if not _held(q)]
+        if waiting and not ready or not (waiting or items or notes or codebook):
             return 0
         with _client() as client:
             server = _server(client)
@@ -214,7 +224,7 @@ def send_batch() -> int:
                 headers = {"Zotero-Server-ID": server, "Zotero-API-Key": key}
                 if waiting or items:
                     try:
-                        return _send(client, headers, waiting) if waiting else _send_items(client, headers, items[:BATCH])
+                        return _send(client, headers, ready) if ready else _send_items(client, headers, items[:BATCH])
                     finally:
                         _tagged = time.monotonic()
                 if notes:
@@ -266,6 +276,8 @@ def _send(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.R
     result = _post(client, headers, [body for _, body, _ in sending])
     for n, (q, body, state) in enumerate(sending):
         if done := result.get("successful", {}).get(str(n)):
+            if done["data"].get("annotationType") == highlights.CROP:
+                _drawn[q["zotero_key"]] = time.monotonic()
             _settle(q, _read(done["data"]))
         elif str(n) in result.get("unchanged", {}):
             _settle(q, state)

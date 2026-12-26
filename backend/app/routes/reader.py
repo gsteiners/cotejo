@@ -4,7 +4,7 @@ import json
 import sqlite3
 import webbrowser
 from datetime import date
-from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Request, Response
@@ -168,6 +168,7 @@ def search_document(document_id: int, q: str) -> Dict[str, Any]:
 
 
 Place = Tuple[int, int]  # page, offset in its text
+Coordinate = Annotated[float, Field(allow_inf_nan=False)]
 
 
 class Stretch(BaseModel):
@@ -233,6 +234,18 @@ class NewHighlight(Look, Stretch):
     essential: bool = False
 
 
+Box = Tuple[Coordinate, Coordinate, Coordinate, Coordinate]  # left, top, right and bottom, in the points of the page as it is seen
+
+
+class NewCrop(BaseModel):
+    page: int = Field(ge=1)
+    box: Box
+    color: str = Field(pattern=r"^#[0-9a-f]{6}$")
+    comment: str = Field(default="", max_length=20000)
+    codes: List[str] = Field(default=[], max_length=20)
+    essential: bool = False
+
+
 class Some(BaseModel):
     ids: List[int] = Field(min_length=1, max_length=5000)
 
@@ -259,6 +272,7 @@ class Coding(BaseModel):
 
 class HighlightChange(Look):
     passage: Optional[Stretch] = None
+    box: Optional[Box] = None
 
 
 class Choice(BaseModel):
@@ -273,14 +287,29 @@ def _mark(change: Callable[[sqlite3.Connection], Dict[str, Any]]) -> Dict[str, A
     return result
 
 
+def _tags(conn: sqlite3.Connection, req: Union[NewHighlight, NewCrop]) -> List[str]:
+    highlights._begin(conn)
+    return [codes.tag_to_apply(conn, name) for name in req.codes] + [reviewing.ESSENTIAL] * req.essential
+
+
 @router.post("/documents/{document_id}/highlights")
 def create_highlight(document_id: int, req: NewHighlight) -> Dict[str, Any]:
-    def make(conn: sqlite3.Connection) -> Dict[str, Any]:
-        highlights._begin(conn)
-        tags = [codes.tag_to_apply(conn, name) for name in req.codes] + [reviewing.ESSENTIAL] * req.essential
-        return highlights.create(conn, document_id, req.start, req.end, req.kind, req.color, req.comment, tags)
+    return _mark(lambda conn: highlights.create(conn, document_id, req.start, req.end, req.kind, req.color, req.comment, _tags(conn, req)))
 
-    return _mark(make)
+
+@router.post("/documents/{document_id}/crops")
+def create_crop(document_id: int, req: NewCrop) -> Dict[str, Any]:
+    """A highlight of a rectangle of a page of a PDF, which Zotero keeps as an image."""
+    return _mark(lambda conn: highlights.crop(conn, document_id, req.page, req.box, req.color, req.comment, _tags(conn, req)))
+
+
+@router.get("/highlights/{highlight_id}/image")
+def get_crop(highlight_id: int, width: int = 800) -> Response:
+    """The picture of a crop. The address has also its rectangle (`v`), so one that did not change need not be drawn again."""
+    with db_session() as conn:
+        file, num, box = _or_refuse(lambda: highlights.picture_of(conn, highlight_id))
+    picture = _or_refuse(lambda: pdf.picture_of(file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True))
+    return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @router.post("/highlight-codes")
@@ -292,7 +321,7 @@ def code_highlights(req: Coding) -> Dict[str, Any]:
 @router.patch("/highlights/{highlight_id}")
 def update_highlight(highlight_id: int, req: HighlightChange) -> Dict[str, Any]:
     fields, passage = req.model_dump(include={"kind", "color", "comment"}), req.passage
-    return _mark(lambda conn: highlights.update(conn, highlight_id, fields, *((passage.start, passage.end) if passage else ())))
+    return _mark(lambda conn: highlights.update(conn, highlight_id, fields, *((passage.start, passage.end) if passage else (None, None)), req.box))
 
 
 @router.delete("/highlights/{highlight_id}")

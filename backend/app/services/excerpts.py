@@ -13,6 +13,7 @@ from app.language import say
 from app.services import abnt, docx, held, maps, primary_sources
 from app.services.codebook import has_codes, is_code, key_of, listed, path_of
 from app.services.epub import page_of_cfi
+from app.services.highlights import CROP, area_of
 from app.services.names import strip_accents
 from app.services.search import STOPWORDS
 
@@ -80,7 +81,7 @@ def of_highlights(conn: sqlite3.Connection, condition: str, params: Dict[str, An
         label = r["printed"] or (r["page_label"] if r["page_label"] != str(r["page_num"]) else "")
         found.append({
             "id": f"h{r['id']}", "work_id": r["work_id"], "text": _tidy(r["text"]), "comment": _tidy(r["comment"]), "color": r["color"], "tags": json.loads(r["tags_json"]),
-            "page_num": r["page_num"] or page_of_cfi(r["position_json"]), "printed_page": label, "in_flow": r["format"] == "epub", "cites": "", "embedded": r["embedded"],
+            "page_num": r["page_num"] or page_of_cfi(r["position_json"]), "printed_page": label, "in_flow": r["format"] == "epub", "cites": "", "embedded": r["embedded"], "area": area_of(r),
         })
     return found
 
@@ -153,9 +154,9 @@ def quotation(text: str, said: str) -> str:
 
 
 def cards(conn: sqlite3.Connection, ids: Sequence[int]) -> Dict[str, Any]:
-    """What goes in the cards of these highlights (`frontend/src/cards`), by work, with the keys of Zotero. `left` counts those that say nothing."""
+    """What goes in the cards of these highlights (`frontend/src/cards`), by work, with the keys of Zotero. `left` counts those that say nothing. A crop has its picture to show, by its `id`."""
     chosen = {"ids": json.dumps(list(ids))}
-    items = of_highlights(conn, f"{SAYS} AND h.id IN (SELECT value FROM json_each(:ids))", chosen)
+    items = of_highlights(conn, f"({SAYS} OR h.kind = '{CROP}') AND h.id IN (SELECT value FROM json_each(:ids))", chosen)
     if not items:
         raise LookupError("Estes destaques não têm texto nem comentário, ou não existem mais.")
     keys = {
@@ -171,7 +172,7 @@ def cards(conn: sqlite3.Connection, ids: Sequence[int]) -> Dict[str, Any]:
         "works": [
             {**g["work"], "items": [
                 {
-                    **keys[i["id"]], "text": _inside(i["text"]), "comment": i["comment"], "color": i["color"], "codes": [path_of(t) for t in i["tags"] if is_code(t)],
+                    **keys[i["id"]], "id": int(i["id"][1:]), "area": i["area"], "text": _inside(i["text"]), "comment": i["comment"], "color": i["color"], "codes": [path_of(t) for t in i["tags"] if is_code(t)],
                     "said": abnt.citation(records[g["work"]["id"]], page_label(i)), "embedded": bool(i["embedded"]),
                 }
                 for i in g["items"]

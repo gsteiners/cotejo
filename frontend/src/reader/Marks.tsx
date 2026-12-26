@@ -8,6 +8,7 @@ import { tr } from '../lang';
 import { href } from '../route';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
 import { Dialog, ErrorNote, Loading, useData } from '../ui';
+import { CropPicture } from './CropPicture';
 import { placeLabel } from './HighlightPanel';
 
 /** Back from an item, the list is where it was left; as the pages go by, it goes along. */
@@ -187,6 +188,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
                   <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`].filter(Boolean).join(' · ')}</span>
                   <span className="whitespace-nowrap">{placeLabel(h, work.documents.find((d) => d.id === h.document_id)!)}</span>
                 </span>
+                {h.area && <CropPicture id={h.id} area={h.area} width={300} className="max-h-32 mt-1" />}
                 {h.text && <span className="block line-clamp-3">{h.text}</span>}
                 {h.comment && <span className="block text-xs mt-1 text-accent line-clamp-2">{h.comment}</span>}
                 {h.tags.some((t) => !isEssential(t)) && (

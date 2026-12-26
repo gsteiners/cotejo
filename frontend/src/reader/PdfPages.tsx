@@ -2,7 +2,7 @@ import { CSSProperties, PointerEvent, RefObject, useEffect, useLayoutEffect, use
 import { api } from '../api';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
-import type { PageInfo } from '../types';
+import type { Box, PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import { Comments, Spot } from './Comments';
 import type { ViewProps } from './DocumentView';
@@ -13,6 +13,14 @@ const GAP = 12;
 const MARGIN = 16;
 const COLUMN = 860; // at 100% a page is never wider than this
 const DRAWN = 3200; // the server draws no wider
+/** In points: Zotero cannot take hold of a smaller crop. */
+export const LEAST = 10;
+/** Which sides of a crop each of its handles moves: left, top, right and bottom. */
+const GRIPS: Record<string, { sides: number[]; cursor: string }> = {
+  nw: { sides: [0, 1], cursor: 'nwse-resize' }, n: { sides: [1], cursor: 'ns-resize' }, ne: { sides: [2, 1], cursor: 'nesw-resize' }, e: { sides: [2], cursor: 'ew-resize' },
+  se: { sides: [2, 3], cursor: 'nwse-resize' }, s: { sides: [3], cursor: 'ns-resize' }, sw: { sides: [0, 3], cursor: 'nesw-resize' }, w: { sides: [0], cursor: 'ew-resize' },
+};
+interface Frame { page: number; box: Box }
 /** The left edge of the pages in a column this wide. */
 const leftOf = (width: number, room: number) => Math.max(MARGIN, (room - width) / 2);
 
@@ -22,6 +30,9 @@ export function PdfPages(props: ViewProps) {
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [resizing, setResizing] = useState<Range | null>(null);
+  /** The rectangle being drawn, or the crop whose edges are being moved. */
+  const [frame, setFrame] = useState<Frame | null>(null);
+  const framing = useRef<{ sheet: HTMLElement; page: number; from: Point; box?: Box; sides?: number[] } | null>(null);
 
   useLayoutEffect(() => {
     const el = box.current!;
@@ -136,9 +147,10 @@ export function PdfPages(props: ViewProps) {
     return () => { here.current = null; };
   });
 
+  const sheetAt = (e: { clientX: number; clientY: number }) => document.elementsFromPoint(e.clientX, e.clientY).find((el) => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined;
   /** The page under the pointer, and where on it. */
   const pointAt = (e: { clientX: number; clientY: number }) => {
-    const sheet = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined;
+    const sheet = sheetAt(e);
     const content = sheet && pageNow(doc.id, Number(sheet.dataset.page), version);
     if (!content) return null;
     const rect = sheet.getBoundingClientRect();
@@ -168,9 +180,64 @@ export function PdfPages(props: ViewProps) {
     const { rect, scale } = there;
     props.onPeek?.({ note, box: { left: rect.left + number[0] * scale, top: rect.top + number[1] * scale, bottom: rect.top + number[3] * scale } });
   };
+  /** Where the pointer is on a page, or the closest place on it. */
+  const within = (sheet: HTMLElement, e: { clientX: number; clientY: number }): Point | null => {
+    const rect = sheet.getBoundingClientRect();
+    const info = doc.pages[Number(sheet.dataset.page) - 1];
+    if (!rect.width) return null; // so much was scrolled that it is not drawn any more
+    const place = (at: number, most: number) => Math.max(0, Math.min(most, (at * info.width) / rect.width));
+    return [place(e.clientX - rect.left, info.width), place(e.clientY - rect.top, info.height)];
+  };
+  /** Begins to draw a rectangle, or to move the edges of a crop. */
+  const beginFrame = (e: PointerEvent) => {
+    const grip = GRIPS[(e.target as HTMLElement).dataset.grip ?? ''];
+    const sheet = grip || props.cropping ? sheetAt(e) : undefined;
+    const from = sheet && within(sheet, e);
+    if (!from) return !!props.cropping;
+    const page = Number(sheet.dataset.page);
+    const its = grip && pageNow(doc.id, page, version)?.highlights.find((h) => h.id === props.crop)?.boxes?.[0];
+    if (grip && !its) return true;
+    framing.current = { sheet, page, from, box: its || undefined, sides: grip?.sides };
+    window.getSelection()?.removeAllRanges();
+    box.current!.setPointerCapture(e.pointerId);
+    return true;
+  };
+  const moveFrame = (e: PointerEvent) => {
+    const { sheet, page, from, box: was, sides } = framing.current!;
+    scrollNear(e);
+    const to = within(sheet, e);
+    if (!to) return;
+    if (!was || !sides) return setFrame({ page, box: [Math.min(from[0], to[0]), Math.min(from[1], to[1]), Math.max(from[0], to[0]), Math.max(from[1], to[1])] });
+    const { width, height } = doc.pages[page - 1];
+    const next = [...was] as Box;
+    for (const side of sides) {
+      const axis = side % 2;
+      const moved = was[side] + to[axis] - from[axis];
+      next[side] = side < 2 ? Math.max(0, Math.min(was[side + 2] - LEAST, moved)) : Math.min(axis ? height : width, Math.max(was[side - 2] + LEAST, moved));
+    }
+    setFrame({ page, box: next });
+  };
+  const endFrame = () => {
+    const { sides } = framing.current!;
+    framing.current = null;
+    setFrame(null);
+    if (frame) (sides ? props.onReshape?.(frame.box) : props.onCrop?.(frame.page, frame.box));
+  };
+  const dropFrame = () => { framing.current = null; setFrame(null); };
+  useEffect(() => {
+    box.current!.style.cursor = props.cropping ? 'crosshair' : '';
+    if (!props.cropping) dropFrame();
+  }, [props.cropping]);
+  /** Near the edge of the screen, what is being dragged brings the rest of the page. */
+  const scrollNear = (e: PointerEvent) => {
+    const rect = box.current!.getBoundingClientRect();
+    if (e.clientY > rect.bottom - 30) box.current!.scrollTop += 12;
+    if (e.clientY < rect.top + 30) box.current!.scrollTop -= 12;
+  };
   const down = (e: PointerEvent) => {
     if (e.button) return;
     props.onPeek?.(null);
+    if (beginFrame(e)) return;
     const edge = (e.target as HTMLElement).dataset.edge;
     const word = at(e);
     if (edge && passage) drag.current = { from: passage, x: e.clientX, y: e.clientY, moved: false, edge: Number(edge) as 0 | 1 };
@@ -183,6 +250,8 @@ export function PdfPages(props: ViewProps) {
     box.current!.setPointerCapture(e.pointerId);
   };
   const move = (e: PointerEvent) => {
+    if (framing.current) return moveFrame(e);
+    if (props.cropping) return;
     const d = drag.current;
     if (!d) {
       const word = at(e, 4);
@@ -196,9 +265,7 @@ export function PdfPages(props: ViewProps) {
     if (props.quiet) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
     d.moved = true;
-    const rect = box.current!.getBoundingClientRect();
-    if (e.clientY > rect.bottom - 30) box.current!.scrollTop += 12;
-    if (e.clientY < rect.top + 30) box.current!.scrollTop -= 12;
+    scrollNear(e);
     const word = at(e);
     if (!word) return;
     if (d.edge === undefined) onSelection(order(d.from, word.range));
@@ -208,6 +275,7 @@ export function PdfPages(props: ViewProps) {
     }
   };
   const up = (e: PointerEvent) => {
+    if (framing.current) return endFrame();
     const d = drag.current;
     drag.current = null;
     if (!d) return;
@@ -223,24 +291,25 @@ export function PdfPages(props: ViewProps) {
   };
 
   return (
-    <div ref={box} className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none" tabIndex={0} aria-label={tr`Páginas`} onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }} onPointerLeave={() => props.onPeek?.(null)} {...codeDrop}>
+    <div ref={box} className={`flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none${props.cropping ? ' touch-none' : ''}`} tabIndex={0} aria-label={tr`Páginas`} onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); dropFrame(); }} onPointerLeave={() => props.onPeek?.(null)} {...codeDrop}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
-          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} codeOver={codeOver} />
+          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} resizing={resizing} frame={frame?.page === p.page_num ? frame.box : null} selection={selection} codeOver={codeOver} />
         ))}
       </div>
     </div>
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
-  ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; codeOver: number | null }) {
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
+  ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
   const scale = width / info.width;
   const theme = THEMES[look.theme];
   const passage = resizing ?? chosen;
+  const edges = crop ? content?.highlights.find((h) => h.id === crop)?.boxes?.[0] : undefined;
   const hue = marked ? COLOURS.marker : COLOURS.passage;
   const here = useMemo(() => (content ? citations.filter((c) => onPage(passageOf(c), content)) : []), [content, citations]);
 
@@ -287,7 +356,27 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
       {cover(found, 'outline-2', { background: '#7fd1ff', opacity: 0.6, outlineColor: '#0b5fa5' }, 'f')}
       {cover(selection, '', { background: '#7c5cff', opacity: 0.35 }, 's')}
       {passage && !selection && <>{edge(0)}{edge(1)}</>}
+      {frame ? <div className="absolute z-10 pointer-events-none border-2 border-dashed border-[#7c5cff] bg-[#7c5cff]/10" style={placed(frame, scale)} />
+        : showHighlights && !cropping && edges && <Edges box={edges} scale={scale} />}
       {comments && <Comments spots={spots} width={width} height={info.height * scale} room={room} scroller={scroller} on={comments} marked={marked} />}
+    </div>
+  );
+}
+
+const placed = ([x0, y0, x1, y1]: Box, scale: number) => ({ left: x0 * scale, top: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale });
+
+/** The handles of a crop, on its corners and on its sides. */
+function Edges({ box, scale }: { box: Box; scale: number }) {
+  return (
+    <div className="absolute z-10 pointer-events-none" style={placed(box, scale)}>
+      {Object.entries(GRIPS).map(([name, { sides, cursor }]) => {
+        const along = [0, 1].map((axis) => sides.find((s) => s % 2 === axis)).map((s) => (s === undefined ? '50%' : s < 2 ? '0%' : '100%'));
+        return (
+          <div key={name} data-grip={name} title={tr`Arraste para mudar as bordas do recorte`} className="absolute w-5 h-5 -ml-2.5 -mt-2.5 grid place-items-center pointer-events-auto touch-none" style={{ left: along[0], top: along[1], cursor }}>
+            <span className="w-2.5 h-2.5 rounded-sm border border-white pointer-events-none" style={{ background: COLOURS.marker }} />
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -8,10 +8,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
+import pymupdf
+
 from app import db
 from app.services import epub_address, highlights, zotero_write
 from app.services.epub import read_epub
 from tests import files
+from tests.test_api import client
 from tests.test_reader import saved
 from tests.test_zotero import FOLDER, LINKED, ZoteroCase, tree
 
@@ -174,7 +177,7 @@ class HighlightCase(ZoteroCase):
         self.api = Api(self.z)
         self.addCleanup(self.api.close)
         self.addCleanup(self.empty)
-        for name, value in (("WAIT", 0.05), ("SETTLE", 0), ("URL", "http://127.0.0.1:9")):  # closed, until `open`
+        for name, value in (("WAIT", 0.05), ("SETTLE", 0), ("REDRAW", 0), ("URL", "http://127.0.0.1:9")):  # closed, until `open`
             change = mock.patch.object(zotero_write, name, value)
             change.start()
             self.addCleanup(change.stop)
@@ -325,6 +328,132 @@ class TestPlaces(HighlightCase):
         self.assertEqual(pages('<a id="page_7"/><p>um</p>', '<p>dois <span id="page_8"></span>três</p>'), [[[0, "7"]], [[5, "8"]]])
         self.assertEqual(pages('<a id="page_7"/><p>um</p>', "<p>dois</p>", "<p>três</p>"), [[], [], []], "in less than half of the files")
         self.assertEqual(pages('<div id="page_header">um</div>', '<div id="page_footer">um</div>'), [[], []], "not numbers")
+
+
+class TestCrops(HighlightCase):
+    """A rectangle of a page, which Zotero keeps as an image."""
+
+    RED = [100, 340, 180, 400]  # where the picture is in the coordinates of the file
+
+    def crop(self, key, box, page=1, status=200, **more):
+        r = self.call("POST", f"/api/documents/{self.doc(key)}/crops", {"page": page, "box": box, "color": "#ffd400", **more}, status=status)
+        return r["changed"][0] if status == 200 else r["detail"]
+
+    def rects(self, h):
+        return json.loads(self.shown(h["zotero_key"])["position_json"])
+
+    def picture(self, h, width=400):
+        r = client().get(f"/api/highlights/{h['id']}/image?width={width}")
+        self.assertEqual((r.status_code, r.headers["content-type"]), (200, "image/jpeg"), r.text[:200])
+        return pymupdf.Pixmap(r.content)
+
+    def drawn(self, rotation, cropped):
+        """A file with a red rectangle, and where it is seen on the page."""
+        doc = pymupdf.open()
+        page = doc.new_page(width=420, height=600)
+        page.insert_text((40, 50), "O pano de boca")
+        page.insert_text((40, 300), "A planta do palco")
+        page.draw_rect(pymupdf.Rect(100, 200, 180, 260), color=(1, 0, 0), fill=(1, 0, 0), width=0)
+        if cropped:
+            page.set_cropbox(pymupdf.Rect(20, 30, 400, 590))
+        page.set_rotation(rotation)
+        picture = page.get_pixmap(alpha=False)
+        red = [(x, y) for y in range(picture.height) for x in range(picture.width) if picture.pixel(x, y)[:2] == (255, 0)]
+        return doc.tobytes(), [min(x for x, _ in red), min(y for _, y in red), max(x for x, _ in red) + 1, max(y for _, y in red) + 1]
+
+    def test_it_is_as_zotero_writes_it(self):
+        self.open()
+        h = self.crop("FILE0020", [300, 200, 100.0004, 330.5], comment="planta", codes=["palco"])
+        self.assertEqual((h["kind"], h["text"], h["comment"], h["tags"], h["page_num"], h["area"]), ("image", "", "planta", ["cod: palco"], 1, [100, 269.5, 300, 400]))
+        self.assertEqual(self.rects(h), {"pageIndex": 0, "rects": [[100, 269.5, 300, 400]]})
+        self.settle()
+        there = self.api.data(h["zotero_key"])
+        self.assertEqual((there["annotationType"], there["annotationText"], there["annotationComment"], there["annotationColor"], there["tags"]), ("image", "", "planta", "#ffd400", [{"tag": "cod: palco"}]))
+        self.assertEqual((json.loads(there["annotationPosition"]), there["annotationSortIndex"], there["annotationPageLabel"]), (self.rects(h), self.shown(h["zotero_key"])["sort_index"], h["page_label"]))
+        self.assertEqual((self.queue()["waiting"], self.sync()["updated"]), (0, []))
+        placed = next(x for x in self.page("FILE0020")["highlights"] if x["id"] == h["id"])
+        self.assertEqual((placed["boxes"], "start" in placed), ([[100, 200, 300, 330.5]], False))
+
+    def test_a_change_waits_until_zotero_has_drawn_the_last_one(self):
+        self.open()
+        h = self.crop("FILE0020", [100, 200, 300, 330])
+        self.settle()
+        with mock.patch.object(zotero_write, "REDRAW", 60):
+            self.call("PATCH", f"/api/highlights/{h['id']}", {"box": [100, 200, 300, 280]})
+            self.assertEqual(zotero_write.send_batch(), 0)
+            self.assertEqual((self.queue()["waiting"], json.loads(self.api.data(h["zotero_key"])["annotationPosition"])["rects"]), (1, [[100, 270, 300, 400]]))
+        self.settle()
+        self.assertEqual(json.loads(self.api.data(h["zotero_key"])["annotationPosition"]), self.rects(h))
+
+    def test_its_place_in_the_reading_order_is_that_of_the_closest_letter(self):
+        text = self.page("FILE0020")["text"]
+        word = next(w for w in self.page("FILE0020")["words"] if text[w[0]:w[1]] == "mostrou")
+        order = lambda box: self.shown(self.crop("FILE0020", box)["zotero_key"])["sort_index"].split("|")
+        before = len(re.sub(r"\s", "", text[:word[0]]))
+        self.assertEqual(order([word[2] + 0.5, word[3], word[2] + 40, word[3] + 12]), ["00000", f"{before:06}", f"{int(word[3]):05}"])
+        self.assertEqual(order([400, 0, 420, 600])[2], "00000")
+
+    def test_on_any_page_the_picture_is_what_was_drawn(self):
+        for n, (rotation, cropped) in enumerate([(0, True), (90, False), (180, True), (270, True)]):
+            with self.subTest(rotation=rotation, cropped=cropped):
+                content, box = self.drawn(rotation, cropped)
+                self.z.attach(self.z.item(f"TURN000{n}", title=f"Cenário {n}"), f"FILE003{n}", f"attachments:cenario{n}.pdf", content)
+                self.bring(items=[f"TURN000{n}"])
+                h = self.crop(f"FILE003{n}", box)
+                self.assertEqual(self.rects(h)["rects"], [self.RED])
+                picture = self.picture(h)
+                self.assertAlmostEqual(picture.width / picture.height, (box[2] - box[0]) / (box[3] - box[1]), delta=0.05)
+                for x, y in ((5, 5), (picture.width - 6, picture.height - 6)):
+                    r, g, b = picture.pixel(x, y)
+                    self.assertTrue(r > 230 and g < 40 and b < 40, (r, g, b))
+
+    def test_what_is_outside_the_page_is_left_out_and_a_small_one_is_refused(self):
+        h = self.crop("FILE0020", [-50, 500, 100, 900])
+        self.assertEqual(self.rects(h)["rects"], [[0, 0, 100, 100]])
+        self.assertIn("pequeno", self.crop("FILE0020", [10, 10, 19, 200], status=400))
+        self.assertIn("pequeno", self.crop("FILE0020", [500, 10, 900, 200], status=400))
+        self.assertIn("PDF", self.crop("FILE0021", [10, 10, 100, 200], status=400))
+        self.crop("FILE0020", [10, 10, 100, 200], page=99, status=400)
+
+    def test_its_edges_move_and_everything_is_undone(self):
+        work = self.work("EDIT0001")["id"]
+        h = self.crop("FILE0020", [100, 200, 300, 330])
+        moved = self.call("PATCH", f"/api/highlights/{h['id']}", {"box": [100, 200, 320, 330]})["changed"][0]
+        self.assertEqual((moved["id"], moved["area"]), (h["id"], [100, 270, 320, 400]))
+        self.assertEqual(self.call("PATCH", f"/api/highlights/{h['id']}", {"comment": "cena", "color": "#ff6666"})["changed"][0]["area"], [100, 270, 320, 400])
+        for change in ({"kind": "highlight"}, {"passage": {"start": [1, 0], "end": [1, 5]}}, {"box": [1, 1, 2, 2]}):
+            self.call("PATCH", f"/api/highlights/{h['id']}", change, status=400)
+        text = self.mark("FILE0020", "como mostrou Prado")
+        self.assertIn("recorte", self.call("PATCH", f"/api/highlights/{text['id']}", {"box": [100, 200, 300, 330]}, status=400)["detail"])
+        self.assertEqual((text["area"], client().get(f"/api/highlights/{text['id']}/image").status_code), (None, 400))
+        self.call("DELETE", f"/api/highlights/{h['id']}")
+        seen = []
+        while edit := self.call("GET", f"/api/works/{work}/highlights")["undoable"]:
+            seen.append([b["area"] for b in self.call("POST", f"/api/highlight-edits/{edit['id']}/undo")["changed"]])
+        self.assertEqual(seen, [[[100, 270, 320, 400]], [], [[100, 270, 320, 400]], [[100, 270, 300, 400]], []])
+        self.assertEqual(self.queue()["waiting"], 0)
+
+    def test_one_made_in_zotero_or_moved_on_both_sides(self):
+        self.open()
+        h = self.crop("FILE0020", [100, 200, 300, 330])
+        self.settle()
+        self.api.change(h["zotero_key"], annotationPosition=json.dumps({"pageIndex": 0, "rects": [[50, 270, 300, 400]]}))
+        self.sync()
+        self.assertEqual(next(x for x in self.page("FILE0020")["highlights"] if x["id"] == h["id"])["boxes"], [[50, 200, 300, 330]])
+        self.assertAlmostEqual((picture := self.picture(h)).width / picture.height, 250 / 130, delta=0.02)
+        self.api.change(h["zotero_key"], annotationPosition=json.dumps({"pageIndex": 0, "rects": [[60, 270, 300, 400]]}))
+        self.call("PATCH", f"/api/highlights/{h['id']}", {"box": [100, 200, 350, 330]})
+        self.settle()
+        stuck = self.queue()["stuck"][0]
+        self.assertEqual((stuck["clashes"], stuck["mine"]["area"], stuck["theirs"]["area"]), (["passage"], [100, 270, 350, 400], [60, 270, 300, 400]))
+
+    def test_its_card_and_its_place_among_the_codes(self):
+        h = self.crop("FILE0020", [100, 200, 300, 330], codes=["palco"])
+        r = self.call("POST", "/api/excerpts/cards", {"ids": [h["id"]]})
+        card = r["works"][0]["items"][0]
+        self.assertEqual((r["left"], card["id"], card["area"], card["text"], card["comment"], card["highlight"]), (0, h["id"], h["area"], "", "", h["zotero_key"]))
+        item = self.call("POST", "/api/codes/passages", {"all": ["palco"]})["groups"][0]["items"][0]
+        self.assertEqual((item["area"], item["codes"]), (h["area"], ["palco"]))
 
 
 class TestChanges(HighlightCase):

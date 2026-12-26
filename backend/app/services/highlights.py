@@ -19,7 +19,7 @@ import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.db import insert_row
 from app.services import epub_address, pdf, reviewing, zotero
@@ -32,6 +32,8 @@ State = Dict[str, Any]
 UNITS = {"passage": ("text", "page_num", "page_label", "sort_index", "position_json"), "kind": ("kind",), "color": ("color",), "comment": ("comment",)}
 STATE = [*(c for columns in UNITS.values() for c in columns), "tags_json"]
 ON_TEXT = ("highlight", "underline")
+CROP = "image"  # a rectangle of a page of a PDF; Zotero draws its picture by itself, from the position
+MIN_CROP = 10  # points, as in the reader of Zotero, which cannot take hold of a smaller one
 COLORS = ("#ffd400", "#ff6666", "#5fb236", "#2ea8e5", "#a28ae5", "#e56eee", "#f19837", "#aaaaaa")  # those of Zotero
 KEY_LETTERS = "23456789ABCDEFGHIJKLMNPQRSTUVWXYZ"
 MAX_POSITION = 65000  # characters, a limit of Zotero
@@ -73,11 +75,16 @@ def _in_pdf(pages: Sequence[Page], start: Position, end: Position) -> State:
     position: Dict[str, Any] = {"pageIndex": page.num - 1, "rects": rects}
     if len(placed) > 1:
         position["nextPageRects"] = placed[1][1]
-    before = len(re.sub(r"\s", "", page.text[:start[1] if page.num == start[0] else page.body_start]))
+    return _placed(page, start[1] if page.num == start[0] else page.body_start, position)
+
+
+def _placed(page: Page, offset: int, position: Dict[str, Any]) -> State:
+    """The columns of a highlight of a PDF. `offset` is where it begins in the text of its first page."""
+    before = len(re.sub(r"\s", "", page.text[:offset]))
     height = page.width if abs(page.matrix[0]) < abs(page.matrix[1]) else page.height  # that of the file, before it is turned
     return {
         "page_num": page.num, "page_label": page.printed or str(page.num), "position_json": json.dumps(position, separators=(",", ":")),
-        "sort_index": f"{page.num - 1:05}|{before:06}|{max(0, int(height - max(r[3] for r in rects))):05}",
+        "sort_index": f"{page.num - 1:05}|{before:06}|{max(0, int(height - max(r[3] for r in position['rects']))):05}",
     }
 
 
@@ -86,6 +93,57 @@ def _to_file(page: Page, box: Sequence[float]) -> List[float]:
     det = a * d - b * c
     xs, ys = zip(*(((d * (x - e) - c * (y - f)) / det, (a * (y - f) - b * (x - e)) / det) for x, y in (box[:2], box[2:])))
     return [round(v, 3) for v in (min(xs), min(ys), max(xs), max(ys))]
+
+
+def _crop(conn: sqlite3.Connection, doc: sqlite3.Row, num: int, box: Sequence[float]) -> State:
+    """The columns of a crop: a rectangle in the points of the page as it is seen, of which only what is on the page is taken."""
+    if doc["format"] != "pdf":
+        raise HighlightError("Só dá para recortar páginas de PDF.")
+    page = _page_of(conn, doc, num)
+    x0, x1 = sorted(min(max(v, 0), page.width) for v in box[::2])
+    y0, y1 = sorted(min(max(v, 0), page.height) for v in box[1::2])
+    if min(x1 - x0, y1 - y0) < MIN_CROP - 0.01:
+        raise HighlightError("O recorte é pequeno demais. Desenhe um retângulo maior.")
+    offset, nearest = 0, float("inf")
+    for w in page.words:  # its place in the reading order is that of the closest letter, as in Zotero
+        letter = (w.x1 - w.x0) / (w.end - w.start)
+        for n in range(w.end - w.start):
+            left = w.x0 + n * letter
+            away = max(left - x1, x0 - left - letter, 0) ** 2 + max(w.y0 - y1, y0 - w.y1, 0) ** 2
+            if away < nearest:
+                offset, nearest = w.start + n, away
+        if not nearest:
+            break
+    return {"text": "", **_placed(page, offset, {"pageIndex": num - 1, "rects": [_to_file(page, (x0, y0, x1, y1))]})}
+
+
+def _page_of(conn: sqlite3.Connection, doc: sqlite3.Row, num: int) -> Page:
+    """A page of a PDF, whether or not its citations were read."""
+    found = load_pages(conn, doc["id"], num, num)
+    if found and found[0].matrix:
+        return found[0]
+    file = resolve_document(conn, doc)
+    if not file:
+        raise HighlightError("O arquivo não está no caminho indicado.")
+    return pdf.read_one_page(file, num)
+
+
+def area_of(highlight: Any) -> Optional[List[float]]:
+    """The rectangle of a crop in the coordinates of its file, which also tells when it was changed. None in the others."""
+    return (json.loads(highlight["position_json"] or "{}").get("rects") or [None])[0] if highlight["kind"] == CROP else None
+
+
+def picture_of(conn: sqlite3.Connection, highlight_id: int) -> Tuple[Path, int, List[float]]:
+    """What `pdf.picture_of` needs to draw a crop."""
+    row = get(conn, highlight_id)
+    doc = conn.execute("SELECT * FROM documents WHERE id = ?", (row["document_id"],)).fetchone()
+    file = resolve_document(conn, doc)
+    if not file:
+        raise HighlightError("O arquivo não está no caminho indicado.")
+    place = place_on(row, _page_of(conn, doc, row["page_num"]), file) if row["kind"] == CROP and doc["format"] == "pdf" else None
+    if not place:
+        raise HighlightError("Este destaque não é um recorte.")
+    return file, row["page_num"], place["boxes"][0]
 
 
 def _in_epub(file: Path, page: Page, start: int, end: int) -> State:
@@ -336,27 +394,42 @@ def new_key() -> str:
 
 
 def create(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, kind: str, color: str, comment: str = "", tags: Sequence[str] = ()) -> Dict[str, Any]:
+    return _create(conn, document_id, lambda doc: _passage(conn, doc, start, end), kind, color, comment, tags)
+
+
+def crop(conn: sqlite3.Connection, document_id: int, num: int, box: Sequence[float], color: str, comment: str = "", tags: Sequence[str] = ()) -> Dict[str, Any]:
+    """A highlight of a rectangle of a page, for what has no text: a map, a table, an engraving, a page that is only a picture."""
+    return _create(conn, document_id, lambda doc: _crop(conn, doc, num, box), CROP, color, comment, tags)
+
+
+def _create(conn: sqlite3.Connection, document_id: int, placed: Callable[[sqlite3.Row], State], kind: str, color: str, comment: str, tags: Sequence[str]) -> Dict[str, Any]:
     _begin(conn)
     doc = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
     if not doc:
         raise HighlightError("Este arquivo não está mais no acervo.")
     if not doc["zotero_key"]:
         raise HighlightError("Os destaques ficam guardados no Zotero, e este arquivo não veio de lá. Ponha a obra no Zotero e importe-a para destacar.")
-    state = {"kind": kind, "color": color, "comment": comment, "tags_json": json.dumps(sorted(tags), ensure_ascii=False), **_passage(conn, doc, start, end)}
+    state = {"kind": kind, "color": color, "comment": comment, "tags_json": json.dumps(sorted(tags), ensure_ascii=False), **placed(doc)}
     key = new_key()
     reviewing.note_made(conn, key)
     return _record(conn, doc["work_id"], "create", {key: {"attachment": doc["zotero_key"], "before": None, "after": state}})
 
 
-def update(conn: sqlite3.Connection, highlight_id: int, fields: Dict[str, Any], start: Optional[Position] = None, end: Optional[Position] = None) -> Dict[str, Any]:
+def update(conn: sqlite3.Connection, highlight_id: int, fields: Dict[str, Any], start: Optional[Position] = None, end: Optional[Position] = None, box: Optional[Sequence[float]] = None) -> Dict[str, Any]:
+    """`start` and `end` are a new passage, and `box` a new rectangle for a crop, on the page where it is."""
     _begin(conn)
     row = _editable(conn, highlight_id)
     before = state_of(row)
     after = {**before, **{k: v for k, v in fields.items() if v is not None}}
     if row["kind"] not in ON_TEXT and (start or after["kind"] != before["kind"]):
         raise HighlightError("Só mudo o trecho e o tipo de destaques e sublinhados.")
+    if box and row["kind"] != CROP:
+        raise HighlightError("Este destaque não é um recorte.")
+    doc = conn.execute("SELECT * FROM documents WHERE id = ?", (row["document_id"],)).fetchone()
     if start and end:
-        after.update(_passage(conn, conn.execute("SELECT * FROM documents WHERE id = ?", (row["document_id"],)).fetchone(), start, end))
+        after.update(_passage(conn, doc, start, end))
+    if box:
+        after.update(_crop(conn, doc, row["page_num"], box))
     if same(before, after):
         return _result(conn, row["work_id"], [row["zotero_key"]])
     return _record(conn, row["work_id"], "update", {row["zotero_key"]: {"attachment": row["attachment_key"], "before": before, "after": after}})
@@ -456,7 +529,7 @@ def of_work(conn: sqlite3.Connection, work_id: int, keys: Optional[Sequence[str]
         {"w": work_id, "k": None if keys is None else json.dumps(list(keys))},
     ).fetchall()
     return [
-        {**{k: r[k] for k in r.keys() if k not in ("position_json", "tags_json", "added_at", "old")}, "tags": json.loads(r["tags_json"]), "review": reviewing.standing(r, before), "page_num": r["page_num"] or page_of_cfi(r["position_json"])}
+        {**{k: r[k] for k in r.keys() if k not in ("position_json", "tags_json", "added_at", "old")}, "tags": json.loads(r["tags_json"]), "area": area_of(r), "review": reviewing.standing(r, before), "page_num": r["page_num"] or page_of_cfi(r["position_json"])}
         for r in rows
     ]
 
@@ -511,7 +584,7 @@ def queue(conn: sqlite3.Connection) -> Dict[str, Any]:
         mine = None if mine and mine.get("deleted") else mine
         both = r["theirs_json"] != ""
         gone = both and (theirs is None or bool(theirs.get("deleted")))
-        shown = lambda s: s and {"text": s["text"], "comment": s["comment"], "color": s["color"], "kind": s["kind"], "tags": json.loads(s["tags_json"])}
+        shown = lambda s: s and {"text": s["text"], "area": area_of(s), "comment": s["comment"], "color": s["color"], "kind": s["kind"], "tags": json.loads(s["tags_json"])}
         stuck.append({
             "key": r["zotero_key"], "highlight_id": r["id"], "work_id": r["work_id"], "title": r["title"] or "", "problem": r["problem"],
             "text": (mine or base or theirs or {}).get("text", ""), "both": both, "mine": shown(mine), "theirs": None if gone else shown(theirs),

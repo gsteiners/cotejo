@@ -100,13 +100,30 @@ def draw_page(file: Path, num: int, width: int) -> bytes:
         return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpg", jpg_quality=88)
 
 
-def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200) -> bytes:
-    """A piece of a page as a PNG, for a model that reads pictures."""
+def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as_jpeg: bool = False) -> bytes:
+    """A piece of a page: a PNG for a model that reads pictures, or a JPEG, much smaller in a scan, for the screen and the cards."""
     with _open(file) as doc, _lock:
+        if not 1 <= num <= doc.page_count:
+            raise ValueError("O PDF não tem essa página.")
         page = doc[num - 1]
         clip = pymupdf.Rect(*box) & page.rect
+        if clip.is_empty:
+            raise ValueError("O PDF não tem essa página.")
         zoom = min(width / max(clip.width, 1), 6)
-        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False).tobytes("png")
+        image = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+        return image.tobytes("jpg", jpg_quality=85) if as_jpeg else image.tobytes("png")
+
+
+def _upright(page: Any) -> Any:
+    """From the coordinates of the file to those of the page before it is turned: PyMuPDF forgets what is cut from a page when it is turned."""
+    turned = page.rotation
+    if not turned:
+        return page.transformation_matrix
+    page.set_rotation(0)  # only in memory
+    try:
+        return pymupdf.Matrix(page.transformation_matrix)
+    finally:
+        page.set_rotation(turned)
 
 
 def _read_page(page: Any, num: int) -> Page:
@@ -141,7 +158,7 @@ def _read_page(page: Any, num: int) -> Page:
     if page.rotation:
         turn = page.rotation_matrix
         words = [w._replace(**dict(zip(("x0", "y0", "x1", "y1"), (pymupdf.Rect(w[2:6]) * turn).normalize()))) for w in words]
-    matrix = page.transformation_matrix * page.rotation_matrix
+    matrix = _upright(page) * page.rotation_matrix
     return Page(num, text, width=page.rect.width, height=page.rect.height, matrix=[round(v, 4) for v in matrix], layout=pack_words(words))
 
 

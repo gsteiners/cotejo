@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -77,7 +77,10 @@ export const api = {
   /** `source` is the language the user says it is in; empty leaves it to the translator, and null to the program. */
   translate: (id: number, start: Place, end: Place, source: string | null) => call<Translation>(`/api/documents/${id}/translate`, 'POST', { start, end, source }),
   createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; comment?: string; codes?: string[]; essential?: boolean }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
-  updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place } }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
+  updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place }; box?: Box }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
+  createCrop: (document_id: number, body: { page: number; box: Box; color: string }) => call<HighlightChange>(`/api/documents/${document_id}/crops`, 'POST', body),
+  /** The picture of a crop. With its area, it is another address when the crop changes. */
+  cropImage: (id: number, area: Area, width: number) => `/api/highlights/${id}/image?width=${width}&v=${area.join('_')}`,
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),
   /** Many of a work, as one change. */
   deleteHighlights: (ids: number[]) => call<HighlightChange>('/api/highlights/delete', 'POST', { ids }),

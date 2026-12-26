@@ -50,7 +50,7 @@ export const HIGHLIGHT_COLORS: Record<string, string> = {
 export const CODE_COLORS: Record<string, string> = {
   '#e5484d': tr`Vermelho`, '#f76b15': tr`Laranja`, '#e8a317': tr`Âmbar`, '#30a46c': tr`Verde`, '#12a594': tr`Turquesa`, '#3b82f6': tr`Azul`, '#6366f1': tr`Índigo`, '#a855f7': tr`Roxo`, '#ec4899': tr`Rosa`, '#64748b': tr`Cinza`, '#9a6b4b': tr`Marrom`,
 };
-export const HIGHLIGHT_KINDS: Record<string, string> = { highlight: tr`Destaque`, underline: tr`Sublinhado`, note: tr`Nota`, image: tr`Imagem destacada`, ink: tr`Desenho`, text: tr`Texto escrito na página` };
+export const HIGHLIGHT_KINDS: Record<string, string> = { highlight: tr`Destaque`, underline: tr`Sublinhado`, note: tr`Nota`, image: tr`Recorte`, ink: tr`Desenho`, text: tr`Texto escrito na página` };
 
 export const WORK_TYPES: Record<string, string> = { book: tr`Livro`, chapter: tr`Capítulo`, article: tr`Artigo`, thesis: tr`Tese`, other: tr`Outro` };
 
@@ -221,7 +221,9 @@ export interface Note {
   marker_end: number;
 }
 
-type Box = [x0: number, y0: number, x1: number, y1: number];
+export type Box = [x0: number, y0: number, x1: number, y1: number];
+/** A box from the bottom of the page, as Zotero keeps it. */
+export type Area = Box;
 
 export interface PageContent {
   page_num: number;
@@ -417,6 +419,8 @@ export interface Highlight {
   page_num: number;
   page_label: string;
   sort_index: string;
+  /** Of a crop: its rectangle in the coordinates of the file, which changes with it. */
+  area: Area | null;
   tags: string[];
   /** It is inside the PDF file, made by another program, and Zotero does not let it be changed. */
   embedded: number;
@@ -482,7 +486,7 @@ export interface CodedPassages {
   groups: { work: MapWork; total: number; items: (Omit<Excerpt, 'tags'> & { codes: string[] })[] }[];
 }
 
-interface HighlightVersion { text: string; comment: string; color: string; kind: string; tags: string[] }
+interface HighlightVersion { text: string; area: Area | null; comment: string; color: string; kind: string; tags: string[] }
 
 /** The changes in the highlights that go to Zotero. */
 /** The note written here. `there`, Zotero already has it; `clash`, how it is there, when both sides changed it. */
@@ -1170,6 +1174,7 @@ export interface Excerpt {
   cites: string;
   /** A highlight that is inside the PDF file, and cannot be changed. */
   embedded?: number;
+  area?: Area | null;
 }
 export interface Excerpts {
   total: number;

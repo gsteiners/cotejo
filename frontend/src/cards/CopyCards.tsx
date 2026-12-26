@@ -3,23 +3,44 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { tr } from '../lang';
 import { Dialog, ErrorNote, useAction } from '../ui';
-import { Card, CardWork, byCode, byWork, draw } from './draw';
+import { Card, CardWork, PIXELS, Picture, byCode, byWork, draw } from './draw';
 
 /** As many as the server takes at a time, and from how many on the drawing gets hard to use. */
 const MOST = 300, MANY = 60;
 
 const allOf = (works: CardWork[]) => works.flatMap((w) => w.items);
+const urlOf = (blob: Blob) => new Promise<string>((done, fail) => {
+  const reader = new FileReader();
+  reader.onload = () => done(reader.result as string);
+  reader.onerror = () => fail(reader.error);
+  reader.readAsDataURL(blob);
+});
+/** The picture of a crop, or null when its file is not there. */
+async function pictureOf(c: Card): Promise<Picture | null> {
+  const answer = await fetch(api.cropImage(c.id, c.area!, PIXELS));
+  if (!answer.ok) return null;
+  const blob = await answer.blob();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-1', await blob.arrayBuffer()));
+  const { width, height } = await createImageBitmap(blob);
+  return { id: Array.from(digest, (n) => n.toString(16).padStart(2, '0')).join(''), dataURL: await urlOf(blob), width, height };
+}
+/** Leaves the cards in the clipboard, and says how many crops went without their picture. */
 const put = async (works: CardWork[], groups = byWork(works)) => {
   const titles = new Map<Card, string>(works.flatMap((w) => w.items.map((c) => [c, w.title] as const)));
-  await navigator.clipboard.writeText(draw(groups, (c) => titles.get(c)!));
+  const crops = allOf(works).filter((c) => c.area);
+  const pictures = new Map<number, Picture>();
+  await Promise.all(crops.map(async (c) => { const p = await pictureOf(c); if (p) pictures.set(c.id, p); }));
+  await navigator.clipboard.writeText(draw(groups, (c) => titles.get(c)!, pictures));
+  const without = crops.length - pictures.size;
+  return without > 0 && (without === 1 ? tr`Um recorte foi sem a imagem, porque o arquivo dele não está no caminho indicado.` : tr`${without} recortes foram sem a imagem, porque o arquivo deles não está no caminho indicado.`);
 };
 const EMBEDDED = tr`Quando as anotações do PDF forem importadas no Zotero, os links passam a abrir só a página.`;
 
 /** Copies one highlight as a card, and gives what to say to the user. */
 export async function copyCard(id: number): Promise<string> {
   const { works } = await api.cards([id]);
-  await put(works);
-  return [tr`Cartão copiado. No Excalidraw, clique em um ponto vazio e use Ctrl+V.`, allOf(works)[0].embedded && EMBEDDED].filter(Boolean).join(' ');
+  const without = await put(works);
+  return [tr`Cartão copiado. No Excalidraw, clique em um ponto vazio e use Ctrl+V.`, without, allOf(works)[0].embedded && EMBEDDED].filter(Boolean).join(' ');
 }
 
 /** Copies many, in columns by work or by code. */
@@ -32,10 +53,10 @@ export function CardsDialog({ ids, asked = [], onClose }: { ids: number[]; /** T
     setDone('');
     const { works, left } = await api.cards(ids);
     const cards = allOf(works);
-    await put(works, by === 'work' ? byWork(works) : byCode(works, asked, codes?.codes.map((c) => c.key) ?? [], tr`Sem código`));
+    const without = await put(works, by === 'work' ? byWork(works) : byCode(works, asked, codes?.codes.map((c) => c.key) ?? [], tr`Sem código`));
     setDone([
       cards.length === 1 ? tr`1 cartão copiado.` : tr`${cards.length} cartões copiados.`, tr`No Excalidraw, clique em um ponto vazio e use Ctrl+V.`,
-      left > 0 && (left === 1 ? tr`Um destaque sem texto nem comentário ficou de fora.` : tr`${left} destaques sem texto nem comentário ficaram de fora.`), cards.some((c) => c.embedded) && EMBEDDED,
+      left > 0 && (left === 1 ? tr`Um destaque sem texto nem comentário ficou de fora.` : tr`${left} destaques sem texto nem comentário ficaram de fora.`), without, cards.some((c) => c.embedded) && EMBEDDED,
     ].filter(Boolean).join(' '));
   });
   return (

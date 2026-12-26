@@ -238,7 +238,7 @@ function Sending() {
                   <p className="font-medium mb-1">{name}</p>
                   {!version ? <p>{tr`Excluído`}</p> : (
                     <div className="border-l-4 pl-2" style={{ borderColor: version.color }}>
-                      {(s.clashes.includes('passage') || s.clashes.includes('kind')) && <p>{HIGHLIGHT_KINDS[version.kind]}: {version.text}</p>}
+                      {(s.clashes.includes('passage') || s.clashes.includes('kind')) && <p>{HIGHLIGHT_KINDS[version.kind]}: {version.area ? tr`${Math.round(version.area[2] - version.area[0])} × ${Math.round(version.area[3] - version.area[1])} pontos` : version.text}</p>}
                       <p className="whitespace-pre-wrap">{version.comment || <span className="text-muted">{tr`Sem comentário`}</span>}</p>
                     </div>
                   )}
