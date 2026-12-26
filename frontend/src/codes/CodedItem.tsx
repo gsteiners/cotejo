@@ -1,7 +1,9 @@
 import { DragEvent, MouseEvent, useRef, useState } from 'react';
+import { copyCard } from '../cards/CopyCards';
 import { tr } from '../lang';
 import { href } from '../route';
 import { Code, CodedPassages, CodeTree, pageLabel } from '../types';
+import { useAction } from '../ui';
 import { Chip, find } from './shared';
 
 type Item = CodedPassages['groups'][number]['items'][number];
@@ -12,6 +14,8 @@ export interface EditCodes { dragged: Code[]; onAdd: (item: Item, codes: Code[])
 export function CodedItem({ item: i, tree, edit: given }: { item: Item; tree: CodeTree | null; edit?: EditCodes }) {
   const link = useRef<HTMLAnchorElement>(null);
   const [over, setOver] = useState(false);
+  const { busy, error, run } = useAction();
+  const [copied, setCopied] = useState('');
   const edit = i.embedded ? undefined : given; // Zotero does not let one inside the PDF file be changed
   const codes = edit?.dragged.filter((c) => !i.codes.some((p) => p.toLowerCase() === c.key)) ?? [];
   /**
@@ -34,8 +38,10 @@ export function CodedItem({ item: i, tree, edit: given }: { item: Item; tree: Co
       {i.cites && <p className="text-xs text-muted mt-1">{tr`Cita ${i.cites}`}</p>}
       <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
         <a ref={link} className="link text-xs mr-1" href={href('leitor', i.work_id, { h: i.id.slice(1) })}>{i.page_num || i.printed_page ? pageLabel(i) : tr`Abrir no Leitor`}</a>
+        {(i.text || i.comment) && <button className="link text-xs mr-1" disabled={busy} onClick={() => run(async () => { setCopied(await copyCard(Number(i.id.slice(1)))); setTimeout(() => setCopied(''), 5000); })} title={tr`Para colar no Excalidraw, com links para voltar ao trecho`}>{tr`Copiar como cartão`}</button>}
         {i.codes.map((p) => <Chip key={p} path={p} code={find(tree, p.toLowerCase())} onRemove={edit && (() => edit.onRemove(i, p))} />)}
       </div>
+      <p role="status" className={copied || error ? 'text-xs text-muted mt-1' : 'sr-only'}>{error || copied}</p>
     </article>
   );
 }

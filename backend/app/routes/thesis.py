@@ -73,6 +73,16 @@ def export_excerpts(req: Export) -> Response:
     return Response(_answer(lambda conn: excerpts.export(conn, req.title.strip(), req.ids, req.cites)), media_type=docx.MIME)
 
 
+class Cards(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=excerpts.CARDS)
+
+
+@router.post("/excerpts/cards")
+def cards(req: Cards) -> Dict[str, Any]:
+    """Highlights, to be drawn as cards."""
+    return _answer(lambda conn: excerpts.cards(conn, req.ids))
+
+
 # --------------------------------------------------------------------------- the review of a chapter
 
 

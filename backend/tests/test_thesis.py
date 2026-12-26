@@ -323,6 +323,24 @@ class TestExcerpts(unittest.TestCase):
         for ids, status in ((["h999999"], 404), (["x1"], 400)):
             self.assertEqual(client().post("/api/excerpts/export", json={"title": "T", "ids": ids}).status_code, status)
 
+    def test_cards(self):
+        with db.db_session() as conn:
+            ids = [r[0] for r in conn.execute("SELECT h.id FROM highlights h JOIN documents d ON d.id = h.document_id WHERE d.work_id = 78 ORDER BY h.page_num")]
+            conn.execute("UPDATE highlights SET tags_json = ?, color = '#ffd400' WHERE id = ?", ('["cod: som/palco", "ler"]', ids[0]))
+            silent = db.insert_row(conn, "highlights", {"document_id": conn.execute("SELECT id FROM documents WHERE work_id = 78").fetchone()[0], "zotero_key": "HX9", "kind": "ink", "page_num": 4})
+        r = client().post("/api/excerpts/cards", json={"ids": [ids[1], silent, ids[0]]}).json()
+        self.assertEqual((r["left"], [(w["title"], w["author"], w["year"]) for w in r["works"]]), (1, [("O camarim", "Gilda Reis", 1988)]))
+        first, second = r["works"][0]["items"]
+        self.assertEqual(first, {
+            "highlight": "HX0", "file": "", "page": 3, "text": "os aprendizes trabalhavam dez horas", "comment": "", "color": "#ffd400", "codes": ["som/palco"],
+            "said": "(Reis, 1988, p. 41)", "embedded": False,
+        })
+        self.assertEqual((second["comment"], second["said"]), ("Rever a conta", "(Reis, 1988, p. 9 do PDF)"))
+        for ids, status in (([silent], 404), ([], 422), (list(range(301)), 422)):
+            self.assertEqual(client().post("/api/excerpts/cards", json={"ids": ids}).status_code, status)
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM highlights WHERE id = ?", (silent,))
+
     def test_a_question_also_finds_pages_that_cite_nothing(self):
         answer = sse(client().post("/api/ask/stream", json={"text": "chuva no pátio vazio"}).text)[-1]
         self.assertEqual([(p["event_id"], p["work_id"], p["page_num"], p["printed_page"]) for p in answer["passages"]], [(None, 78, 3, "41")])

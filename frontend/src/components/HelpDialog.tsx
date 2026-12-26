@@ -53,6 +53,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['R', tr`Destaca e aplica o último código usado`],
       ['Ctrl + C', tr`Copia o texto`],
       ['T', tr`Traduz, com o tradutor escolhido nas configurações, ou fecha a tradução`],
+      ['Q', tr`Destaca com a última cor e copia como cartão, para colar no Excalidraw`],
     ],
   },
   {
@@ -65,6 +66,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['H | U', tr`Muda para destaque ou para sublinhado`],
       ['C', tr`Escreve o comentário`],
       ['Ctrl + Enter | Esc', tr`Termina o comentário`],
+      ['Q', tr`Copia como cartão, para colar no Excalidraw. Na lista, vale para todos os marcados`],
       ['X', tr`Exclui o destaque`],
       [tr`Shift + clique`, tr`Nas caixas da lista, marca todos até ali`],
     ],

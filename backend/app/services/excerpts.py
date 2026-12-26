@@ -11,12 +11,13 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, 
 
 from app.language import say
 from app.services import abnt, docx, held, maps, primary_sources
-from app.services.codebook import has_codes, is_code, key_of, listed
+from app.services.codebook import has_codes, is_code, key_of, listed, path_of
 from app.services.epub import page_of_cfi
 from app.services.names import strip_accents
 from app.services.search import STOPWORDS
 
 MOST = 1500
+CARDS = 300
 SAYS = "(h.text != '' OR h.comment != '')"
 LONG = 240  # characters in about three lines: from there on, ABNT sets a quotation apart
 
@@ -149,6 +150,35 @@ def _inside(text: str) -> str:
 def quotation(text: str, said: str) -> str:
     """A passage with its citation, in quotation marks unless ABNT sets it apart."""
     return f"{text} {said}" if len(text) > LONG else f"“{_inside(text)}” {said}"
+
+
+def cards(conn: sqlite3.Connection, ids: Sequence[int]) -> Dict[str, Any]:
+    """What goes in the cards of these highlights (`frontend/src/cards`), by work, with the keys of Zotero. `left` counts those that say nothing."""
+    chosen = {"ids": json.dumps(list(ids))}
+    items = of_highlights(conn, f"{SAYS} AND h.id IN (SELECT value FROM json_each(:ids))", chosen)
+    if not items:
+        raise LookupError("Estes destaques não têm texto nem comentário, ou não existem mais.")
+    keys = {
+        f"h{r['id']}": {"highlight": r["zotero_key"], "file": r["file"], "page": r["page_num"] if r["format"] == "pdf" else 0}
+        for r in conn.execute(
+            """SELECT h.id, h.zotero_key, h.page_num, d.zotero_key AS file, d.format FROM highlights h JOIN documents d ON d.id = h.document_id
+               WHERE h.id IN (SELECT value FROM json_each(:ids))""", chosen,
+        )
+    }
+    records = abnt.records(conn, {i["work_id"] for i in items})
+    return {
+        "left": len(set(ids)) - len(items),
+        "works": [
+            {**g["work"], "items": [
+                {
+                    **keys[i["id"]], "text": _inside(i["text"]), "comment": i["comment"], "color": i["color"], "codes": [path_of(t) for t in i["tags"] if is_code(t)],
+                    "said": abnt.citation(records[g["work"]["id"]], page_label(i)), "embedded": bool(i["embedded"]),
+                }
+                for i in g["items"]
+            ]}
+            for g in by_work(conn, items)
+        ],
+    }
 
 
 def export(conn: sqlite3.Connection, title: str, ids: Sequence[str], cites: bool = False) -> bytes:

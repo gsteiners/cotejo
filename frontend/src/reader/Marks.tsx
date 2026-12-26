@@ -56,7 +56,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onJoin, children }: {
+export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onJoin, onCards, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -76,6 +76,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   onSequence: () => void;
   /** With some highlights, to make one of them; without, to see the suggestions. */
   onJoin: (ids?: number[]) => void;
+  onCards: (ids: number[]) => void;
   children: ReactNode;
 }) {
   const { codes } = useShared();
@@ -127,6 +128,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
             <>
               <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
               {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
+              <button className="btn" onClick={() => onCards(chosen.map((h) => h.id))} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Cartões…`}</button>
               <button className="btn" onClick={() => onPicked(new Set())}>{tr`Desmarcar`}</button>
             </>
           ) : (

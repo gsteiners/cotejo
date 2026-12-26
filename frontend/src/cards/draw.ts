@@ -1,0 +1,133 @@
+import { above } from '../codes/shared';
+import { MarkLink, markLink } from '../reader/links';
+import { zoteroLink } from '../types';
+
+/**
+ * Highlights as cards to be pasted in Excalidraw, in the text it copies itself. A card is two boxes in a group: the passage, whose
+ * link opens the highlight here, and the reference with the codes, whose link opens it in Zotero and works without this program.
+ */
+export interface Card extends MarkLink {
+  text: string;
+  comment: string;
+  color: string;
+  codes: string[];
+  /** The citation, as (Silva, 2010, p. 45). */
+  said: string;
+  /** It is inside the PDF file: Zotero gives it another key when it is imported. */
+  embedded: boolean;
+}
+export interface CardWork { id: number; title: string; author: string; year: number; items: Card[] }
+export interface CardGroup { title: string; cards: Card[] }
+
+const WIDTH = 420, PAD = 5, LINE = 1.15;
+const BETWEEN = 24, COLUMNS = 40, GROUPS = 120;
+/** From there on a group goes on in another column. */
+const TALLEST = 2000;
+const LONGEST = 400, TITLE = 90;
+/** Helvetica, among the letters of Excalidraw: it is measured here as it is there, as Windows has Arial for both. */
+const FONT = 2;
+
+const cut = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most).replace(/\s+\S*$/, '').replace(/[\s.,;:]+$/, '')}…`);
+
+const paper = document.createElement('canvas').getContext('2d')!;
+/** The lines a text takes. Excalidraw breaks them again when they are pasted, and the boxes must already have the height. */
+function wrap(text: string, size: number, width: number): string[] {
+  paper.font = `${size}px Helvetica, Arial, sans-serif`;
+  const fits = (s: string) => paper.measureText(s).width <= width;
+  const lines: string[] = [];
+  for (const paragraph of text.split('\n')) {
+    let line = '';
+    for (const word of paragraph.split(' ')) {
+      if (fits(line ? `${line} ${word}` : word)) { line = line ? `${line} ${word}` : word; continue; }
+      if (line) lines.push(line);
+      line = '';
+      for (const letter of word) { // an address is longer than a line
+        if (line && !fits(line + letter)) { lines.push(line); line = ''; }
+        line += letter;
+      }
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+const LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => LETTERS[n % LETTERS.length]).join('');
+const seed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+
+type Element = Record<string, unknown> & { height: number };
+const element = (type: string, more: Record<string, unknown> & { height: number }): Element => ({
+  id: newId(), type, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, opacity: 100,
+  groupIds: [], frameId: null, roundness: null, seed: seed(), version: 1, versionNonce: seed(), isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false, ...more,
+});
+
+function written(text: string, size: number, x: number, y: number, more: Record<string, unknown> = {}) {
+  const lines = wrap(text, size, WIDTH - 2 * PAD);
+  return element('text', {
+    x, y, width: Math.max(...lines.map((l) => paper.measureText(l).width)), height: lines.length * size * LINE, text: lines.join('\n'), originalText: text, fontSize: size, fontFamily: FONT,
+    textAlign: 'left', verticalAlign: 'top', containerId: null, autoResize: true, lineHeight: LINE, ...more,
+  });
+}
+
+/** A box with its text inside. */
+function box(text: string, size: number, x: number, y: number, ink: string, look: Record<string, unknown>): Element[] {
+  const id = newId();
+  const inside = written(text, size, x + PAD, y + PAD, { containerId: id, groupIds: look.groupIds, strokeColor: ink });
+  return [element('rectangle', { id, x, y, width: WIDTH, height: inside.height + 2 * PAD, boundElements: [{ id: inside.id, type: 'text' }], ...look }), inside];
+}
+
+/** The colour of a highlight as paper, where one reads. */
+const pale = (color: string) => `#${[1, 3, 5].map((i) => Math.round(255 - (255 - parseInt(color.slice(i, i + 2), 16)) * 0.15).toString(16).padStart(2, '0')).join('')}`;
+
+function card(c: Card, title: string, x: number, y: number): Element[] {
+  const color = /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#aaaaaa';
+  const look = { groupIds: [newId()], strokeColor: color, customData: { cotejo: { highlight: c.highlight, file: c.file, page: c.page } } };
+  const body = [c.text && `“${cut(c.text, LONGEST)}”`, c.comment && `✎ ${cut(c.comment, LONGEST)}`].filter(Boolean).join('\n\n');
+  const about = [`${c.said} ${cut(title, TITLE)}`, c.codes.map((p) => p.split('/').join(' › ')).join(' · ')].filter(Boolean).join('\n');
+  const passage = box(body, 18, x, y, '#1e1e1e', { ...look, backgroundColor: pale(color), link: markLink(c) });
+  return [...passage, ...box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight }) })];
+}
+
+/** The groups side by side, each under its title when there is more than one. */
+export function draw(groups: CardGroup[], titleOf: (c: Card) => string): string {
+  const elements: Element[] = [];
+  let x = 0;
+  for (const g of groups) {
+    const title = groups.length > 1 ? written(g.title, 24, x, 0) : null;
+    if (title) elements.push(title);
+    const top = title ? title.height + BETWEEN : 0;
+    let y = top;
+    for (const c of g.cards) {
+      let drawn = card(c, titleOf(c), x, y);
+      const height = drawn[0].height + drawn[2].height;
+      if (y > top && y + height > TALLEST) {
+        x += WIDTH + COLUMNS;
+        y = top;
+        drawn = card(c, titleOf(c), x, y);
+      }
+      elements.push(...drawn);
+      y += height + BETWEEN;
+    }
+    x += WIDTH + GROUPS;
+  }
+  return JSON.stringify({ type: 'excalidraw/clipboard', elements, files: {} });
+}
+
+export const byWork = (works: CardWork[]): CardGroup[] => works.map((w) => ({ title: `${w.title}\n${[w.author, w.year || ''].filter(Boolean).join(', ')}`, cards: w.items }));
+
+/**
+ * By code, each highlight once: in the first of its codes, among those asked for and the ones under them if any were. The others are
+ * written in the card. `order` has the codes as in the tree.
+ */
+export function byCode(works: CardWork[], asked: string[], order: string[], without: string): CardGroup[] {
+  const groups = new Map<string, CardGroup>();
+  const place = (path: string) => { const at = order.indexOf(path.toLowerCase()); return at < 0 ? order.length : at; };
+  for (const c of works.flatMap((w) => w.items)) {
+    const within = c.codes.filter((p) => [...above(p), p].some((k) => asked.includes(k.toLowerCase())));
+    const path = [...(within.length ? within : c.codes)].sort((a, b) => place(a) - place(b))[0] ?? '';
+    const key = path.toLowerCase();
+    if (!groups.has(key)) groups.set(key, { title: path.split('/').join(' › ') || without, cards: [] });
+    groups.get(key)!.cards.push(c);
+  }
+  return [...groups].sort(([a], [b]) => (a ? place(a) : Infinity) - (b ? place(b) : Infinity)).map(([, g]) => g);
+}

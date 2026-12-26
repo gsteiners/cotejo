@@ -1,3 +1,4 @@
+import type { CardWork } from './cards/draw';
 import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
@@ -74,6 +75,7 @@ export const api = {
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),
   /** Where a highlight is now, by the keys of Zotero; `highlight` is null when only its file is here. */
   followLink: (key: string, file: string) => call<{ work_id: number; document_id: number; highlight: number | null }>(`/api/highlight-links/${encodeURIComponent(key)}?${query({ file })}`),
+  cards: (ids: number[]) => call<{ works: CardWork[]; left: number }>('/api/excerpts/cards', 'POST', { ids }),
   openLink: (link: MarkLink) => call('/api/highlight-links/open', 'POST', link),
   undoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/undo`, 'POST'),
   /** Puts codes, by name, and takes them off, by key. */

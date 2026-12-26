@@ -21,7 +21,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
 }
 
 /** One of the user's highlights, and what can be changed in it. */
-export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, codes, last, onCode, onUncode, onRepeat, onJoinNext, children }: {
+export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, codes, last, onCode, onUncode, onRepeat, onJoinNext, children }: {
   highlight: Highlight;
   file: WorkFile;
   position: string;
@@ -34,6 +34,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   onShow: () => void;
   onCopy: () => void;
   onCopyLink: () => void;
+  onCopyCard: () => void;
   codes: CodeTree | null;
   /** The code used last, to put again. */
   last?: string;
@@ -91,6 +92,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         <div className="flex flex-wrap gap-1.5">
           <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
           {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
+          {(h.text || h.comment) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
           <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>
           {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext}>{tr`Juntar com o seguinte…`}</button>}
           <a className="btn" href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })}>{tr`Abrir no Zotero`}</a>

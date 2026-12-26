@@ -36,6 +36,7 @@ ENGLISH: Dict[str, str] = {
     "Esta obra já está sendo lida.": "This work is already being read.",
     "Este arquivo não está mais no acervo.": "This file is no longer in the library.",
     "A obra deste destaque não está no acervo.": "The work of this highlight is not in the library.",
+    "Estes destaques não têm texto nem comentário, ou não existem mais.": "These highlights have no text or comment, or no longer exist.",
     "O arquivo não está no caminho indicado.": "The file is not at the path given.",
     "O texto deste arquivo ainda não foi lido. Leia as citações dele, e a busca passa a funcionar.": "The text of this file has not been read yet. Read its citations, and the search will work.",
     "Só leio citações de PDF e de EPUB.": "I only read citations from PDF and EPUB.",

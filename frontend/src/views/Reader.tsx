@@ -1,6 +1,7 @@
 import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { CardsDialog, copyCard } from '../cards/CopyCards';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { find, keysOf } from '../codes/shared';
@@ -415,6 +416,20 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     const [from, to] = selection!;
     return Promise.all(Array.from({ length: to[0] - from[0] + 1 }, (_, i) => loadPage(file!.id, from[0] + i, version))).then((contents) => plainText(contents, selection!));
   };
+  /** The highlights to copy as cards, when there are many. */
+  const [carding, setCarding] = useState<number[] | null>(null);
+  const cardOf = (id: number) => run(async () => {
+    setCopied(await copyCard(id));
+    clearTimeout(saying.current);
+    saying.current = window.setTimeout(() => setCopied(''), 5000);
+  });
+  /** What is selected as a card: a passage is highlighted first, as the card goes by the highlight. */
+  const toCards = () => {
+    if (selection) highlight('highlight', undefined, undefined, (h) => { cardOf(h.id); });
+    else if (marked) { if (marked.text || marked.comment) cardOf(marked.id); }
+    else if (ticked.length === 1) cardOf(ticked[0]);
+    else if (ticked.length) setCarding(ticked);
+  };
   const correct = (change: () => Promise<Correction>, then?: (r: Correction) => void) => !busy && run(async () => {
     const r = await change();
     const touched = new Set([...r.removed, ...r.changed.map((c) => c.id)]);
@@ -534,6 +549,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       else return;
     } else if (key === 'e' && !creating && (selection || marked || (picked.size && tab === 'highlights' && !selected))) openCodes();
     else if (key === 'r' && (selection || marked)) repeatCode();
+    else if (key === 'q' && !creating && aim) toCards();
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
     else if (key === 'escape') { if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
@@ -741,6 +757,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 ) : <p className="text-xs text-muted mb-3">{tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`}</p>}
                 <div className="flex flex-wrap gap-1.5">
                   <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title={tr`Ctrl+C copia só o texto`}>{tr`Copiar com referência`}</button>
+                  {shown.in_zotero && <button className="btn" disabled={busy} onClick={toCards} title={tr`Destaca com a última cor usada e copia para colar no Excalidraw (tecla Q)`}>{tr`Copiar como cartão`}</button>}
                   <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
                   <button className="btn" onClick={() => setCreating(true)}>{tr`Nova citação`}</button>
@@ -769,6 +786,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(false); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
+              onCopyCard={() => cardOf(marked.id)}
               onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
               onCopy={() => copy(async () => (held ? (await api.quote(marked.document_id, ...held)).with_reference : marked.text))}>
               <Held work={work.id} citations={work.citations.filter((c) => checking?.marks[marked.id]?.citations.includes(c.id))} bare={bare.filter((n) => checking?.marks[marked.id]?.missed.includes(n.id))} suggestions={suggestions}
@@ -822,7 +840,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })}>
+                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
@@ -842,6 +860,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       {joining && (
         <JoinDialog work={work.id} given={joining.ids && highlights.filter((h) => joining.ids!.includes(h.id))} page={page} doc={file?.id} version={version} busy={busy} error={error} onJoin={join} onClose={() => setJoining(null)} />
       )}
+
+      {carding && <CardsDialog ids={carding} asked={only.codes} onClose={() => setCarding(null)} />}
 
       {closing && checking && (
         <ClosingDialog checking={checking} unchecked={work.citations.filter((c) => !c.review).length - checking.closing.pending.length} busy={busy} error={error} onClose={() => setClosing(false)} onClosed={setClosed}

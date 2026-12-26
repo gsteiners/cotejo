@@ -1,6 +1,7 @@
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { CardsDialog } from '../cards/CopyCards';
 import { AimBanner, useAim } from '../codes/Aim';
 import { CodedItem, EditCodes } from '../codes/CodedItem';
 import { CodePicker } from '../codes/CodePicker';
@@ -327,7 +328,7 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
   );
   if (!any) return <Empty title={tr`Escolha um código`}>{tr`À esquerda está a árvore. Clique em um código para ver os trechos que o têm, ou marque vários para somar, cruzar ou excluir.`}</Empty>;
   const name = [query.e.join(tr` e `), query.ou.join(tr` ou `), query.nao.length ? tr`sem ${query.nao.join(', ')}` : ''].filter(Boolean).join(' · ');
-  const tally = data && data.total > 0 && <Tally data={data} name={name} />;
+  const tally = data && data.total > 0 && <Tally data={data} name={name} asked={chosen} />;
   const wanted = (
     <div className="flex flex-wrap items-center gap-2">
       {chosen.length < 2 && <h2 className="font-semibold">{tr`Trechos`}</h2>}
@@ -379,7 +380,8 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
 }
 
 /** How many passages there are, and what to do with them all. */
-function Tally({ data, name }: { data: CodedPassages; name: string }) {
+function Tally({ data, name, asked }: { data: CodedPassages; name: string; asked: string[] }) {
+  const [carding, setCarding] = useState(false);
   const { busy, error, run } = useAction();
   const ids = data.groups.flatMap((g) => g.items).filter((i) => i.text || i.comment).map((i) => i.id);
   return (
@@ -387,9 +389,11 @@ function Tally({ data, name }: { data: CodedPassages; name: string }) {
       <div className="flex items-center gap-3">
         <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}${ids.length < data.total && tr`; aparecem ${ids.length}`}`}</p>
         <HighlightsButton ids={ids.map((i) => Number(i.slice(1)))} origin={name.slice(0, 600)} />
+        <button className="btn" disabled={!ids.length} onClick={() => setCarding(true)} title={tr`Para colar no Excalidraw, com links para voltar aos trechos`}>{tr`Cartões…`}</button>
         <button className="btn" disabled={busy || !ids.length} title={tr`Os trechos com a referência ABNT, a página, seu comentário e o que cada um cita, num documento do Word`} onClick={() => run(async () => saveFile(`${fileName(name)}.docx`, await api.exportExcerpts(name.slice(0, 300), ids, true)))}>{busy ? tr`Montando…` : tr`Baixar .docx`}</button>
       </div>
       <ErrorNote>{error}</ErrorNote>
+      {carding && <CardsDialog ids={ids.map((i) => Number(i.slice(1)))} asked={asked} onClose={() => setCarding(false)} />}
     </>
   );
 }
