@@ -278,6 +278,7 @@ export function CitedForm({ work, citation, start = citation, about, same = 0, o
   const [found, setFound] = useState<Suggestion[]>([]);
   const { busy, error, run } = useAction();
   useEffect(() => {
+    if (!q.trim()) return setFound([]);
     let mine = true;
     const timer = setTimeout(() => api.suggestions(work, q).then((s) => mine && setFound(s), () => {}), 200);
     return () => { mine = false; clearTimeout(timer); };

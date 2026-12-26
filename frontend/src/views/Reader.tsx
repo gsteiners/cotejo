@@ -22,6 +22,7 @@ import type { Target } from '../reader/PdfPages';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { Search } from '../reader/Search';
 import { Trail } from '../reader/Trail';
+import { Tool } from '../reader/Tool';
 import { Translation } from '../reader/Translation';
 import { trailOf } from './Found';
 import { DivisionButtons, Opened, Second } from '../reader/Second';
@@ -114,6 +115,9 @@ const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaq
 const LAST_COLOR = 'cotejo.cor';
 const DIRECTION = 'cotejo.divisao';
 const COMMENTS = 'cotejo.comentarios';
+/** What can be done to a passage or to a highlight, while the panel is closed. */
+const BAR = 'absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-2 py-1.5 flex flex-wrap justify-center items-center gap-1 w-max max-w-[calc(100%-1rem)]';
+const LINE = <span className="w-px h-5 bg-line mx-1" />;
 /** Whether a file of the works can be shown: the text of an EPUB is kept once it is read. */
 const rangeIn = (written: string | null): Range | null => {
   const [a, b, c, d] = (written ?? '').split('.').map(Number);
@@ -785,18 +789,23 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {!panel && !writing && selection && shown && (
-            <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-3 py-2 flex items-center gap-2" role="group" aria-label={tr`Trecho marcado`}>
-              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} /><button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')}>{tr`Codificar`}</button><button className="btn" onClick={comment} title={tr`Destaca com a última cor usada e escreve o comentário (tecla C)`}>{tr`Comentar`}</button></>}
-              <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
-              <button className="btn" onClick={() => setPanel(true)} title={tr`Sublinhar, copiar com referência, criar citação`}>{tr`Abrir o painel`}</button>
+            <div className={BAR} role="toolbar" aria-label={tr`Trecho marcado`}>
+              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /></>}
+              <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => setCreating(true)} />
+              <Tool picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} />
+              {LINE}
+              <Tool picture="panel" name={tr`Abrir o painel, para sublinhar ou copiar com referência`} onClick={() => setPanel(true)} />
+              <Tool picture="close" name={tr`Cancelar (Esc)`} onClick={() => setSelection(null)} />
             </div>
           )}
           {!panel && !writing && !selection && marked && shown && (
-            <div className="absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-3 py-2 flex items-center gap-2" role="group" aria-label={tr`Destaque`}>
-              {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} /><button className="btn btn-primary" disabled={busy} onClick={() => setCoding([marked.id])} title={tr`Tecla E`}>{tr`Codificar`}</button></>}
-              {(!marked.embedded || marked.comment) && <button className="btn" onClick={comment} title={tr`Tecla C`}>{marked.embedded ? tr`Ver o comentário` : tr`Comentar`}</button>}
-              <button className="btn" onClick={() => setPanel(true)} title={tr`Tudo sobre o destaque, com as citações que ele tem`}>{tr`Abrir o painel`}</button>
-              <button className="btn" onClick={() => select(null, 'stay')} aria-label={tr`Soltar o destaque`} title={tr`Soltar o destaque (Esc)`}>✕</button>
+            <div className={BAR} role="toolbar" aria-label={tr`Destaque`}>
+              {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} /></>}
+              {(!marked.embedded || marked.comment) && <Tool picture="comment" name={marked.embedded ? tr`Ver o comentário (tecla C)` : tr`Comentar (tecla C)`} onClick={comment} />}
+              {held && <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => { setSelection(held); setCreating(true); }} />}
+              {LINE}
+              <Tool picture="panel" name={tr`Abrir o painel, com tudo sobre o destaque`} onClick={() => setPanel(true)} />
+              <Tool picture="close" name={tr`Soltar o destaque (Esc)`} onClick={() => select(null, 'stay')} />
             </div>
           )}
           </div>
