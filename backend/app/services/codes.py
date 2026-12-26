@@ -394,16 +394,11 @@ def tag_to_apply(conn: sqlite3.Connection, name: str) -> str:
 def apply(conn: sqlite3.Connection, highlight_ids: Sequence[int], add: Sequence[str] = (), remove: Sequence[str] = ()) -> Dict[str, Any]:
     """Puts codes on highlights of one work, by name, and takes others off, by key. One change to undo, however many they are."""
     highlights._begin(conn)
-    rows = [highlights.get(conn, i) for i in dict.fromkeys(highlight_ids)]
-    if not rows or len({r["work_id"] for r in rows}) > 1:
-        raise HighlightError("Escolha destaques de uma obra só.")
-    free = [r for r in rows if not r["embedded"]]
-    if not free:
-        highlights._editable(conn, rows[0]["id"])
+    rows = highlights.editable(conn, highlight_ids)
     tags = [tag_to_apply(conn, name) for name in add]
     gone = set(remove)
     changes = {}
-    for r in free:
+    for r in rows:
         before = highlights.state_of(r)
         now = {t for t in json.loads(r["tags_json"]) if not (is_code(t) and key_of(t) in gone)}
         now |= {t for t in tags if key_of(t) not in {key_of(n) for n in codes_in(now)}}
@@ -411,7 +406,7 @@ def apply(conn: sqlite3.Connection, highlight_ids: Sequence[int], add: Sequence[
         if not highlights.same(before, after):
             changes[r["zotero_key"]] = {"attachment": r["attachment_key"], "before": before, "after": after}
     if not changes:
-        return highlights._result(conn, rows[0]["work_id"], [r["zotero_key"] for r in free])
+        return highlights._result(conn, rows[0]["work_id"], [r["zotero_key"] for r in rows])
     return highlights._record(conn, rows[0]["work_id"], "code", changes)
 
 

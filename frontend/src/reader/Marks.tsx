@@ -3,7 +3,7 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { CodeChoice } from '../codes/CodeChoice';
 import { useCodeDrop } from '../codes/drop';
-import { Chip, above, find, hasCodes, isCode, keyOf, keysOf, pathOf } from '../codes/shared';
+import { Chip, above, find, hasCodes, isCode, isEssential, keyOf, keysOf, pathOf } from '../codes/shared';
 import { tr } from '../lang';
 import { href } from '../route';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
@@ -26,14 +26,19 @@ export function useFollowing(items: { id: number; page_num: number }[], page: nu
 
 let lastMark = 0;
 
-/** Those of any of the `colors`, or of all with none chosen, and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says. */
-export interface MarkFilter { colors: string[]; coded: string; codes: string[]; every: boolean }
+/**
+ * Those of any of the `colors`, or of all with none chosen, and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says.
+ * `review` is where they stand for who goes over the old ones, and `essential` leaves only the essential ones.
+ */
+export interface MarkFilter { colors: string[]; coded: string; codes: string[]; every: boolean; review: Highlight['review']; essential: boolean }
 /** Values of `coded`. They cannot be codes, as nothing comes before the colon. */
 export const NO_CODE = ':none', ANY_CODE = ':any';
-export const ALL_MARKS: MarkFilter = { colors: [], coded: '', codes: [], every: false };
+export const ALL_MARKS: MarkFilter = { colors: [], coded: '', codes: [], every: false, review: '', essential: false };
 export const WITHOUT_CODE: MarkFilter = { ...ALL_MARKS, coded: NO_CODE };
-export const passes = (h: Highlight, { colors, coded, codes, every }: MarkFilter) => {
+export const TO_REVIEW: MarkFilter = { ...ALL_MARKS, review: 'todo' };
+export const passes = (h: Highlight, { colors, coded, codes, every, review, essential }: MarkFilter) => {
   if (colors.length && !colors.includes(h.color)) return false;
+  if ((review && h.review !== review) || (essential && !h.tags.some(isEssential))) return false;
   const keys = keysOf(h);
   if (codes.length) return hasCodes(keys, codes, every);
   return coded === NO_CODE ? !keys.length && !h.embedded : coded === ANY_CODE ? !!keys.length : true;
@@ -56,7 +61,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onJoin, onCards, children }: {
+export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -74,6 +79,12 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onDropCode: (id: number, paths: string[]) => void;
   onSequence: () => void;
+  /** Goes over the old ones, one at a time. */
+  onReview: () => void;
+  onEssential: (ids: number[]) => void;
+  /** Leaves old ones as they are or, if not, has them gone over. */
+  onKeep: (ids: number[], kept: boolean) => void;
+  onDelete: (ids: number[]) => void;
   /** With some highlights, to make one of them; without, to see the suggestions. */
   onJoin: (ids?: number[]) => void;
   onCards: (ids: number[]) => void;
@@ -85,8 +96,10 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   const colors = useMemo(() => [...new Set([...all.map((h) => h.color), ...filter.colors].filter(Boolean))], [all, filter.colors]);
   const used = useMemo(() => codesOf(all), [all]);
   const without = useMemo(() => all.filter((h) => passes(h, WITHOUT_CODE)).length, [all]);
-  const waiting = marks.filter((h) => !h.embedded && !keysOf(h).length).length;
-  const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length);
+  const waiting = marks.filter((h) => !h.embedded && !h.kept && !keysOf(h).length).length;
+  const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length || filter.review || filter.essential);
+  const standing = useMemo(() => { const n = { new: 0, todo: 0, done: 0, inside: 0 }; for (const h of all) if (h.review) n[h.review]++; return n; }, [all]);
+  const essential = useMemo(() => all.filter((h) => h.tags.some(isEssential)).length, [all]);
   const chosen = picked.size ? marks.filter((h) => picked.has(h.id)) : [];
   const free = (hs: Highlight[]) => hs.filter((h) => !h.embedded).map((h) => h.id);
   const [codeOver, codeDrop] = useCodeDrop((e) => {
@@ -110,6 +123,21 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
           <CodeChoice className="flex-1 min-w-32" options={used} first={{ '': tr`Com e sem código`, [NO_CODE]: tr`Sem código (${without})`, [ANY_CODE]: tr`Com código` }}
             special={filter.coded} codes={filter.codes} every={filter.every} onChange={(codes, every, coded) => onFilter({ ...filter, codes, every, coded })} />
         </div>
+        {(standing.todo + standing.done + standing.inside > 0 || filter.review || essential > 0 || filter.essential) && (
+          <div className="flex flex-wrap gap-2 items-center">
+            {(standing.todo + standing.done + standing.inside > 0 || filter.review) && (
+              <select className="input flex-1 min-w-32" aria-label={tr`Novos ou antigos`} value={filter.review} onChange={(e) => onFilter({ ...filter, review: e.target.value as MarkFilter['review'] })}>
+                <option value="">{tr`Novos e antigos`}</option>
+                <option value="new">{tr`Novos (${standing.new})`}</option>
+                <option value="todo">{tr`A rever (${standing.todo})`}</option>
+                <option value="done">{tr`Antigos já revistos (${standing.done})`}</option>
+                {(standing.inside > 0 || filter.review === 'inside') && <option value="inside">{tr`Dentro do PDF (${standing.inside})`}</option>}
+              </select>
+            )}
+            {(essential > 0 || filter.essential) && <button className="btn" aria-pressed={filter.essential} onClick={() => onFilter({ ...filter, essential: !filter.essential })}>{tr`★ Só essenciais (${essential})`}</button>}
+          </div>
+        )}
+        {filter.review === 'inside' && <p className="text-xs text-muted">{tr`Estes foram feitos em outro programa, e só podem ser revistos depois que você importar as anotações do arquivo no Zotero e sincronizar. Lá eles ganham outra chave: um cartão ou um link feito antes passa a abrir só a página.`}</p>}
         {(colors.length > 1 || filter.colors.length > 0) && (
           <div className="flex flex-wrap gap-1.5 items-center" role="group" aria-label={tr`Cores`}>
             {colors.map((c) => {
@@ -129,12 +157,18 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
               <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
               {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
               <button className="btn" onClick={() => onCards(chosen.map((h) => h.id))} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Cartões…`}</button>
+              <button className="btn" disabled={busy} onClick={() => onEssential(chosen.map((h) => h.id))} title={tr`Marca como essenciais ou, se todos já são, tira a marca (tecla S)`}>{chosen.every((h) => h.tags.some(isEssential)) ? tr`★ Tirar de essenciais` : tr`☆ Essenciais`}</button>
+              {chosen.some((h) => h.review === 'todo') && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'todo').map((h) => h.id), true)} title={tr`Os destaques antigos continuam valendo, como estão (tecla M)`}>{tr`Manter assim`}</button>}
+              {chosen.some((h) => h.review === 'new' || h.kept) && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'new' || h.kept).map((h) => h.id), false)} title={tr`Põe estes destaques entre os antigos, para rever`}>{tr`Pôr a rever`}</button>}
+              <button className="btn btn-danger" disabled={busy} onClick={() => onDelete(chosen.map((h) => h.id))} title={tr`Vão para a lixeira do Zotero (tecla X)`}>{tr`Excluir…`}</button>
               <button className="btn" onClick={() => onPicked(new Set())}>{tr`Desmarcar`}</button>
             </>
           ) : (
             <>
-              <button className="btn btn-primary" disabled={!waiting} onClick={onSequence} title={tr`Um destaque sem código de cada vez, a partir desta página`}>{tr`Codificar em sequência ${waiting ? `(${waiting})` : ''}`}</button>
+              {standing.todo > 0 && <button className="btn btn-primary" onClick={onReview} title={tr`Um destaque antigo de cada vez, a partir desta página, para dizer o que fica`}>{tr`Rever em sequência (${standing.todo})`}</button>}
+              <button className={`btn ${standing.todo ? '' : 'btn-primary'}`} disabled={!waiting} onClick={onSequence} title={tr`Um destaque sem código de cada vez, a partir desta página`}>{tr`Codificar em sequência ${waiting ? `(${waiting})` : ''}`}</button>
               {narrowed && free(marks).length > 0 && <button className="btn" disabled={busy} onClick={() => onCode(free(marks))} title={tr`Aplica um código a todos os que passam no filtro`}>{tr`Codificar todos (${free(marks).length})`}</button>}
+              {narrowed && free(marks).length > 0 && <button className="btn" onClick={() => onPicked(new Set(free(marks)))} title={tr`Marca todos os que passam no filtro, para agir em todos de uma vez`}>{tr`Marcar todos`}</button>}
               <button className="btn" onClick={() => onJoin()} title={tr`Destaques partidos em vários, da mesma cor e um logo depois do outro`}>{tr`Juntar pedaços…`}</button>
             </>
           )}
@@ -150,14 +184,14 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
             <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }}>
               <span className="block border-l-4 pl-2.5" style={{ borderColor: h.color || 'var(--color-line)' }}>
                 <span className="flex gap-2 text-xs text-muted">
-                  <span className="flex-1">{h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind]}</span>
+                  <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`].filter(Boolean).join(' · ')}</span>
                   <span className="whitespace-nowrap">{placeLabel(h, work.documents.find((d) => d.id === h.document_id)!)}</span>
                 </span>
                 {h.text && <span className="block line-clamp-3">{h.text}</span>}
                 {h.comment && <span className="block text-xs mt-1 text-accent line-clamp-2">{h.comment}</span>}
-                {h.tags.length > 0 && (
+                {h.tags.some((t) => !isEssential(t)) && (
                   <span className="flex flex-wrap gap-1 mt-1.5">
-                    {h.tags.map((t) => (isCode(t) ? <Chip key={t} path={pathOf(t)} code={find(codes, keyOf(t))} /> : <span key={t} className="text-xs text-muted py-0.5">{t}</span>))}
+                    {h.tags.filter((t) => !isEssential(t)).map((t) => (isCode(t) ? <Chip key={t} path={pathOf(t)} code={find(codes, keyOf(t))} /> : <span key={t} className="text-xs text-muted py-0.5">{t}</span>))}
                   </span>
                 )}
               </span>
@@ -193,7 +227,7 @@ export function JoinDialog({ work, given, page, doc, version, busy, error, onJoi
       <p className="my-3">{tr`Fica um só, do começo do primeiro ao fim do último, com os códigos e os comentários de todos.`}</p>
       <p className="text-xs text-muted mb-4">{TABLET}</p>
       <ErrorNote>{error}</ErrorNote>
-      <button className="btn btn-primary" disabled={busy} onClick={() => onJoin([given.map((h) => h.id)])}>{busy ? tr`Juntando…` : tr`Juntar`}</button>
+      <button data-first className="btn btn-primary" disabled={busy} onClick={() => onJoin([given.map((h) => h.id)])}>{busy ? tr`Juntando…` : tr`Juntar`}</button>
     </Dialog>
   );
   const here = (g: JoinGroup) => g.document_id === doc && g.page_num === page;
@@ -232,6 +266,20 @@ export function JoinDialog({ work, given, page, doc, version, busy, error, onJoi
           <button className="btn btn-primary mt-4" disabled={busy || !chosen.length} onClick={() => onJoin(chosen.map((g) => g.ids))}>{busy ? tr`Juntando…` : tr`Juntar ${chosen.length === 1 ? tr`1 grupo` : tr`${chosen.length} grupos`}`}</button>
         </>
       )}
+    </Dialog>
+  );
+}
+
+/** Many highlights are only deleted after the user sees how many, and what goes with them. */
+export function DeleteDialog({ marks, busy, error, onDelete, onClose }: { marks: Highlight[]; busy: boolean; error: string; onDelete: () => void; onClose: () => void }) {
+  const count = (test: (h: Highlight) => boolean) => marks.filter(test).length;
+  const [coded, commented, essential] = [count((h) => keysOf(h).length > 0), count((h) => !!h.comment.trim()), count((h) => h.tags.some(isEssential))];
+  return (
+    <Dialog title={marks.length === 1 ? tr`Excluir 1 destaque?` : tr`Excluir ${marks.length} destaques?`} onClose={onClose}>
+      <p>{tr`Vão para a lixeira do Zotero, de onde ainda podem voltar. Aqui, uma vez só de Desfazer traz todos.`}</p>
+      {coded + commented + essential > 0 && <p className="mt-3">{tr`Entre eles:`} {[coded && tr`${coded} com código`, commented && tr`${commented} com comentário`, essential && tr`${essential} essenciais`].filter(Boolean).join(', ')}.</p>}
+      <ErrorNote>{error}</ErrorNote>
+      <button data-first className="btn btn-danger mt-4" disabled={busy} onClick={onDelete}>{busy ? tr`Excluindo…` : tr`Excluir`}</button>
     </Dialog>
   );
 }

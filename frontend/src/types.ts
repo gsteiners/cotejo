@@ -420,15 +420,22 @@ export interface Highlight {
   tags: string[];
   /** It is inside the PDF file, made by another program, and Zotero does not let it be changed. */
   embedded: number;
+  /** Where it stands for who goes over the old ones: made since the new readings began, still to go over, gone over, or inside the PDF. Empty while the user has not said when they began. */
+  review: '' | 'new' | 'todo' | 'done' | 'inside';
+  /** The user went over it and left it as it is. */
+  kept: number;
   /** Zotero has not received it as it is here. */
   waiting: number;
 }
 
 export interface HighlightEdit {
   id: number;
-  action: 'create' | 'update' | 'delete' | 'code' | 'join';
+  action: 'create' | 'update' | 'delete' | 'code' | 'join' | 'essential' | 'review';
   at: string;
 }
+
+/** The highlights from before the new readings, which began on the day `since`: in each work, how many are still to go over and how many are inside a PDF. */
+export interface OldHighlights { since: string; works: Record<number, { todo: number; inside: number }> }
 
 /** What a change did: a key that is not among the changed ones is of a highlight that was deleted. */
 export interface HighlightChange {

@@ -28,7 +28,7 @@ export function ClosingDialog({ checking, unchecked, busy, error, onSequence, on
     <Dialog title={isClosed ? tr`Obra fechada` : tr`Fechar a obra`} onClose={onClose}>
       {isClosed ? <p>{tr`Você fechou esta obra em ${dayOf(c.closed_at)}. Se um destaque ou uma citação dos trechos codificados mudar, ela reabre sozinha.`}</p>
         : c.closed_at ? <p>{tr`Você a fechou em ${dayOf(c.closed_at)}, e ela reabriu: ${c.reopened}.`}</p>
-          : <p className="text-muted">{tr`Fechar quer dizer que todos os destaques têm código e que as citações dos trechos codificados foram conferidas.`}</p>}
+          : <p className="text-muted">{tr`Fechar quer dizer que todos os destaques têm código, menos os antigos que você mandou manter como estão, e que as citações dos trechos codificados foram conferidas.`}</p>}
       {left > 0 && !isClosed && <h3 className="font-semibold mt-4 mb-1">{tr`Falta`}</h3>}
       {!isClosed && (
         <ul className="divide-y divide-line">

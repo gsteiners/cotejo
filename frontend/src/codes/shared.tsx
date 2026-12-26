@@ -9,6 +9,8 @@ export function pathOf(tag: string) {
   return parts.every(Boolean) ? parts.join('/') : label;
 }
 export const keyOf = (tag: string) => pathOf(tag).toLowerCase();
+/** The tag of the essential highlights, which is no code: `reviewing.ESSENTIAL`. */
+export const isEssential = (tag: string) => tag.trim().toLowerCase() === 'essencial';
 export const keysOf = (h: { tags: string[] }) => h.tags.filter(isCode).map(keyOf);
 
 /** The codes above one, from the top. */

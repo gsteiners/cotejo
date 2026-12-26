@@ -1,5 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { Chip, find, isCode, keyOf, pathOf } from '../codes/shared';
+import { Chip, find, isCode, isEssential, keyOf, pathOf } from '../codes/shared';
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
 import { ErrorNote } from '../ui';
@@ -21,7 +21,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
 }
 
 /** One of the user's highlights, and what can be changed in it. */
-export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onNote, codes, last, onCode, onUncode, onRepeat, onJoinNext, children }: {
+export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onNote, codes, last, onCode, onUncode, onRepeat, onEssential, onReview, left, onJoinNext, children }: {
   highlight: Highlight;
   file: WorkFile;
   position: string;
@@ -43,6 +43,11 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   onCode: () => void;
   onUncode: (key: string) => void;
   onRepeat: () => void;
+  onEssential: () => void;
+  /** Leaves an old one as it is or, if not, has it gone over again. */
+  onReview: (kept: boolean) => void;
+  /** Going over the old ones, how many are left in the work. */
+  left?: number;
   /** Absent when there is no other highlight after this one. */
   onJoinNext?: () => void;
   /** The citations it holds. */
@@ -54,6 +59,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   save.current = () => { if (comment !== h.comment) onChange({ comment }); };
   useEffect(() => () => save.current(), []); // the panel may close while the comment is being written
   const locked = !!h.embedded;
+  const essential = h.tags.some(isEssential);
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
@@ -63,8 +69,13 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         <button className="btn" onClick={() => onStep(-1)} title={tr`Destaque anterior (K)`} aria-label={tr`Destaque anterior`}>↑</button>
         <button className="btn" onClick={() => onStep(1)} title={tr`Próximo destaque (J)`} aria-label={tr`Próximo destaque`}>↓</button>
       </div>
+      {left !== undefined && (
+        <p className="text-xs px-3 py-2 border-b border-line bg-raised/50">
+          {left === 1 ? tr`Revisão: falta 1 nesta obra.` : tr`Revisão: faltam ${left} nesta obra.`} <span className="text-muted">{tr`E codifica, S é essencial, M mantém assim, X exclui e J passa adiante. G junta com o seguinte, e C comenta sem sair daqui.`}</span>
+        </p>
+      )}
       <div className="overflow-y-auto flex-1 p-3 space-y-4">
-        <p className="text-xs text-muted">{HIGHLIGHT_KINDS[h.kind]} · {placeLabel(h, file)}{h.waiting ? tr` · ainda não está no Zotero` : ''}</p>
+        <p className="text-xs text-muted">{essential ? '★ ' : ''}{HIGHLIGHT_KINDS[h.kind]} · {placeLabel(h, file)}{h.review === 'todo' ? tr` · a rever` : h.kept ? tr` · mantido na revisão` : ''}{h.waiting ? tr` · ainda não está no Zotero` : ''}</p>
         <ErrorNote>{error}</ErrorNote>
         {h.text && <blockquote className="quote border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}>{h.text}</blockquote>}
         {locked ? (
@@ -83,6 +94,13 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
             {!locked && last && !h.tags.some((t) => isCode(t) && pathOf(t) === last) && <button className="btn max-w-full truncate" disabled={busy} onClick={onRepeat} title={tr`Aplicar de novo ${last} (tecla R)`}>{tr`Repetir ${last}`}</button>}
           </div>
         </div>
+        {!locked && (
+          <div className="flex flex-wrap gap-1.5">
+            <button className="btn" aria-pressed={essential} disabled={busy} onClick={onEssential} title={essential ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial, com uma etiqueta que também aparece no Zotero (tecla S)`}>{essential ? tr`★ Essencial` : tr`☆ Essencial`}</button>
+            {h.review === 'todo' && <button className="btn" disabled={busy} onClick={() => onReview(true)} title={tr`O destaque antigo continua valendo, como está (tecla M)`}>{tr`Manter assim`}</button>}
+            {(h.review === 'new' || !!h.kept) && <button className="btn" disabled={busy} onClick={() => onReview(false)} title={tr`Põe este destaque entre os antigos, para rever`}>{tr`Pôr a rever`}</button>}
+          </div>
+        )}
         {children}
         <div>
           <label className="label" htmlFor="comentario">{tr`Comentário`}</label>
@@ -90,14 +108,14 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
             onBlur={() => save.current()} onKeyDown={(e) => { if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) { e.stopPropagation(); e.currentTarget.blur(); } }} />
           {comment !== h.comment && <p className="text-xs text-muted mt-1">{tr`Salvo ao sair do campo.`}</p>}
         </div>
-        {h.tags.some((t) => !isCode(t)) && <div><p className="label">{tr`Outras etiquetas`}</p><p className="text-xs">{h.tags.filter((t) => !isCode(t)).join(' · ')}</p></div>}
+        {h.tags.some((t) => !isCode(t) && !isEssential(t)) && <div><p className="label">{tr`Outras etiquetas`}</p><p className="text-xs">{h.tags.filter((t) => !isCode(t) && !isEssential(t)).join(' · ')}</p></div>}
         <div className="flex flex-wrap gap-1.5">
           <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
           {(h.text || h.comment) && <button className="btn" disabled={busy} onClick={onNote} title={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
           {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
           {(h.text || h.comment) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
           <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>
-          {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext}>{tr`Juntar com o seguinte…`}</button>}
+          {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext} title={tr`Tecla G`}>{tr`Juntar com o seguinte…`}</button>}
           <a className="btn" href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })}>{tr`Abrir no Zotero`}</a>
           {!locked && <button className="btn btn-danger" disabled={busy} onClick={onDelete} title={tr`Vai para a lixeira do Zotero (tecla X)`}>{tr`Excluir`}</button>}
         </div>

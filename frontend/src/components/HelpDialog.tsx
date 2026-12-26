@@ -56,6 +56,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['C', tr`Destaca com a última cor e escreve o comentário, ao lado do trecho`],
       ['Q', tr`Destaca com a última cor e copia como cartão, para colar no Excalidraw`],
       ['N', tr`Destaca com a última cor e leva o trecho para a nota de leitura`],
+      ['S', tr`Destaca com a última cor e marca como essencial`],
     ],
   },
   {
@@ -70,8 +71,20 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['Ctrl + Enter | Esc', tr`Termina o comentário`],
       ['Q', tr`Copia como cartão, para colar no Excalidraw. Na lista, vale para todos os marcados`],
       ['N', tr`Leva o trecho para a nota de leitura, onde está o cursor dela`],
-      ['X', tr`Exclui o destaque`],
+      ['S', tr`Marca como essencial, ou tira a marca. Na lista, vale para todos os marcados`],
+      ['G', tr`Junta com o destaque seguinte`],
+      ['X', tr`Exclui o destaque. Na lista, todos os marcados`],
       [tr`Shift + clique`, tr`Nas caixas da lista, marca todos até ali`],
+    ],
+  },
+  {
+    title: tr`Leitor: rever os destaques antigos`,
+    areas: ['leitor'],
+    items: [
+      ['M', tr`Mantém o destaque como está e, na revisão em sequência, traz o próximo. Na lista, vale para todos os marcados`],
+      ['E | S | X', tr`Na revisão em sequência, codificar, marcar como essencial ou excluir também trazem o próximo`],
+      ['Shift + S', tr`Marca como essencial sem passar ao próximo, para também codificar ou comentar`],
+      ['J | K', tr`Passa ao próximo ou ao anterior, e deixa este para depois`],
     ],
   },
   {

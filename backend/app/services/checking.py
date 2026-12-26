@@ -1,7 +1,7 @@
 """Checking while reading: of the citations of a book, only those in what the user highlighted need to be checked.
 
   within       the citations in each highlight, and the notes called inside it where none was read
-  left, close  what is missing for a work to be closed: highlights without a code, citations not checked in those that
+  left, close  what is missing for a work to be closed: highlights without a code that the user did not say to keep so, citations not checked in those that
                have one, and changes that Zotero has not received
   cited        the works most cited in the library, with the ways each was written, to correct in all the works at once
 
@@ -19,7 +19,7 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from app.language import say
-from app.services import bridge, corrections, held, highlights
+from app.services import bridge, corrections, held, highlights, reviewing
 from app.services.citations.identify import Index
 from app.services.codebook import is_code, key_of
 from app.services.corrections import CorrectionError, fold
@@ -94,9 +94,10 @@ def _unsent(conn: sqlite3.Connection, work_id: int) -> int:
 
 def _left(conn: sqlite3.Connection, work_id: int, marks: Sequence[sqlite3.Row], inside: Mapping[str, Tuple[List[sqlite3.Row], List[sqlite3.Row]]]) -> Row:
     coded = {m["zotero_key"] for m in marks if _codes(m)}
+    settled = coded | reviewing.kept(conn, [m["zotero_key"] for m in marks])
     return {
         "marks": len(marks),
-        "uncoded": [m["id"] for m in marks if m["zotero_key"] not in coded and not m["embedded"]],  # Zotero does not let the others have codes
+        "uncoded": [m["id"] for m in marks if m["zotero_key"] not in settled and not m["embedded"]],  # Zotero does not let the others have codes
         "pending": sorted({c["id"] for key, (citations, _) in inside.items() if key in coded for c in citations if not c["review"]}),
         "unsent": _unsent(conn, work_id),
         "reading": bool(conn.execute("SELECT 1 FROM documents WHERE work_id = ? AND status IN ('pending', 'reading')", (work_id,)).fetchone()),

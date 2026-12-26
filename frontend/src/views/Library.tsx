@@ -3,11 +3,13 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { tr } from '../lang';
 import { FocusNote } from '../maps/shared';
+import { useChanges } from '../sync';
 import { go, goInPlace, href, useRoute } from '../route';
 import { dayOf } from '../reader/Closing';
-import { Closed, FoundPlace, WORK_TYPES, WorkFile, yearLabel, zoteroLink } from '../types';
+import { Closed, FoundPlace, OldHighlights, WORK_TYPES, WorkFile, yearLabel, zoteroLink } from '../types';
 import { Dialog, ErrorNote, Loading, Tabs, download, fileName, useAction, useData } from '../ui';
 import { Chosen } from './Chosen';
+import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
 
@@ -71,11 +73,16 @@ export function Library() {
   const tablet = useTablet(true);
   const inTablet = new Map(tablet.data?.works.map((w) => [w.id, w.state]));
   const [where, setWhere] = useState<'' | 'in' | 'waiting' | 'out'>('');
+  const old = useData(api.oldHighlights, []);
+  useChanges((c) => { if (c.what === 'marks') old.reload(); });
+  /** Only the works with old highlights to go over, or with some still inside the PDF. */
+  const [marks, setMarks] = useState<'' | 'todo' | 'inside'>('');
   const items = data?.items.filter((w) => {
+    if (marks && !old.data?.works[w.id]?.[marks]) return false;
     const state = inTablet.get(w.id);
     return !where || (where === 'in' ? state === 'here' || state === 'behind' : where === 'waiting' ? state === 'waiting' || state === 'behind' : !state);
   }) ?? [];
-  const limited = !!(asked.place || filters.author_id || filters.work_type || filters.held || filters.starred || where);
+  const limited = !!(asked.place || filters.author_id || filters.work_type || filters.held || filters.starred || where || marks);
   const action = useAction();
   const set = (patch: Partial<typeof FILTERS>) => setFilters((f) => ({ ...f, ...patch }));
   const changed = async () => { await Promise.all([refresh(), reload()]); };
@@ -127,6 +134,7 @@ export function Library() {
         <h2 className="font-semibold mt-6 mb-1">{tr`Obras citadas`}</h2>
         <a className="link" href={href('biblioteca', 'citadas')}>{tr`Conferir por obra citada`}</a>
         <p className="text-xs text-muted mt-1">{tr`Corrigir ou juntar uma obra em todas as que a citam.`}</p>
+        <OldMarks old={old.data} error={old.error} shown={marks} onShow={setMarks} onChange={old.set} />
         <h2 className="font-semibold mt-6 mb-1">Tablet</h2>
         <a className="link" href={href('biblioteca', 'tablet')}>{tr`Livros no tablet`}</a>
         <p className="text-xs text-muted mt-1">{tr`Enviar várias obras de uma vez, e ver as que já estão lá.`}</p>
@@ -162,6 +170,13 @@ export function Library() {
             <option value="year_asc">{tr`Ano, do mais antigo`}</option>
             <option value="cites">{tr`Número de citações`}</option>
           </select>
+          {!!old.data?.since && (
+            <select className="input" aria-label={tr`Destaques antigos`} value={marks} onChange={(e) => setMarks(e.target.value as typeof marks)}>
+              <option value="">{tr`Com ou sem destaques a rever`}</option>
+              <option value="todo">{tr`Com destaques a rever`}</option>
+              <option value="inside">{tr`Com destaques dentro do PDF`}</option>
+            </select>
+          )}
           <label className="flex gap-1.5"><input type="checkbox" checked={filters.held} onChange={(e) => set({ held: e.target.checked })} />{tr`Com o texto`}</label>
           <label className="flex gap-1.5"><input type="checkbox" checked={filters.starred} onChange={(e) => set({ starred: e.target.checked })} />{tr`Favoritas`}</label>
           {tablet.data?.tool && (
@@ -189,7 +204,7 @@ export function Library() {
         {!data ? <Loading error={error} /> : !items.length ? <p className="text-muted p-4">{bundle && !bundle.items.length ? tr`Este conjunto está vazio. Abra uma obra e adicione-a.` : written ? tr`Nada encontrado com essa busca` : tr`Nenhuma obra com esses filtros`}{!(bundle && !bundle.items.length) && (<>
           {written && (limited ? tr` e esses filtros` : '')}.
           {data.broader && !busy && <span className="block mt-2">{tr`Há resultados com menos uma palavra:`} <button className="link" onClick={() => setQ(data.broader!)}>{data.broader}</button></span>}
-          {limited && <button className="link block mt-2" onClick={() => { setPlace(''); setFilters({ ...FILTERS, sort: filters.sort }); setWhere(''); }}>{tr`Tirar os filtros`}</button>}
+          {limited && <button className="link block mt-2" onClick={() => { setPlace(''); setFilters({ ...FILTERS, sort: filters.sort }); setWhere(''); setMarks(''); }}>{tr`Tirar os filtros`}</button>}
         </>)}</p> : items.map((w, i) => (
           <div key={w.id} className="border-b border-line">
           <a data-result href={href('biblioteca', w.id, { conjunto: bundleId, ...inSearch })} title={tr`${w.held ? tr`Dois cliques abrem no Leitor. ` : ''}Ctrl ou Shift e clique marcam várias`}
@@ -198,7 +213,7 @@ export function Library() {
             className={`row block px-3 py-2.5 ${picked.has(w.id) ? 'bg-[#1d5fb8]/30' : String(w.id) === id ? 'bg-raised' : ''}`}>
             <div className="font-medium">{picked.has(w.id) && <span className="text-accent" role="img" aria-label={tr`Marcada`}>✓ </span>}{w.starred ? '★ ' : ''}{written && w.found?.title ? <Parts parts={w.found.title} /> : w.title} <TabletTag state={inTablet.get(w.id)} /></div>
             <div className="text-muted text-xs mt-0.5">
-              {written && w.found?.authors ? <Parts parts={w.found.authors} /> : w.authors || tr`Autor não informado`} · {[yearLabel(w.year), WORK_TYPES[w.work_type] ?? w.work_type, w.cites && tr`${w.cites} citações`, !w.held && tr`só referência`, !!w.reading_only && tr`só leitura`, closed?.[w.id] && (closed[w.id].reopened ? tr`reaberta` : tr`✓ fechada`)].filter(Boolean).join(' · ')}
+              {written && w.found?.authors ? <Parts parts={w.found.authors} /> : w.authors || tr`Autor não informado`} · {[yearLabel(w.year), WORK_TYPES[w.work_type] ?? w.work_type, w.cites && tr`${w.cites} citações`, !w.held && tr`só referência`, !!w.reading_only && tr`só leitura`, closed?.[w.id] && (closed[w.id].reopened ? tr`reaberta` : tr`✓ fechada`), ...leftIn(old.data?.works[w.id], marks === 'inside')].filter(Boolean).join(' · ')}
             </div>
           </a>
           {w.found && written && <Found key={data.key} work={w} found={w.found} asked={asked} />}
@@ -210,7 +225,7 @@ export function Library() {
       </section>
 
       <aside className="p-4 border-l border-line overflow-y-auto">
-        {authorId ? <AuthorPanel id={authorId} /> : id ? <WorkPanel key={id} id={Number(id)} closed={closed?.[Number(id)]} tablet={tablet} turn={turn} onChange={changed} /> : <p className="text-muted">{tr`Escolha uma obra para ver os detalhes.`}</p>}
+        {authorId ? <AuthorPanel id={authorId} /> : id ? <WorkPanel key={id} id={Number(id)} closed={closed?.[Number(id)]} old={old.data?.works[Number(id)]} tablet={tablet} turn={turn} onChange={changed} /> : <p className="text-muted">{tr`Escolha uma obra para ver os detalhes.`}</p>}
       </aside>
     </div>
   );
@@ -235,7 +250,7 @@ function BundleBar({ id, name, onDeleted }: { id: number; name: string; onDelete
   );
 }
 
-function WorkPanel({ id, closed, tablet, turn, onChange }: { id: number; closed?: Closed; tablet: Tablet; turn: number; onChange: () => Promise<void> }) {
+function WorkPanel({ id, closed, old, tablet, turn, onChange }: { id: number; closed?: Closed; old?: OldHighlights['works'][number]; tablet: Tablet; turn: number; onChange: () => Promise<void> }) {
   const { bundles, counts, reading, watchReading, watchReview } = useShared();
   const { data: w, error: loadError, reload } = useData(() => api.work(id), [id, counts.citations, reading?.read, turn]);
   const [confirming, setConfirming] = useState<'delete' | 'reread' | null>(null);
@@ -265,6 +280,8 @@ function WorkPanel({ id, closed, tablet, turn, onChange }: { id: number; closed?
       </div>
       <ErrorNote>{error}</ErrorNote>
       {closed && <p className="text-xs text-muted">{closed.reopened ? tr`Fechada em ${dayOf(closed.closed_at)} e reaberta: ${closed.reopened}.` : tr`Fechada em ${dayOf(closed.closed_at)}: os trechos codificados estão conferidos.`}</p>}
+      {!!old?.todo && <p className="text-xs"><a className="link" href={href('leitor', w.id, { rever: 1 })}>{old.todo === 1 ? tr`Rever 1 destaque antigo` : tr`Rever ${old.todo} destaques antigos`}</a></p>}
+      {!!old?.inside && <p className="text-xs text-muted">{old.inside === 1 ? tr`1 destaque está dentro do PDF e só pode ser visto.` : tr`${old.inside} destaques estão dentro do PDF e só podem ser vistos.`} {tr`Para revê-los, abra o arquivo no Zotero, use Arquivo → Importar anotações e sincronize.`}</p>}
       {w.cites > 0 && (
         <p className="text-xs text-muted">
           {tr`${w.cites} citações extraídas${w.declared_ref_count > 0 && tr`; ${w.extracted_ref_count} de ${w.declared_ref_count} notas ou referências lidas`}.`}

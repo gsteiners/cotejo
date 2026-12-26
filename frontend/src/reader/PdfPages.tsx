@@ -210,7 +210,7 @@ export function PdfPages(props: ViewProps) {
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, codeOver, passage: chosen, look, comments }:
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
   ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
@@ -254,7 +254,7 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
         : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
       {showHighlights && content?.highlights.map((h) => h.boxes?.map((b, i) => (
         <Cover key={`h${h.id}-${i}`} mark={i ? undefined : h.id} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
-          style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45 }} />
+          style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}`, opacity: pale?.has(h.id) ? 0.45 : 1 } : { background: h.color, opacity: (h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45) * (pale?.has(h.id) ? 0.45 : 1) }} />
       )))}
       {here.map((c) => c.id !== selected?.id && cover(passageOf(c), '', { borderBottom: `1.5px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
       {(!marked || resizing) && cover(passage, '', { background: hue, opacity: 0.32 }, 'p')}

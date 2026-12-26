@@ -3,6 +3,7 @@
 import json
 import sqlite3
 import webbrowser
+from datetime import date
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 from urllib.parse import urlencode
 
@@ -11,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, reading_notes, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -229,6 +230,23 @@ class NewHighlight(Look, Stretch):
     color: str = Field(pattern=r"^#[0-9a-f]{6}$")
     comment: str = Field(default="", max_length=20000)
     codes: List[str] = Field(default=[], max_length=20)
+    essential: bool = False
+
+
+class Some(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=5000)
+
+
+class Essential(Some):
+    on: bool
+
+
+class Reviewed(Some):
+    kept: bool
+
+
+class Since(BaseModel):
+    since: Optional[date] = None
 
 
 class Coding(BaseModel):
@@ -259,7 +277,7 @@ def _mark(change: Callable[[sqlite3.Connection], Dict[str, Any]]) -> Dict[str, A
 def create_highlight(document_id: int, req: NewHighlight) -> Dict[str, Any]:
     def make(conn: sqlite3.Connection) -> Dict[str, Any]:
         highlights._begin(conn)
-        tags = [codes.tag_to_apply(conn, name) for name in req.codes]
+        tags = [codes.tag_to_apply(conn, name) for name in req.codes] + [reviewing.ESSENTIAL] * req.essential
         return highlights.create(conn, document_id, req.start, req.end, req.kind, req.color, req.comment, tags)
 
     return _mark(make)
@@ -280,7 +298,43 @@ def update_highlight(highlight_id: int, req: HighlightChange) -> Dict[str, Any]:
 @router.delete("/highlights/{highlight_id}")
 def delete_highlight(highlight_id: int) -> Dict[str, Any]:
     """It goes to the trash of Zotero, never further."""
-    return _mark(lambda conn: highlights.remove(conn, highlight_id))
+    return _mark(lambda conn: highlights.remove(conn, [highlight_id]))
+
+
+@router.post("/highlights/delete")
+def delete_highlights(req: Some) -> Dict[str, Any]:
+    """Many of a work, as one change."""
+    return _mark(lambda conn: highlights.remove(conn, req.ids))
+
+
+@router.post("/highlights/essential")
+def set_essential(req: Essential) -> Dict[str, Any]:
+    return _mark(lambda conn: highlights.set_essential(conn, req.ids, req.on))
+
+
+@router.post("/highlights/review")
+def review_highlights(req: Reviewed) -> Dict[str, Any]:
+    """Whether old highlights stay as they are, or are to be gone over."""
+    return _mark(lambda conn: highlights.review(conn, req.ids, req.kept))
+
+
+@router.get("/old-highlights")
+def old_highlights() -> Dict[str, Any]:
+    """The day the new readings began, and what there is to go over in each work."""
+    with db_session() as conn:
+        return {"since": reviewing.since(conn), "works": reviewing.counts(conn)}
+
+
+@router.put("/old-highlights")
+def set_old_highlights(req: Since) -> Dict[str, Any]:
+    def change(conn: sqlite3.Connection) -> None:
+        reviewing.set_since(conn, req.since.isoformat() if req.since else "")
+        if req.since:  # those that came before their days were kept
+            reviewing.note_days(conn, zotero.open_library(get_settings(conn)).annotation_days())
+
+    with highlights.mirror_lock, db_session() as conn:
+        _or_refuse(lambda: change(conn))
+    return old_highlights()
 
 
 @router.get("/works/{work_id}/joins")

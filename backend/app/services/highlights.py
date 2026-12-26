@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from app.db import insert_row
-from app.services import epub_address, pdf, zotero
+from app.services import epub_address, pdf, reviewing, zotero
 from app.services.corrections import Searchable
 from app.services.documents import resolve_document
 from app.services.epub import page_of_cfi
@@ -305,10 +305,22 @@ def _editable(conn: sqlite3.Connection, highlight_id: int) -> sqlite3.Row:
     return row
 
 
+def editable(conn: sqlite3.Connection, highlight_ids: Sequence[int]) -> List[sqlite3.Row]:
+    """Those of these highlights, all of one work, that can be changed. There is always one."""
+    rows = [get(conn, i) for i in dict.fromkeys(highlight_ids)]
+    if not rows or len({r["work_id"] for r in rows}) > 1:
+        raise HighlightError("Escolha destaques de uma obra só.")
+    return [r for r in rows if not r["embedded"]] or [_editable(conn, rows[0]["id"])]
+
+
 def _record(conn: sqlite3.Connection, work_id: int, action: str, changes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Makes the changes, `{key: {attachment, before, after}}`, and records them."""
     for key, c in changes.items():
         _put(conn, key, c["attachment"], c["after"])
+    return _remember(conn, work_id, action, changes)
+
+
+def _remember(conn: sqlite3.Connection, work_id: int, action: str, changes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     insert_row(conn, "highlight_edits", {
         "work_id": work_id, "action": action, "changes_json": json.dumps(changes, ensure_ascii=False), "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
     })
@@ -331,7 +343,9 @@ def create(conn: sqlite3.Connection, document_id: int, start: Position, end: Pos
     if not doc["zotero_key"]:
         raise HighlightError("Os destaques ficam guardados no Zotero, e este arquivo não veio de lá. Ponha a obra no Zotero e importe-a para destacar.")
     state = {"kind": kind, "color": color, "comment": comment, "tags_json": json.dumps(sorted(tags), ensure_ascii=False), **_passage(conn, doc, start, end)}
-    return _record(conn, doc["work_id"], "create", {new_key(): {"attachment": doc["zotero_key"], "before": None, "after": state}})
+    key = new_key()
+    reviewing.note_made(conn, key)
+    return _record(conn, doc["work_id"], "create", {key: {"attachment": doc["zotero_key"], "before": None, "after": state}})
 
 
 def update(conn: sqlite3.Connection, highlight_id: int, fields: Dict[str, Any], start: Optional[Position] = None, end: Optional[Position] = None) -> Dict[str, Any]:
@@ -348,10 +362,39 @@ def update(conn: sqlite3.Connection, highlight_id: int, fields: Dict[str, Any], 
     return _record(conn, row["work_id"], "update", {row["zotero_key"]: {"attachment": row["attachment_key"], "before": before, "after": after}})
 
 
-def remove(conn: sqlite3.Connection, highlight_id: int) -> Dict[str, Any]:
+def remove(conn: sqlite3.Connection, highlight_ids: Sequence[int]) -> Dict[str, Any]:
+    """One change to undo, however many they are."""
     _begin(conn)
-    row = _editable(conn, highlight_id)
-    return _record(conn, row["work_id"], "delete", {row["zotero_key"]: {"attachment": row["attachment_key"], "before": state_of(row), "after": None}})
+    rows = editable(conn, highlight_ids)
+    return _record(conn, rows[0]["work_id"], "delete", {r["zotero_key"]: {"attachment": r["attachment_key"], "before": state_of(r), "after": None} for r in rows})
+
+
+def set_essential(conn: sqlite3.Connection, highlight_ids: Sequence[int], on: bool) -> Dict[str, Any]:
+    """Puts the tag of the essential ones, or takes it off."""
+    _begin(conn)
+    rows = editable(conn, highlight_ids)
+    changes = {}
+    for r in rows:
+        before = state_of(r)
+        others = {t for t in _tags(before) if not reviewing.is_essential(t)}
+        if (len(others) < len(_tags(before))) != on:
+            after = {**before, "tags_json": json.dumps(sorted(others | ({reviewing.ESSENTIAL} if on else set())), ensure_ascii=False)}
+            changes[r["zotero_key"]] = {"attachment": r["attachment_key"], "before": before, "after": after}
+    return _record(conn, rows[0]["work_id"], "essential", changes) if changes else _result(conn, rows[0]["work_id"], [r["zotero_key"] for r in rows])
+
+
+def review(conn: sqlite3.Connection, highlight_ids: Sequence[int], kept: bool) -> Dict[str, Any]:
+    """Says that old highlights stay as they are or, if not `kept`, that these are to be gone over. Nothing of it goes to Zotero."""
+    _begin(conn)
+    rows = editable(conn, highlight_ids)
+    changes = {}
+    for r in rows:
+        was = reviewing.get(conn, r["zotero_key"])
+        now = (was[0], 1) if kept else (1, 0)
+        if now != was:
+            reviewing.put(conn, r["zotero_key"], *now)
+            changes[r["zotero_key"]] = {"before": was, "after": now}
+    return _remember(conn, rows[0]["work_id"], "review", changes) if changes else _result(conn, rows[0]["work_id"], [r["zotero_key"] for r in rows])
 
 
 def undoable(conn: sqlite3.Connection, work_id: int) -> Optional[Dict[str, Any]]:
@@ -379,6 +422,12 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
         raise HighlightError("Esta mudança já foi desfeita.")
     if undoable(conn, edit["work_id"])["id"] != edit_id:
         raise HighlightError("Desfaça primeiro a mudança mais recente.")
+    if edit["action"] == "review":
+        changes = json.loads(edit["changes_json"])
+        for key, c in changes.items():
+            reviewing.put(conn, key, *c["before"])
+        conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit_id,))
+        return _result(conn, edit["work_id"], list(changes))
     changes = {
         key: {"attachment": c["attachment"], **{side: _renamed_since(conn, edit_id, c[side]) for side in ("before", "after")}}
         for key, c in json.loads(edit["changes_json"]).items()
@@ -396,17 +445,18 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
 
 
 def of_work(conn: sqlite3.Connection, work_id: int, keys: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
-    """The highlights in every file of a work, or some of them, in reading order."""
+    """The highlights in every file of a work, or some of them, in reading order. `review` says where each stands for who goes over the old ones."""
+    before = reviewing.limit(conn)
     rows = conn.execute(
-        """SELECT h.id, h.document_id, h.zotero_key, h.kind, h.text, h.comment, h.color, h.page_num, h.page_label, h.position_json, h.tags_json, h.sort_index, h.embedded,
+        f"""SELECT h.id, h.document_id, h.zotero_key, h.kind, h.text, h.comment, h.color, h.page_num, h.page_label, h.position_json, h.tags_json, h.sort_index, h.embedded, {reviewing.COLUMNS},
                   EXISTS (SELECT 1 FROM highlight_queue WHERE zotero_key = h.zotero_key) AS waiting
-           FROM highlights h JOIN documents d ON d.id = h.document_id
+           FROM highlights h JOIN documents d ON d.id = h.document_id {reviewing.JOIN}
            WHERE d.work_id = :w AND (:k IS NULL OR h.zotero_key IN (SELECT value FROM json_each(:k)))
            ORDER BY d.is_main DESC, d.id, h.page_num, h.sort_index, h.id""",
         {"w": work_id, "k": None if keys is None else json.dumps(list(keys))},
     ).fetchall()
     return [
-        {**{k: r[k] for k in r.keys() if k not in ("position_json", "tags_json")}, "tags": json.loads(r["tags_json"]), "page_num": r["page_num"] or page_of_cfi(r["position_json"])}
+        {**{k: r[k] for k in r.keys() if k not in ("position_json", "tags_json", "added_at", "old")}, "tags": json.loads(r["tags_json"]), "review": reviewing.standing(r, before), "page_num": r["page_num"] or page_of_cfi(r["position_json"])}
         for r in rows
     ]
 
@@ -485,7 +535,9 @@ def choose(conn: sqlite3.Connection, key: str, side: str) -> None:
     conn.execute("DELETE FROM highlight_queue WHERE zotero_key = ?", (key,))
     show(conn, key, q["attachment_key"], None if gone else theirs)  # from here on, a change like any other
     if theirs is None and chosen:  # it is not even in the trash: a new one takes its place, as Zotero remembers the key it erased
-        key = new_key()
+        again = new_key()
+        reviewing.note_moved(conn, key, again)
+        key = again
     _put(conn, key, q["attachment_key"], chosen, theirs)
 
 

@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -76,9 +76,16 @@ export const api = {
   quote: (id: number, start: Place, end: Place) => call<{ text: string; with_reference: string }>(`/api/documents/${id}/quote`, 'POST', { start, end }),
   /** `source` is the language the user says it is in; empty leaves it to the translator, and null to the program. */
   translate: (id: number, start: Place, end: Place, source: string | null) => call<Translation>(`/api/documents/${id}/translate`, 'POST', { start, end, source }),
-  createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; comment?: string; codes?: string[] }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
+  createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; comment?: string; codes?: string[]; essential?: boolean }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
   updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place } }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),
+  /** Many of a work, as one change. */
+  deleteHighlights: (ids: number[]) => call<HighlightChange>('/api/highlights/delete', 'POST', { ids }),
+  setEssential: (ids: number[], on: boolean) => call<HighlightChange>('/api/highlights/essential', 'POST', { ids, on }),
+  /** Old highlights that stay as they are or, if not `kept`, that are to be gone over. */
+  reviewHighlights: (ids: number[], kept: boolean) => call<HighlightChange>('/api/highlights/review', 'POST', { ids, kept }),
+  oldHighlights: () => call<OldHighlights>('/api/old-highlights'),
+  setOldHighlights: (since: string | null) => call<OldHighlights>('/api/old-highlights', 'PUT', { since }),
   /** Where a highlight is now, by the keys of Zotero; `highlight` is null when only its file is here. */
   followLink: (key: string, file: string) => call<{ work_id: number; document_id: number; highlight: number | null }>(`/api/highlight-links/${encodeURIComponent(key)}?${query({ file })}`),
   cards: (ids: number[]) => call<{ works: CardWork[]; left: number }>('/api/excerpts/cards', 'POST', { ids }),

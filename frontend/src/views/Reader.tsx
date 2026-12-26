@@ -4,7 +4,7 @@ import { useShared } from '../App';
 import { CardsDialog, copyCard } from '../cards/CopyCards';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
-import { find, keysOf } from '../codes/shared';
+import { find, isEssential, keysOf } from '../codes/shared';
 import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
 import { Arrival } from '../reader/Arrival';
@@ -15,7 +15,7 @@ import { DocumentView } from '../reader/DocumentView';
 import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
 import { MarkLink, linkIn, markLink } from '../reader/links';
-import { ALL_MARKS, HighlightList, JoinDialog, MarkFilter, NO_CODE, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
+import { ALL_MARKS, DeleteDialog, HighlightList, JoinDialog, MarkFilter, NO_CODE, TO_REVIEW, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
 import type { Target } from '../reader/PdfPages';
@@ -112,10 +112,11 @@ const STAYS: Show[] = ['all', 'reviewed', 'marked', 'coded'];
 const UNDO: Record<Undoable['action'], string> = {
   confirm: tr`a confirmação`, update: tr`a correção`, resize: tr`a mudança de trecho`, split: tr`a divisão`, merge: tr`a junção`, reject: tr`a exclusão`, create: tr`a citação criada`,
 };
-const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques` };
+const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques`, essential: tr`a mudança nos essenciais`, review: tr`a revisão de destaques` };
 const LAST_COLOR = 'cotejo.cor';
 const DIRECTION = 'cotejo.divisao';
 const COMMENTS = 'cotejo.comentarios';
+const PALE = 'cotejo.apagados';
 /** What can be done to a passage or to a highlight, while the panel is closed. */
 const BAR = 'absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-2 py-1.5 flex flex-wrap justify-center items-center gap-1 w-max max-w-[calc(100%-1rem)]';
 const LINE = <span className="w-px h-5 bg-line mx-1" />;
@@ -175,7 +176,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const [show, setShow] = useState<Show>(ASKED[params.get('f') ?? ''] ?? 'all');
   const [q, setQ] = useState(params.get('q') ?? '');
   const [stance, setStance] = useState('');
-  const [only, setOnly] = useState<MarkFilter>(ALL_MARKS);
+  const [only, setOnly] = useState<MarkFilter>(params.get('rever') ? TO_REVIEW : ALL_MARKS);
   const words = useMemo(() => q.toLowerCase().split(/\s+/).filter(Boolean), [q]);
   const matches = (text: string) => words.every((w) => text.toLowerCase().includes(w));
   const kinds: Record<Show, (c: Citation) => boolean> = { all: () => true, marked: (c) => inMarks.marked.has(c.id), coded: (c) => inMarks.coded.has(c.id), doubtful: isDoubtful, suggested: (c) => !c.review && suggestions.has(c.id), nowhere: (c) => !c.start_page, reviewed: (c) => !!c.review, sample: (c) => work.sample.ids.includes(c.id) };
@@ -188,7 +189,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
   // ------------------------------------------------------------- where we are
 
-  const [tab, setTab] = useState<'citations' | 'missing' | 'bare' | 'highlights' | 'notes'>(params.get('nota') ? 'notes' : params.get('s') ? 'missing' : params.get('n') ? 'bare' : marked || (!params.get('f') && !work.citations.length && highlights.length) ? 'highlights' : 'citations');
+  const [tab, setTab] = useState<'citations' | 'missing' | 'bare' | 'highlights' | 'notes'>(params.get('nota') ? 'notes' : params.get('s') ? 'missing' : params.get('n') ? 'bare' : marked || params.get('rever') || (!params.get('f') && !work.citations.length && highlights.length) ? 'highlights' : 'citations');
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<Target | null>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -218,8 +219,10 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     goingTo.current = to;
     (inPlace ? goInPlace : go)('leitor', work.id, { h: h.id });
   };
-  const showMark = (m: Highlight) => loadPage(m.document_id, m.page_num, version).then((p) => {
-    const h = p.highlights.find((x) => x.id === m.id);
+  const showMark = (m: Highlight) => loadPage(m.document_id, m.page_num, version).then(async (p) => {
+    const its = (x: typeof p) => x.highlights.find((y) => y.id === m.id);
+    // One that was just brought back is not yet in the page we have.
+    const h = its(p) ?? its(await api.page(m.document_id, m.page_num));
     setTarget({ place: [m.page_num, h?.start ?? null], y: h?.boxes?.[0]?.[1] });
   }, () => {});
   useEffect(() => {
@@ -327,10 +330,10 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     for (const s of stale) { const [d, n] = s.split('/').map(Number); refreshPage(d, n, version).catch(() => {}); }
   }, [highlights]);
 
-  const highlight = (kind: string, color = localStorage.getItem(LAST_COLOR) ?? '#ffd400', code?: string, then?: (h: Highlight) => void) => {
+  const highlight = (kind: string, color = localStorage.getItem(LAST_COLOR) ?? '#ffd400', code?: string, then?: (h: Highlight) => void, essential = false) => {
     if (!selection || !shown?.in_zotero || busy) return;
     localStorage.setItem(LAST_COLOR, color);
-    return mark(() => api.createHighlight(shown.id, { start: selection[0], end: selection[1], kind, color, codes: code ? [code] : [] }), (r) => { setSelection(null); selectMark(r.changed[0], 'stay', true); then?.(r.changed[0]); });
+    return mark(() => api.createHighlight(shown.id, { start: selection[0], end: selection[1], kind, color, codes: code ? [code] : [], essential }), (r) => { setSelection(null); selectMark(r.changed[0], 'stay', true); then?.(r.changed[0]); });
   };
   // ------------------------------------------------------------- comments, written beside the passage
 
@@ -380,12 +383,22 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     if (body.color) localStorage.setItem(LAST_COLOR, body.color);
     return mark(() => api.updateHighlight(h.id, body), () => { if (body.passage) setSelection(null); });
   };
-  const deleteMark = () => !busy && !marked!.embedded && mark(() => api.deleteHighlight(marked!.id), () => select(null, 'stay', true));
+  const deleteMark = () => {
+    if (busy || marked!.embedded) return;
+    const next = sequence ? nextInSequence() : null;
+    mark(() => api.deleteHighlight(marked!.id), () => (sequence ? onward(next) : select(null, 'stay', true)));
+  };
   /** The neighbour in the list; the selected highlight may have just left it, as when it gets a code. */
   const nextMark = (by: number) => {
     const at = marked ? highlights.indexOf(marked) : -1;
     const places = marks.map((h) => highlights.indexOf(h));
     return marks[by > 0 ? places.findIndex((p) => p > at) : places.findLastIndex((p) => p < at)] ?? null;
+  };
+  /** What comes up when the selected one has been dealt with. Going over the old ones, it begins again at the top until none is left; coding, one said to stay as it is needs no code. */
+  const nextInSequence = () => {
+    if (sequence === 'review') return nextMark(1) ?? marks.find((h) => h !== marked) ?? null;
+    const at = highlights.indexOf(marked!);
+    return marks.find((h) => highlights.indexOf(h) > at && !h.kept) ?? null;
   };
   const stepMark = (by: number) => { const next = nextMark(by); if (next) selectMark(next, null, true); };
 
@@ -395,7 +408,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   /** What the palette is open for: some highlights, or the passage just marked. */
   const [coding, setCoding] = useState<number[] | 'selection' | null>(null);
   const [joining, setJoining] = useState<{ ids: number[] | null } | null>(null);
-  const [sequence, setSequence] = useState(false);
+  /** One highlight after another: those without a code, or the old ones still to go over. */
+  const [sequence, setSequence] = useState<'code' | 'review' | null>(null);
   const lastCode = find(codes, codes?.recent[0] ?? '')?.path;
   const codesOn = (ids: number[]) => {
     const each = highlights.filter((h) => ids.includes(h.id)).map((h) => new Set(keysOf(h)));
@@ -403,7 +417,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   };
   /** Its citations that nobody has checked. */
   const uncheckedIn = (h: Highlight) => (checking?.marks[h.id]?.citations ?? []).filter((id) => work.citations.some((c) => c.id === id && !c.review));
-  const onward = (next: Highlight | null) => { if (next) selectMark(next, null, true); else { setSequence(false); select(null, 'stay', true); } };
+  const onward = (next: Highlight | null) => { if (next) selectMark(next, null, true); else { setSequence(null); select(null, 'stay', true); if (sequence === 'review') say(tr`Não há mais nada para rever com este filtro.`); } };
   /**
    * Puts a code, or takes it off when all have it. With many, puts them all. Coding in sequence, the next highlight without a code comes up; one with
    * citations to check stays until they are.
@@ -413,7 +427,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     const paths = [path].flat();
     const key = paths[0].toLowerCase();
     const off = paths.length === 1 && codesOn(ids).has(key);
-    const next = sequence && !again && !off && ids.length === 1 && !uncheckedIn(highlights.find((h) => h.id === ids[0])!).length ? nextMark(1) : undefined;
+    const next = sequence && !again && !off && ids.length === 1 && !uncheckedIn(highlights.find((h) => h.id === ids[0])!).length ? nextInSequence() : undefined;
     mark(() => api.codeHighlights(ids, off ? { remove: [key] } : { add: paths }), () => {
       if (!again && ids.length > 1) setPicked(new Set());
       if (next !== undefined) onward(next);
@@ -444,14 +458,50 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     if (selection) codeSelection(path);
     else if (marked && !marked.embedded && !keysOf(marked).includes(path.toLowerCase())) putCode([marked.id], path);
   };
-  const startSequence = (among = marks) => {
-    setOnly({ ...WITHOUT_CODE, colors: among === marks ? only.colors : [] });
-    setSequence(true);
-    const queue = among.filter((h) => passes(h, WITHOUT_CODE));
+  const begin = (which: 'code' | 'review', filter: MarkFilter, among: Highlight[]) => {
+    setOnly(filter);
+    setSequence(which);
+    const queue = among.filter((h) => passes(h, filter) && (which === 'review' || !h.kept));
     const next = queue.find((h) => h.document_id === file?.id && h.page_num >= page) ?? queue[0];
     if (next) selectMark(next, null, true);
   };
-  const filterMarks = (f: MarkFilter) => { setOnly(f); setPicked(new Set()); if (f.coded !== NO_CODE) setSequence(false); };
+  const startSequence = (among = marks) => begin('code', { ...WITHOUT_CODE, colors: among === marks ? only.colors : [], review: among === marks ? only.review : '', essential: among === marks && only.essential }, among);
+  /** Those of the filter that are still to go over or, if none is, those of the whole work. */
+  const startOver = () => {
+    const some = marks.some((h) => h.review === 'todo');
+    if (!some) setQ('');
+    begin('review', some ? { ...only, review: 'todo' } : TO_REVIEW, some ? marks : highlights);
+  };
+  const filterMarks = (f: MarkFilter) => { setOnly(f); setPicked(new Set()); if (sequence === 'review' ? f.review !== 'todo' : f.coded !== NO_CODE) setSequence(null); };
+
+  // ------------------------------------------------------------- the essential ones, and going over the old ones
+
+  /** What a key acts on when no passage is selected: the open highlight, or those ticked in the list. */
+  const chosenMarks = () => (marked ? [marked.id] : selected || absent || lone ? [] : ticked);
+  const inside = tr`Este destaque está dentro do arquivo PDF, e só pode ser visto.`;
+  /** Makes a change to some highlights. Going over them one by one, the next comes up, unless this one is to `stay`. */
+  const settle = (ids: number[], change: () => Promise<HighlightChange>, stay = false) => {
+    if (busy) return;
+    const next = sequence === 'review' && !stay && ids.length === 1 && ids[0] === marked?.id ? nextInSequence() : undefined;
+    mark(change, () => { if (ids.length > 1) setPicked(new Set()); if (next !== undefined) onward(next); });
+  };
+  /** Marks them or, when all are, takes the mark off. */
+  const setEssential = (ids: number[], stay = false) => {
+    const on = !highlights.filter((h) => ids.includes(h.id)).every((h) => h.tags.some(isEssential));
+    settle(ids, () => api.setEssential(ids, on), stay || !on);
+  };
+  const keep = (ids: number[], kept = true) => settle(ids, () => api.reviewHighlights(ids, kept), !kept);
+  const [deleting, setDeleting] = useState<number[] | null>(null);
+  const deleteMany = () => mark(() => api.deleteHighlights(deleting!), () => { setDeleting(null); setPicked(new Set()); });
+  useEffect(() => {
+    if (!params.get('rever')) return;
+    setTab('highlights');
+    setQ('');
+    setPicked(new Set());
+    begin('review', TO_REVIEW, highlights);
+  }, [params.get('rever')]);
+  const [paler, setPaler] = useState(() => localStorage.getItem(PALE) !== 'nao');
+  const pale = useMemo(() => new Set(paler ? highlights.filter((h) => h.review === 'todo').map((h) => h.id) : []), [highlights, paler]);
   const following1 = marked && onText(marked) && !marked.embedded ? highlights[highlights.indexOf(marked) + 1] : undefined;
   const joinable = following1 && onText(following1) && !following1.embedded && following1.document_id === marked!.document_id ? following1 : undefined;
   const join = (groups: number[][]) => mark(() => api.joinHighlights(work.id, groups).then((r) => {
@@ -585,7 +635,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
   // The citations of the selected highlight, dealt with there. In the sequence, the last one brings the next highlight.
   const checkHere = (c: Citation, change: Promise<Correction>) => change.then((r) => {
-    const next = sequence && keysOf(marked!).length && uncheckedIn(marked!).every((id) => id === c.id) ? nextMark(1) : undefined;
+    const next = sequence && keysOf(marked!).length && uncheckedIn(marked!).every((id) => id === c.id) ? nextInSequence() : undefined;
     correct(() => Promise.resolve(r), () => { if (next !== undefined) onward(next); });
   });
 
@@ -648,6 +698,16 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (key === 'q' && !creating && aim) toCards();
     else if (key === 'n' && !creating && !fresh && (!selection || shown?.in_zotero)) toNote();
     else if (key === 'c' && !creating && (selection ? shown?.in_zotero : marked)) comment();
+    else if (key === 's' && !creating && !fresh && (selection ? shown?.in_zotero : chosenMarks().length)) {
+      if (selection) highlight('highlight', undefined, undefined, undefined, true);
+      else if (marked?.embedded) say(inside);
+      else setEssential(chosenMarks(), e.shiftKey);
+    } else if (key === 'm' && !selection && !creating && !fresh && chosenMarks().length) {
+      const ids = chosenMarks().filter((id) => byId.get(id)?.review === 'todo');
+      if (ids.length) keep(ids);
+      else if (marked && sequence === 'review') onward(nextInSequence()); // a comment had already settled it
+      else if (marked) say(marked.embedded ? inside : marked.review ? tr`Este destaque não está entre os que faltam rever.` : tr`Para rever os destaques antigos, diga antes na Biblioteca quando começaram as leituras novas.`);
+    } else if (key === 'g' && marked && !selection && !creating && !fresh && joinable) setJoining({ ids: [marked.id, joinable.id] });
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
     else if (key === 'escape') { if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
@@ -661,6 +721,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (marked && !marked.embedded && /^[1-8]$/.test(key)) changeMark({ color: Object.keys(HIGHLIGHT_COLORS)[Number(key) - 1] });
     else if (marked && !marked.embedded && onText(marked) && (key === 'h' || key === 'u')) changeMark({ kind: key === 'h' ? 'highlight' : 'underline' });
     else if (marked && key === 'x') deleteMark();
+    else if (key === 'x' && !selection && !creating && chosenMarks().length) setDeleting(chosenMarks());
     else if (!selected || mode) return;
     else if (key === 'a') { if (suggestion && !selected.review) accept(); }
     else if (key === 'c') { if (selected.review !== 'confirmed') confirm(); }
@@ -724,7 +785,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const aimText = aim === 'selection' ? shown && plainText(pagesOf(shown.id, selection!, version), selection!) : aim && aim.length === 1 && (highlights.find((h) => h.id === aim[0])?.text || marked?.comment);
   // A citation or a comment being written keeps the passage, and the code would take it away.
   useTellReader({
-    work: work.id, title: work.title, sequence, busy, error, undo: markIsLast ? { id: all.undoable!.id, label: undoLabel || '' } : null,
+    work: work.id, title: work.title, sequence: !!sequence, busy, error, undo: markIsLast ? { id: all.undoable!.id, label: undoLabel || '' } : null,
     aim: aim && !creating && !fresh ? { key: aimKey, marks: aim === 'selection' ? 0 : aim.length, text: (aimText || '').slice(0, 300), color: aim !== 'selection' && marked ? marked.color : '', codes: aim === 'selection' ? [] : [...codesOn(aim)], locked } : null,
   });
   useOrders((o) => {
@@ -810,6 +871,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 <p className="text-xs text-muted">{tr`A IA leu ${work.ai.read} das ${work.ai.total} notas desta obra.`} <button className="link" onClick={() => api.startAi(work.id).then(watchReview, () => {})}>{tr`Ler esta primeiro`}</button></p>
               )}
               {highlights.length > 0 && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={showHighlights} onChange={(e) => setShowHighlights(e.target.checked)} />{tr`Mostrar meus destaques`}</label>}
+              {highlights.some((h) => h.review === 'todo') && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={paler} disabled={!showHighlights} onChange={(e) => { localStorage.setItem(PALE, e.target.checked ? 'sim' : 'nao'); setPaler(e.target.checked); }} />{tr`Mais claros, os que faltam rever`}</label>}
             </div>
           </div>
         )}
@@ -826,7 +888,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           <div ref={view} className="relative flex flex-col min-h-0 min-w-0">
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
-              passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
+              passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
               onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
@@ -842,7 +904,9 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           )}
           {!panel && !writing && !selection && marked && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Destaque`}>
-              {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} /></>}
+              {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} />
+                <Tool picture="star" name={marked.tags.some(isEssential) ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial (tecla S)`} pressed={marked.tags.some(isEssential)} disabled={busy} onClick={() => setEssential([marked.id])} />
+                {marked.review === 'todo' && <Tool picture="keep" name={tr`Manter este destaque antigo como está (tecla M)`} disabled={busy} onClick={() => keep([marked.id])} />}</>}
               {(!marked.embedded || marked.comment) && <Tool picture="comment" name={marked.embedded ? tr`Ver o comentário (tecla C)` : tr`Comentar (tecla C)`} onClick={comment} />}
               {held && <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => { setSelection(held); setCreating(true); }} />}
               {(marked.text || marked.comment) && <Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />}
@@ -903,8 +967,9 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           ) : marked && !creating ? (
             <HighlightPanel key={marked.id} highlight={marked} file={files.find((d) => d.id === marked.document_id) ?? work.documents.find((d) => d.id === marked.document_id)!} busy={busy} error={error}
               position={marks.includes(marked) ? tr`${marks.indexOf(marked) + 1} de ${marks.length}` : tr`fora do filtro (${marks.length})`}
-              onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(false); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
+              onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(null); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
+              onEssential={() => setEssential([marked.id])} onReview={(kept) => keep([marked.id], kept)} left={sequence === 'review' ? highlights.filter((h) => h.review === 'todo').length : undefined}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
               onCopyCard={() => cardOf(marked.id)} onNote={toNote}
               onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
@@ -960,7 +1025,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))}>
+                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
@@ -981,6 +1046,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         <JoinDialog work={work.id} given={joining.ids && highlights.filter((h) => joining.ids!.includes(h.id))} page={page} doc={file?.id} version={version} busy={busy} error={error} onJoin={join} onClose={() => setJoining(null)} />
       )}
 
+      {deleting && <DeleteDialog marks={highlights.filter((h) => deleting.includes(h.id))} busy={busy} error={error} onDelete={deleteMany} onClose={() => setDeleting(null)} />}
       {carding && <CardsDialog ids={carding} asked={only.codes} onClose={() => setCarding(null)} />}
 
       {closing && checking && (

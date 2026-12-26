@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.db import db_session, rebuild_fts, resolve_upload
 from app.language import say
-from app.services import codes, highlights, zotero
+from app.services import codes, highlights, reviewing, zotero
 from app.services.citations.identify import relink
 from app.services.documents import sha256
 from app.services.ingestor import ensure_thinker, make_bib_key, name_tokens, slugify
@@ -188,6 +188,8 @@ def _sync_highlights(conn: sqlite3.Connection, work_id: int, item: Item, library
             conn.execute("DELETE FROM highlights WHERE zotero_key = ?", (key,))  # it may have been under another work
             conn.execute(f"INSERT INTO highlights ({', '.join(h)}) VALUES ({', '.join('?' * len(h))})", list(h.values()))
             changed = True
+    if changed:
+        reviewing.note_imported(conn, before, wanted)
     return changed
 
 
@@ -309,6 +311,7 @@ def _run(choose: Any) -> Dict[str, Any]:
             for item, reading_only in choose(conn, run.library):
                 run.work(item, reading_only)
             _sync_collection_tree(conn, run.library)
+            reviewing.note_days(conn, run.library.annotation_days())
             codes.absorb(conn, run.library)
             relink(conn)
             result = run.result()

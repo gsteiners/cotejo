@@ -361,6 +361,7 @@ ENGLISH: Dict[str, str] = {
     "Esta nota tem partes feitas no Zotero que o editor daqui não conhece. Continue a escrevê-la lá.": "This note has parts made in Zotero that this editor does not know. Go on writing it there.",
     "Esta nota já foi resolvida.": "This note has already been settled.",
     "[imagem]": "[picture]",
+    "Escolha um dia que já tenha chegado.": "Choose a day that has already come.",
     "O Zotero recusou uma mudança nos códigos: {}": "Zotero refused a change in the codes: {*}",
     "sem dizer por quê": "without saying why",
     "O Zotero não me deixou ler os códigos (erro {}).": "Zotero did not let me read the codes (error {}).",

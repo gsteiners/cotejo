@@ -22,7 +22,7 @@ FOLDER, LINKED = ROOT / "data", ROOT / "linked"
 
 SCHEMA = """
 CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
-CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT, dateModified TEXT DEFAULT '2027-01-02 03:04:05');
+CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT, dateAdded TEXT DEFAULT '2026-11-01 10:00:00', dateModified TEXT DEFAULT '2027-01-02 03:04:05');
 CREATE TABLE itemTypesCombined (itemTypeID INT, typeName TEXT);
 CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
 CREATE TABLE fieldsCombined (fieldID INT, fieldName TEXT);
@@ -168,7 +168,7 @@ class ZoteroCase(unittest.TestCase):
         with db.db_session() as conn:
             conn.execute("DELETE FROM works WHERE id > ?", (len(corpus.WORKS),))
             conn.execute("DELETE FROM thinkers WHERE id > ?", (len(corpus.AUTHORS),))
-            for table in ("zotero_collections", "zotero_ignored", "collection_works", "collections", "app_settings", "codes", "code_meta", "coded_elsewhere", "item_tag_queue", "code_edits"):
+            for table in ("zotero_collections", "zotero_ignored", "collection_works", "collections", "app_settings", "codes", "code_meta", "coded_elsewhere", "item_tag_queue", "code_edits", "highlight_reviews"):
                 conn.execute(f"DELETE FROM {table}")
             db.rebuild_fts(conn)
         for f in db.PDF_DIR.iterdir():

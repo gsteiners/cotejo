@@ -228,6 +228,15 @@ CREATE TABLE IF NOT EXISTS highlights (
 
 CREATE INDEX IF NOT EXISTS idx_highlights_document ON highlights(document_id);
 
+-- What is known of each highlight besides what Zotero has, for the user to go over the old ones: see services/reviewing.py. It goes by the key, and a
+-- row stays when its highlight goes, as undoing brings it back.
+CREATE TABLE IF NOT EXISTS highlight_reviews (
+    zotero_key TEXT PRIMARY KEY,
+    added_at TEXT DEFAULT '', -- when it was made, in UTC as Zotero writes it
+    old INTEGER DEFAULT 0, -- old whatever that says
+    kept INTEGER DEFAULT 0 -- the user went over it and left it as it is
+);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,
@@ -259,8 +268,8 @@ CREATE INDEX IF NOT EXISTS idx_reading_notes_item ON reading_notes(item_key);
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
-    action TEXT NOT NULL, -- create | update | delete | code | join
-    changes_json TEXT NOT NULL, -- {key: {attachment, before, after}}, where `null` is not being there
+    action TEXT NOT NULL, -- create | update | delete | code | join | essential | review
+    changes_json TEXT NOT NULL, -- {key: {attachment, before, after}}, where `null` is not being there; in `review`, {key: {before, after}} with what is in `highlight_reviews`
     undone INTEGER DEFAULT 0,
     created_at TEXT DEFAULT ''
 );

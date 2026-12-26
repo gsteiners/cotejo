@@ -27,6 +27,8 @@ export interface ViewProps {
   showHighlights: boolean;
   /** The selected highlight. */
   marked: number | null;
+  /** The highlights shown paler. */
+  pale?: Set<number>;
   /** The theme and, in an EPUB, the letters. */
   look: Look;
   /** The comments of the highlights, and the one being written; absent in the second view. */
@@ -168,7 +170,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, look, quiet, comments, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -187,7 +189,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     for (const [start, end, kind] of content.format!.marks) if (FORMATS[kind]) all.push({ start, end, style: FORMATS[kind] });
     if (showHighlights) for (const h of content.highlights) if (h.start != null) {
       all.push({ start: h.start, end: h.end!, mark: h.id, title: h.comment, style: {
-        ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}` } : { background: `${h.color}${light ? '77' : '55'}` }), cursor: 'pointer',
+        ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}${pale?.has(h.id) ? '66' : ''}` } : { background: `${h.color}${pale?.has(h.id) ? (light ? '33' : '26') : light ? '77' : '55'}` }), cursor: 'pointer',
       } });
     }
     for (const c of citations) if (c.id !== selected?.id) add(passageOf(c), { borderBottom: `1px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` });
@@ -205,7 +207,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     add(found, { background: light ? '#7fd1ff' : '#ffffff', color: '#000' });
     add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
-  }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, codeOver, light]);
+  }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, pale, codeOver, light]);
 
   // Where the commented passages are, which changes whenever the lines break in other places.
   const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });

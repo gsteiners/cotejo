@@ -334,6 +334,10 @@ class Library:
             found.append({"zotero_key": r["key"], **state, "embedded": int(bool(r["isExternal"]))})
         return found
 
+    def annotation_days(self) -> Dict[str, str]:
+        """When each annotation of the user was made, by its key, in UTC."""
+        return dict(self.conn.execute("SELECT i.key, i.dateAdded FROM itemAnnotations JOIN items i USING (itemID) JOIN libraries l USING (libraryID) WHERE l.type = 'user'").fetchall())
+
     def coded(self, keys: Iterable[str] = ()) -> List[Dict[str, Any]]:
         """Everything that has a code, whatever it is and also in the trash, and the items with these keys. `state` is for an annotation."""
         found = []
