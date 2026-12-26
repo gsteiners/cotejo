@@ -4,6 +4,7 @@ import { tr } from '../lang';
 import type { Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
+import { Comments, CommentsShown, Spot } from './Comments';
 import { PdfPages, Target } from './PdfPages';
 import { COLOURS, Point, Range, before, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
 import { useWheelZoom } from './zoom';
@@ -28,6 +29,8 @@ export interface ViewProps {
   marked: number | null;
   /** The theme and, in an EPUB, the letters. */
   look: Look;
+  /** The comments of the highlights, and the one being written; absent in the second view. */
+  comments?: CommentsShown;
   /** A second view, only to look at: nothing is marked in it, and where it was left is not remembered. */
   quiet?: boolean;
   zoom: number;
@@ -128,7 +131,7 @@ function Chapter(props: ViewProps) {
   );
 }
 
-interface Layer { start: number; end: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean }
+interface Layer { start: number; end: number; mark?: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean }
 const FORMATS: Record<string, React.CSSProperties> = { i: { fontStyle: 'italic' }, b: { fontWeight: 600 }, sup: { verticalAlign: 'super', fontSize: '0.7em' } };
 
 /** The offset in the text of what is under the pointer, or null. */
@@ -138,6 +141,18 @@ function offsetAt(root: HTMLElement, x: number, y: number) {
   const [node, at] = caret ? [caret.offsetNode, caret.offset] : [range?.startContainer, range?.startOffset ?? 0];
   const span = node?.nodeType === Node.TEXT_NODE && root.contains(node) && node.parentElement!.closest<HTMLElement>('[data-o]');
   return span ? Number(span.dataset.o) + at : null;
+}
+
+/** The line a letter of the text is in, on the screen. */
+function lineAt(root: HTMLElement, offset: number) {
+  const span = [...root.querySelectorAll<HTMLElement>('[data-o]')].findLast((s) => Number(s.dataset.o) <= offset);
+  const node = span?.firstChild;
+  if (!node) return null;
+  const letter = document.createRange();
+  const at = Math.min(offset - Number(span.dataset.o), node.textContent!.length - 1);
+  letter.setStart(node, at);
+  letter.setEnd(node, at + 1);
+  return letter.getClientRects()[0] ?? null;
 }
 
 /** The first and the last letter of a passage in this page, with their accents: the handles hang from them, and so go wherever the lines go. */
@@ -153,7 +168,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, look, quiet, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, look, quiet, comments, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -171,7 +186,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     };
     for (const [start, end, kind] of content.format!.marks) if (FORMATS[kind]) all.push({ start, end, style: FORMATS[kind] });
     if (showHighlights) for (const h of content.highlights) if (h.start != null) {
-      all.push({ start: h.start, end: h.end!, title: h.comment, style: {
+      all.push({ start: h.start, end: h.end!, mark: h.id, title: h.comment, style: {
         ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}` } : { background: `${h.color}${light ? '77' : '55'}` }), cursor: 'pointer',
       } });
     }
@@ -191,6 +206,33 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
   }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, codeOver, light]);
+
+  // Where the commented passages are, which changes whenever the lines break in other places.
+  const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });
+  const measure = useRef(() => {});
+  measure.current = () => {
+    if (!comments) return;
+    const page = root.current!.getBoundingClientRect();
+    const spot = (mark: Spot['mark'], start: number, end: number): Spot[] => {
+      const [first, last] = [lineAt(root.current!, start), lineAt(root.current!, end - 1)];
+      return first && last ? [{ mark, x: 0, y: first.top - page.top, bottom: last.bottom - page.top }] : [];
+    };
+    const all = content.highlights.flatMap((h) => {
+      const mark = comments.marks.get(h.id);
+      return mark && h.start != null && (mark.comment.trim() || comments.writing?.id === h.id) ? spot(mark, h.start, h.end!) : [];
+    });
+    const [start, end] = comments.writing?.range ?? [];
+    if (start?.[0] === content.page_num) all.push(...spot(null, start[1], end![1]));
+    const area = box.current!.getBoundingClientRect();
+    setSpots({ all, width: page.width, height: page.height, room: area.left + box.current!.clientWidth - page.right });
+  };
+  useLayoutEffect(() => measure.current(), [content, comments?.marks, comments?.writing]);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => measure.current());
+    observer.observe(root.current!); // its height tells of the zoom and the letters, and the column of the width that is free
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, []);
 
   /** What the browser has selected, as places of the document and in whole words. */
   const read = () => {
@@ -255,6 +297,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   const kindAt = (start: number, end: number) => content.format!.marks.find(([a, b, kind]) => (kind === 'h' || kind === 'quote') && a <= start && end <= b)?.[2];
   let offset = 0;
   return (
+    <div className="relative">
     <div ref={root} className="wrap-anywhere" onMouseUp={up} onMouseDown={(e) => { if (dragged.current) e.preventDefault(); }}
       onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
       {content.text.split('\n').map((line) => {
@@ -270,12 +313,13 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
           <Tag key={start} data-block className={kind === 'h' ? 'text-[1.25em] font-semibold mt-6 mb-3' : `mb-3 ${kind === 'quote' ? 'ml-6 text-[0.95em]' : ''}`}>
             {cuts.slice(0, -1).map((a, i) => {
               const over = on.filter((l) => l.start <= a && l.end >= cuts[i + 1]);
+              const begins = over.flatMap((l) => (l.mark && l.start === a ? [l.mark] : [])).join(' ');
               const label = breaks.find(([o]) => o === a)?.[1];
               return (
                 <span key={a}>
                   {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span className={ends.some(([, start]) => start === a) ? 'relative' : undefined}>
-                    <span data-o={a} data-chosen={over.some((l) => l.chosen) || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
+                    <span data-o={a} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
                     {ends.map(([which, start]) => start === a && <Edge key={which} which={which} hue={hue} held={!!resizing} />)}
                   </span>
                 </span>
@@ -284,6 +328,8 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
           </Tag>
         );
       })}
+    </div>
+    {comments && <Comments spots={spots.all} width={spots.width} height={spots.height} room={spots.room} scroller={box} on={comments} marked={marked} />}
     </div>
   );
 }

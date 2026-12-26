@@ -1,9 +1,10 @@
-import { CSSProperties, PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, PointerEvent, RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
 import type { PageInfo } from '../types';
 import { THEMES } from './Appearance';
+import { Comments, Spot } from './Comments';
 import type { ViewProps } from './DocumentView';
 import { COLOURS, Point, Range, boxesOf, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
@@ -202,15 +203,15 @@ export function PdfPages(props: ViewProps) {
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
-          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} codeOver={codeOver} />
+          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} codeOver={codeOver} />
         ))}
       </div>
     </div>
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, codeOver, passage: chosen, look }:
-  ViewProps & { info: PageInfo; width: number; top: number; left: number; pixels: number; resizing: Range | null; codeOver: number | null }) {
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, showHighlights, marked, codeOver, passage: chosen, look, comments }:
+  ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
   const scale = width / info.width;
@@ -218,6 +219,16 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
   const passage = resizing ?? chosen;
   const hue = marked ? COLOURS.marker : COLOURS.passage;
   const here = useMemo(() => (content ? citations.filter((c) => onPage(passageOf(c), content)) : []), [content, citations]);
+
+  const spots = useMemo(() => {
+    if (!comments || !content) return [];
+    const spot = (mark: Spot['mark'], boxes: number[][]): Spot => ({ mark, x: boxes[boxes.length - 1][0] * scale, y: boxes[0][1] * scale, bottom: boxes[boxes.length - 1][3] * scale });
+    // One that goes on to the next page has its comment where it begins.
+    const all = content.highlights.flatMap((h) => { const mark = comments.marks.get(h.id); return mark && h.boxes?.length && mark.page_num === content.page_num ? [spot(mark, h.boxes)] : []; });
+    const range = comments.writing?.range;
+    const lines = range?.[0][0] === content.page_num ? piecesOf(range, content).flatMap((part) => boxesOf(content, part)) : [];
+    return lines.length ? [...all, spot(null, lines)] : all;
+  }, [content, comments?.marks, comments?.writing, scale]);
 
   const cover = (range: Range | null | undefined, className: string, style: object, id = '') => {
     if (!content || !range) return null;
@@ -242,7 +253,7 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
       {failed ? <p className="p-6" style={{ color: theme.ink }}>{tr`Não consegui desenhar esta página.`}</p>
         : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
       {showHighlights && content?.highlights.map((h) => h.boxes?.map((b, i) => (
-        <Cover key={`h${h.id}-${i}`} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
+        <Cover key={`h${h.id}-${i}`} mark={i ? undefined : h.id} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45 }} />
       )))}
       {here.map((c) => c.id !== selected?.id && cover(passageOf(c), '', { borderBottom: `1.5px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
@@ -252,13 +263,14 @@ function Sheet({ doc, version, info, width, top, left, pixels, citations, isDoub
       {cover(found, 'outline-2', { background: '#7fd1ff', opacity: 0.6, outlineColor: '#0b5fa5' }, 'f')}
       {cover(selection, '', { background: '#7c5cff', opacity: 0.35 }, 's')}
       {passage && !selection && <>{edge(0)}{edge(1)}</>}
+      {comments && <Comments spots={spots} width={width} height={info.height * scale} room={room} scroller={scroller} on={comments} marked={marked} />}
     </div>
   );
 }
 
-function Cover({ box: [x0, y0, x1, y1], scale, className, style, chosen }: { box: number[]; scale: number; className: string; style: object; chosen?: boolean }) {
+function Cover({ box: [x0, y0, x1, y1], scale, className, style, chosen, mark }: { box: number[]; scale: number; className: string; style: object; chosen?: boolean; mark?: number }) {
   return (
-    <div data-chosen={chosen || undefined} className={`absolute pointer-events-none [mix-blend-mode:var(--blend)] ${className}`}
+    <div data-chosen={chosen || undefined} data-mark={mark} className={`absolute pointer-events-none [mix-blend-mode:var(--blend)] ${className}`}
       style={{ left: x0 * scale - 1, top: y0 * scale, width: (x1 - x0) * scale + 2, height: (y1 - y0) * scale, ...style }} />
   );
 }

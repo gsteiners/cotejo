@@ -70,7 +70,7 @@ export const api = {
   quote: (id: number, start: Place, end: Place) => call<{ text: string; with_reference: string }>(`/api/documents/${id}/quote`, 'POST', { start, end }),
   /** `source` is the language the user says it is in; empty leaves it to the translator, and null to the program. */
   translate: (id: number, start: Place, end: Place, source: string | null) => call<Translation>(`/api/documents/${id}/translate`, 'POST', { start, end, source }),
-  createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; codes?: string[] }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
+  createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; comment?: string; codes?: string[] }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
   updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place } }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),
   /** Where a highlight is now, by the keys of Zotero; `highlight` is null when only its file is here. */
