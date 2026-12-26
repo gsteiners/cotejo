@@ -212,6 +212,55 @@ class HighlightCase(ZoteroCase):
             return conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (zotero_key,)).fetchone()
 
 
+class TestLinks(HighlightCase):
+    """The links to a highlight that are kept outside the program."""
+
+    def follow(self, key, file="FILE0020", **more):
+        return self.call("GET", f"/api/highlight-links/{key}?file={file}", **more)
+
+    def test_a_highlight_is_found_by_its_key(self):
+        h = self.mark("FILE0020", "A frase de número 1")
+        work = self.call("GET", f"/api/documents/{h['document_id']}")["work_id"]
+        self.assertEqual(self.follow(h["zotero_key"]), {"work_id": work, "document_id": h["document_id"], "highlight": h["id"]})
+        self.assertEqual(self.follow(h["zotero_key"], file=""), self.follow(h["zotero_key"]), "the file is only for when it is gone")
+        self.call("DELETE", f"/api/highlights/{h['id']}")
+        self.assertEqual(self.follow(h["zotero_key"]), {"work_id": work, "document_id": h["document_id"], "highlight": None})
+        self.follow(h["zotero_key"], file="NOTHERE1", status=404)
+        self.follow(h["zotero_key"], file="", status=404)
+
+    def test_the_key_is_the_same_when_the_work_is_imported_again(self):
+        h = self.mark("FILE0020", "A frase de número 1")
+        self.open()
+        self.call("DELETE", f"/api/works/{self.follow(h['zotero_key'])['work_id']}")
+        self.follow(h["zotero_key"], status=404)
+        self.bring(items=["EDIT0001"])
+        now = self.follow(h["zotero_key"])
+        self.assertEqual(self.shown(h["zotero_key"])["id"], now["highlight"])
+        self.assertNotEqual(now["highlight"], h["id"], "our id is another")
+
+    def test_one_that_was_joined_is_the_one_that_took_it_in(self):
+        a, b, c = (self.mark("FILE0020", words) for words in ("A frase de número 1", "trata do trabalho", "como mostrou Prado"))
+        d, e = (self.mark("FILE0020", words, 2) for words in ("A frase de número 4", "como mostrou Dias"))
+        work = self.follow(a["zotero_key"])["work_id"]
+        r = self.call("POST", f"/api/works/{work}/joins", {"groups": [[b["id"], c["id"]], [d["id"], e["id"]]]})
+        self.assertEqual([self.follow(x["zotero_key"])["highlight"] for x in (a, b, c, d, e)], [a["id"], b["id"], b["id"], d["id"], d["id"]])
+        self.call("POST", f"/api/works/{work}/joins", {"groups": [[a["id"], b["id"]]]})
+        self.assertEqual(self.follow(c["zotero_key"])["highlight"], a["id"], "joined to one that was joined")
+        for _ in range(2):
+            self.call("POST", f"/api/highlight-edits/{self.call('GET', f'/api/works/{work}/highlights')['undoable']['id']}/undo")
+        self.assertEqual(self.follow(c["zotero_key"])["highlight"], next(h["id"] for h in self.call("GET", f"/api/works/{work}/highlights")["items"] if h["zotero_key"] == c["zotero_key"]))
+        self.assertTrue(r["changed"])
+
+    def test_a_link_opened_in_a_tab_of_its_own(self):
+        with mock.patch("app.routes.reader.webbrowser.open", return_value=True) as opened:
+            self.assertEqual(self.call("POST", "/api/highlight-links/open", {"highlight": "ABCD2345", "file": "FILE0020", "page": 12}), {"opened": True})
+            self.call("POST", "/api/highlight-links/open", {"highlight": "ABCD2345", "file": "FILE0021"})
+            self.call("POST", "/api/highlight-links/open", {"highlight": "http://a", "file": "FILE0020"}, status=422)
+        first, second = (c.args[0] for c in opened.call_args_list)
+        self.assertRegex(first, r"^http://[^/]+/#/leitor\?destaque=ABCD2345&arquivo=FILE0020&p=12&aqui=1$")
+        self.assertTrue(second.endswith("?destaque=ABCD2345&arquivo=FILE0021&aqui=1"))
+
+
 class TestPlaces(HighlightCase):
     def test_a_highlight_in_a_pdf(self):
         h = self.mark("FILE0020", "A frase de número 1 trata do trabalho em cena,\ncomo mostrou Prado", comment="ver")

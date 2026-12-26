@@ -6,11 +6,13 @@ import { openCodesWindow } from '../codes/popout';
 import { find, keysOf } from '../codes/shared';
 import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
+import { Arrival } from '../reader/Arrival';
 import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } from '../reader/CitationPanel';
 import { ClosingDialog } from '../reader/Closing';
 import { DocumentView } from '../reader/DocumentView';
 import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
+import { MarkLink, linkIn, markLink } from '../reader/links';
 import { ALL_MARKS, HighlightList, JoinDialog, MarkFilter, NO_CODE, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
@@ -31,7 +33,24 @@ import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../
 
 const LAST = 'cotejo.leitor';
 
+/** The tab that brought a highlight here has closed. If this one is still behind another, the highlight is opened in a tab of its own. */
+function comeForward(link: MarkLink) {
+  let seen = !document.hidden;
+  const look = () => { seen ||= !document.hidden; };
+  document.addEventListener('visibilitychange', look);
+  setTimeout(() => {
+    document.removeEventListener('visibilitychange', look);
+    if (!seen) api.openLink(link).catch(() => {});
+  }, 1000);
+}
+
 export function Reader() {
+  const { id, params } = useRoute();
+  const link = id ? null : linkIn(params);
+  return link ? <Arrival key={link.highlight} link={link} /> : <Opening />;
+}
+
+function Opening() {
   const { id } = useRoute();
   const { data, error } = useData(() => api.works({ sort: 'title', held: true }), []);
   const readable = data?.items ?? [];
@@ -45,6 +64,7 @@ export function Reader() {
     if (o.do !== 'open' || !o.to.startsWith('#/leitor/')) return;
     location.hash = o.to;
     window.focus();
+    if (o.link) comeForward(o.link);
     return '';
   });
 
@@ -749,6 +769,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(false); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
+              onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
               onCopy={() => copy(async () => (held ? (await api.quote(marked.document_id, ...held)).with_reference : marked.text))}>
               <Held work={work.id} citations={work.citations.filter((c) => checking?.marks[marked.id]?.citations.includes(c.id))} bare={bare.filter((n) => checking?.marks[marked.id]?.missed.includes(n.id))} suggestions={suggestions}
                 same={(c) => work.citations.filter((o) => o.id !== c.id && citedKey(o) === citedKey(c)).length} busy={busy}

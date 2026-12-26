@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import type { MarkLink } from './reader/links';
 
 /**
  * What the windows of the program tell each other. Nothing here leaves the browser, and each window still reads from the server.
@@ -46,7 +47,8 @@ export type OtherReader = Told & { id: string };
 
 /** A code is put or taken off, and never switched: a repeated order does nothing. */
 export type Order =
-  | { do: 'open'; to: string }
+  /** With `link`, it comes from a tab that is about to close: see `reader/Arrival.tsx`. */
+  | { do: 'open'; to: string; link?: MarkLink }
   | { do: 'code'; aim: string; path: string; on: boolean; stay: boolean }
   | { do: 'undo'; id: number };
 
@@ -129,6 +131,12 @@ const subscribe = (fn: () => void) => {
 /** The Reader the user was in last, among those of the other windows. */
 export const otherReader = () => latest;
 export const useOtherReader = () => useSyncExternalStore(subscribe, otherReader);
+/** The same, for a window that has just opened and has heard of none yet. */
+export async function findReader(): Promise<OtherReader | null> {
+  send({ type: 'hello' });
+  await new Promise((r) => setTimeout(r, 250));
+  return latest;
+}
 
 const answers = new Map<string, (problem: string) => void>();
 /** Asks a Reader to do something. Gives the problem, '' when it was done or null when nobody answered: that Reader is gone. */

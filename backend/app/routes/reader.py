@@ -2,9 +2,11 @@
 
 import json
 import sqlite3
+import webbrowser
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 
 from app.db import db_session
@@ -305,6 +307,33 @@ def join_highlights(work_id: int, req: Joins) -> Dict[str, Any]:
 @router.post("/highlight-edits/{edit_id}/undo")
 def undo_highlight(edit_id: int) -> Dict[str, Any]:
     return _mark(lambda conn: highlights.undo(conn, edit_id))
+
+
+ZOTERO_KEY = r"^[A-Z0-9]{8}$"
+
+
+class Link(BaseModel):
+    """What a link to a highlight says, by the keys of Zotero: see `frontend/src/reader/links.ts`."""
+
+    highlight: str = Field(pattern=ZOTERO_KEY)
+    file: str = Field(pattern=ZOTERO_KEY)
+    page: int = Field(default=0, ge=0)
+
+
+@router.get("/highlight-links/{key}")
+def follow_link(key: str, file: str = "") -> Dict[str, Any]:
+    with db_session() as conn:
+        found = highlights.find(conn, key, file)
+    if not found:
+        raise HTTPException(status_code=404, detail="A obra deste destaque não está no acervo.")
+    return found
+
+
+@router.post("/highlight-links/open")
+def open_link(req: Link, request: Request) -> Dict[str, bool]:
+    """Opens a link in a tab of its own, when the one that brought it closed and the Reader it was given to did not come to the front."""
+    said = urlencode({"destaque": req.highlight, "arquivo": req.file, **({"p": req.page} if req.page else {}), "aqui": 1})
+    return {"opened": webbrowser.open(f"{request.base_url}#/leitor?{said}")}
 
 
 @router.get("/highlight-queue")

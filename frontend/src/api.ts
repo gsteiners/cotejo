@@ -1,4 +1,5 @@
 import { tr } from './lang';
+import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
@@ -71,6 +72,9 @@ export const api = {
   createHighlight: (document_id: number, body: { start: Place; end: Place; kind: string; color: string; codes?: string[] }) => call<HighlightChange>(`/api/documents/${document_id}/highlights`, 'POST', body),
   updateHighlight: (id: number, body: { kind?: string; color?: string; comment?: string; passage?: { start: Place; end: Place } }) => call<HighlightChange>(`/api/highlights/${id}`, 'PATCH', body),
   deleteHighlight: (id: number) => call<HighlightChange>(`/api/highlights/${id}`, 'DELETE'),
+  /** Where a highlight is now, by the keys of Zotero; `highlight` is null when only its file is here. */
+  followLink: (key: string, file: string) => call<{ work_id: number; document_id: number; highlight: number | null }>(`/api/highlight-links/${encodeURIComponent(key)}?${query({ file })}`),
+  openLink: (link: MarkLink) => call('/api/highlight-links/open', 'POST', link),
   undoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/undo`, 'POST'),
   /** Puts codes, by name, and takes them off, by key. */
   codeHighlights: (ids: number[], body: { add?: string[]; remove?: string[] }) => call<HighlightChange>('/api/highlight-codes', 'POST', { ids, ...body }),

@@ -1,0 +1,15 @@
+import { href } from '../route';
+
+/**
+ * The address of a highlight for what is kept outside the program, as a card in a drawing: it goes by the keys of Zotero, as our
+ * ids change when a work is imported again. The page is for when the highlight is gone.
+ */
+export interface MarkLink { highlight: string; file: string; page: number }
+
+export const markLink = (l: MarkLink) => `${location.origin}/${href('leitor', null, { destaque: l.highlight, arquivo: l.file, p: l.page || null })}`;
+
+/** What the address asks for; `here`, not to be given to another Reader. */
+export function linkIn(params: URLSearchParams): (MarkLink & { here: boolean }) | null {
+  const highlight = params.get('destaque');
+  return highlight ? { highlight, file: params.get('arquivo') ?? '', page: Number(params.get('p')) || 0, here: params.has('aqui') } : null;
+}

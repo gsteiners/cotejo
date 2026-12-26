@@ -999,7 +999,15 @@ export const EN: Record<string, string> = {
   'Conferida': 'Checked',
   'Nota {0}: nenhuma citação reconhecida.': 'Note {0}: no citation recognised.',
 
+  // reader/Arrival.tsx
+  'Este destaque não está mais aqui': 'This highlight is no longer here',
+  'Ele foi excluído ou trocado por outro, aqui ou no Zotero.': 'It was deleted or replaced by another, here or in Zotero.',
+  'Abrir a página em que ele estava': 'Open the page where it was',
+  'Abrir a obra': 'Open the work',
+
   // reader/HighlightPanel.tsx
+  'Copiar link': 'Copy link',
+  'Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo': 'To paste in a drawing or a note: it opens this highlight in Cotejo, even if the work is imported again',
   'p. {0} do PDF': 'p. {0} of the PDF',
   '{0} (tecla {1})': '{0} ({1} key)',
   'Destaque anterior (K)': 'Previous highlight (K)',

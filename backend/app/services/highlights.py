@@ -411,6 +411,39 @@ def of_work(conn: sqlite3.Connection, work_id: int, keys: Optional[Sequence[str]
     ]
 
 
+def find(conn: sqlite3.Connection, key: str, attachment: str) -> Optional[Dict[str, Any]]:
+    """
+    Where a highlight is now, by its key in Zotero, for the links kept outside the program: our ids change when a work is imported
+    again. One that was joined to another is that other. `highlight` is None when it is not here any more and its file is.
+    """
+    asked = {key}
+    while True:
+        row = conn.execute("SELECT h.id, h.document_id, d.work_id FROM highlights h JOIN documents d ON d.id = h.document_id WHERE h.zotero_key = ?", (key,)).fetchone()
+        if row:
+            return {"work_id": row["work_id"], "document_id": row["document_id"], "highlight": row["id"]}
+        key = _joined_to(conn, key)
+        if not key or key in asked:
+            break
+        asked.add(key)
+    doc = conn.execute("SELECT id, work_id FROM documents WHERE zotero_key = ? AND zotero_key != ''", (attachment,)).fetchone()
+    return {"work_id": doc["work_id"], "document_id": doc["id"], "highlight": None} if doc else None
+
+
+def _joined_to(conn: sqlite3.Connection, key: str) -> str:
+    """The highlight that took this one in: of those that grew in the same change, the last that begins before it."""
+    row = conn.execute(
+        """SELECT changes_json FROM highlight_edits WHERE action = 'join' AND undone = 0
+             AND EXISTS (SELECT 1 FROM json_each(changes_json) WHERE key = ? AND json_extract(value, '$.after') IS NULL) ORDER BY id DESC LIMIT 1""",
+        (key,),
+    ).fetchone()
+    if not row:
+        return ""
+    changes = json.loads(row[0])
+    gone = changes[key]
+    grew = [(c["after"]["sort_index"], k) for k, c in changes.items() if c["after"] and c["attachment"] == gone["attachment"] and c["after"]["sort_index"] <= gone["before"]["sort_index"]]
+    return max(grew)[1] if grew else ""
+
+
 # --------------------------------------------------------------------------- what the user must choose
 
 
