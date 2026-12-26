@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, reading_notes, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -362,7 +362,7 @@ def ask_zotero() -> Dict[str, Any]:
 
 @router.post("/highlight-queue/retry")
 def retry_highlights() -> Dict[str, Any]:
-    return _then_send(highlights.try_again)
+    return _then_send(lambda conn: (highlights.try_again(conn), reading_notes.try_again(conn)))
 
 
 @router.post("/highlight-queue/{key}/choose")
@@ -373,6 +373,45 @@ def choose_highlight(key: str, req: Choice) -> Dict[str, Any]:
 @router.delete("/highlight-queue/{key}")
 def give_up_highlight(key: str) -> Dict[str, Any]:
     return _then_send(lambda conn: highlights.give_up(conn, key))
+
+
+# --------------------------------------------------------------------------- the notes of a work, in Zotero
+
+
+class ReadingNote(BaseModel):
+    """What is in the editor. `key` is empty the first time, and `revision` is that of the note being written over."""
+
+    key: str = Field(default="", pattern=r"^(?:[A-Z0-9]{8})?$")
+    html: str
+    revision: int = 0
+
+
+@router.get("/works/{work_id}/reading-notes")
+def get_reading_notes(work_id: int) -> Dict[str, Any]:
+    with highlights.mirror_lock, db_session() as conn:
+        found = _or_refuse(lambda: reading_notes.of_work(conn, work_id, get_settings(conn)))
+    zotero_write.start_sending()
+    return found
+
+
+@router.put("/works/{work_id}/reading-note")
+def save_reading_note(work_id: int, req: ReadingNote) -> Dict[str, Any]:
+    try:
+        with db_session() as conn:
+            saved = reading_notes.save(conn, work_id, req.key, req.html, req.revision)
+    except reading_notes.Stale as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except reading_notes.NoteError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    zotero_write.start_sending()
+    return saved
+
+
+@router.post("/works/{work_id}/reading-notes/{key}/choose")
+def choose_reading_note(work_id: int, key: str, req: Choice) -> Dict[str, Any]:
+    with highlights.mirror_lock, db_session() as conn:
+        _or_refuse(lambda: reading_notes.choose(conn, key, req.side))
+    return get_reading_notes(work_id)
 
 
 @router.get("/notes/{note_id}")

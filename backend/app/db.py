@@ -238,6 +238,23 @@ CREATE TABLE IF NOT EXISTS highlight_queue (
     problem TEXT DEFAULT '' -- why Zotero refused it
 );
 
+-- The reading notes made here, the only notes of Zotero, besides that of the codebook, that are changed here: see services/reading_notes.py. They go by the keys of Zotero, as a work
+-- that is imported again must find its own.
+CREATE TABLE IF NOT EXISTS reading_notes (
+    zotero_key TEXT PRIMARY KEY,
+    item_key TEXT NOT NULL, -- the work
+    base TEXT, -- the note as Zotero last had it, in HTML; NULL when it was never there
+    mine TEXT NOT NULL, -- as it is here
+    sent TEXT DEFAULT '', -- what was sent and had no answer yet
+    theirs_json TEXT DEFAULT '', -- as it is in Zotero, when both sides changed it and the user must choose; `null` when it was deleted there
+    problem TEXT DEFAULT '', -- why Zotero refused it
+    revision INTEGER DEFAULT 0, -- changes with `mine`
+    waiting INTEGER DEFAULT 0, -- Zotero does not have it as it is here
+    gone INTEGER DEFAULT 0, -- it was deleted in Zotero
+    changed_at REAL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_reading_notes_item ON reading_notes(item_key);
+
 -- Every change the user made to a highlight, to undo it.
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

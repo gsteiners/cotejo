@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import shutil
 import sqlite3
 import time
@@ -21,7 +22,7 @@ FOLDER, LINKED = ROOT / "data", ROOT / "linked"
 
 SCHEMA = """
 CREATE TABLE libraries (libraryID INTEGER PRIMARY KEY, type TEXT);
-CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT);
+CREATE TABLE items (itemID INTEGER PRIMARY KEY, itemTypeID INT, libraryID INT, key TEXT, dateModified TEXT DEFAULT '2027-01-02 03:04:05');
 CREATE TABLE itemTypesCombined (itemTypeID INT, typeName TEXT);
 CREATE TABLE deletedItems (itemID INTEGER PRIMARY KEY);
 CREATE TABLE fieldsCombined (fieldID INT, fieldName TEXT);
@@ -33,7 +34,7 @@ CREATE TABLE itemTypeCreatorTypes (itemTypeID INT, creatorTypeID INT, primaryFie
 CREATE TABLE itemCreators (itemID INT, creatorID INT, creatorTypeID INT, orderIndex INT);
 CREATE TABLE tags (tagID INTEGER PRIMARY KEY, name TEXT);
 CREATE TABLE itemTags (itemID INT, tagID INT);
-CREATE TABLE itemNotes (itemID INTEGER PRIMARY KEY, note TEXT);
+CREATE TABLE itemNotes (itemID INTEGER PRIMARY KEY, parentItemID INT, note TEXT, title TEXT);
 CREATE TABLE itemAttachments (itemID INTEGER PRIMARY KEY, parentItemID INT, path TEXT, contentType TEXT);
 CREATE TABLE itemAnnotations (itemID INTEGER PRIMARY KEY, parentItemID INT, type INT, text TEXT, comment TEXT, color TEXT, pageLabel TEXT, sortIndex TEXT, position TEXT, isExternal INT);
 CREATE TABLE collections (collectionID INTEGER PRIMARY KEY, collectionName TEXT, parentCollectionID INT, libraryID INT, key TEXT);
@@ -117,9 +118,9 @@ class FakeZotero:
             self.write("INSERT INTO itemTags VALUES (?, ?)", i, self.write("INSERT INTO tags (name) VALUES (?)", t))
         return i
 
-    def note(self, key, text, tags=()):
+    def note(self, key, text, tags=(), parent=None):
         i = self.item(key, "note", tags=tags)
-        self.write("INSERT INTO itemNotes VALUES (?, ?)", i, text)
+        self.write("INSERT INTO itemNotes VALUES (?, ?, ?, ?)", i, parent, text, re.sub("<[^>]+>", "", text)[:20])
         return i
 
     def collection(self, key, name, parent=None, items=()):

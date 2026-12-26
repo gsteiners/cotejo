@@ -50,17 +50,18 @@ const SharedContext = createContext<Shared>(null!);
 /** Totals, authors and reading sets, shared by every screen. Call `refresh` after changing any of them. */
 export const useShared = () => useContext(SharedContext);
 
-function outboxLabel({ waiting, codes, stuck, state }: Outbox) {
+function outboxLabel({ waiting, codes, notes, stuck, state }: Outbox) {
+  if (notes.stuck.length && !stuck.length) return notes.stuck.length === 1 ? tr`1 nota de leitura para você resolver` : tr`${notes.stuck.length} notas de leitura para você resolver`;
   if (stuck.length) return stuck.length === 1 ? tr`1 destaque para você resolver` : tr`${stuck.length} destaques para você resolver`;
-  const n = !waiting && codes ? tr`Mudanças nos códigos` : waiting === 1 ? tr`1 destaque` : tr`${waiting} destaques`;
+  const n = !waiting && codes ? tr`Mudanças nos códigos` : !waiting ? (notes.waiting === 1 ? tr`1 nota de leitura` : tr`${notes.waiting} notas de leitura`) : waiting === 1 ? tr`1 destaque` : tr`${waiting} destaques`;
   if (state === 'ready') return tr`Enviando ${n.toLowerCase()} ao Zotero`;
   if (state === 'closed') return tr`${n} para enviar quando o Zotero abrir`;
   return tr`${n} sem enviar: o Zotero precisa de você`;
 }
 
-/** What is on its way to Zotero, where the user solves what stopped. */
-const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; className?: string }) => (outbox?.waiting || outbox?.codes || outbox?.stuck.length ? (
-  <a className={`text-xs mr-3 ${className} ${outbox.stuck.length || !['ready', 'closed'].includes(outbox.state) ? 'text-[#ffb4b4]' : 'text-muted'}`} href={href('biblioteca', 'zotero')} title={[outboxLabel(outbox), outbox.message].filter(Boolean).join('. ')}>{outboxLabel(outbox)}</a>
+/** What is on its way to Zotero, where the user solves what stopped. A note goes a little after each pause in the writing, which is only told if it stops. */
+const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; className?: string }) => (outbox && (outbox.waiting || outbox.codes || outbox.stuck.length || outbox.notes.stuck.length || (outbox.notes.waiting && outbox.state !== 'ready')) ? (
+  <a className={`text-xs mr-3 ${className} ${outbox.stuck.length || outbox.notes.stuck.length || !['ready', 'closed'].includes(outbox.state) ? 'text-[#ffb4b4]' : 'text-muted'}`} href={href('biblioteca', 'zotero')} title={[outboxLabel(outbox), outbox.message].filter(Boolean).join('. ')}>{outboxLabel(outbox)}</a>
 ) : null);
 
 const HelpButton = ({ onClick, className = '' }: { onClick: () => void; className?: string }) => (
@@ -106,7 +107,7 @@ export default function App() {
         setTimeout(() => { field()?.focus(); field()?.select(); }, 50);
       }
       // Whatever is held with it: in some keyboards the question mark takes Shift, in others AltGr.
-      if (e.key === '?' && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select')) {
+      if (e.key === '?' && !document.querySelector('dialog[open]') && !(e.target as HTMLElement).closest('input:not([type=checkbox]), textarea, select, [contenteditable=true]')) {
         e.preventDefault();
         setDialog('help');
       }
@@ -140,7 +141,7 @@ export default function App() {
   const watchOutbox = useCallback((state?: Outbox) => { loadOutbox(state); announce({ what: 'outbox' }); }, [loadOutbox]);
   useEffect(() => loadOutbox(), [loadOutbox]);
   useEffect(() => {
-    if (!outbox?.waiting && !outbox?.codes) return;
+    if (!outbox?.waiting && !outbox?.codes && !outbox?.notes.waiting) return;
     const timer = setTimeout(() => api.outbox().then(setOutbox, () => setOutbox({ ...outbox })), outbox.state === 'ready' ? 1500 : 8000);
     return () => clearTimeout(timer);
   }, [outbox]);

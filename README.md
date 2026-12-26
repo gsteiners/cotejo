@@ -7,7 +7,7 @@ A workbench for reading and citation analysis, made for research in history. It 
 *Cotejo* is Portuguese for setting texts side by side to compare them.
 
 - **Library:** works, authors and reading sets. Imports Zotero collections, PDF, BibTeX and references from OpenAlex.
-- **Reader:** the PDF or EPUB with each citation marked in the text, beside its note and your Zotero highlights. There you confirm, correct or add a citation, and highlight and code the text.
+- **Reader:** the PDF or EPUB with each citation marked in the text, beside its note and your Zotero highlights. There you confirm, correct or add a citation, highlight and code the text, and write a reading note that is kept in Zotero.
 - **Codes:** the themes you give to the highlights, with colours and memos.
 - **Maps:** who cites whom, authors compared, a timeline, historiographical currents, vocabulary and primary sources.
 - **Dissertation:** questions to the library, gaps, excerpts in `.docx`, hypotheses with passages for and against, the checking of citations and references (ABNT, the Brazilian norm) and a view of all the chapters together.
@@ -45,7 +45,7 @@ The works themselves can be in any language: no rule for finding citations depen
 ## Your data
 
 - **The program only answers on this computer.** Your works, notes and chapters do not leave it. The only requests to the internet are the OpenAlex import and, if you choose DeepL as the translator, the passage you ask to translate, with the text around it.
-- **Zotero:** the program reads the files where they are and never touches them or Zotero's database. The one thing it changes there are the highlights you make, change or code in the Reader, and it is Zotero itself that writes them, after asking for your permission.
+- **Zotero:** the program reads the files where they are and never touches them or Zotero's database. All it changes there are the highlights you make, change or code in the Reader and the reading notes you write in it, and it is Zotero itself that writes them, after asking for your permission. The notes you made in Zotero are only shown.
 - **Artificial intelligence:** it comes turned off, and nothing depends on it. In Settings you can turn on a local [Ollama](https://ollama.com/) model, and have Ollama opened and closed with Cotejo.
 - **Translation:** select a passage in the Reader and press T. It also comes turned off. In Settings you choose a local model (`ollama pull translategemma:12b`, or `translategemma:4b` for a smaller graphics card) or DeepL, with your own API key.
 

@@ -4,16 +4,22 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
-async function send(url: string, method: string, body?: unknown, signal?: AbortSignal): Promise<Response> {
+/** The server refused what was asked. */
+export class Refused extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+async function send(url: string, method: string, body?: unknown, signal?: AbortSignal, keepalive = false): Promise<Response> {
   const isForm = body instanceof FormData;
   let res: Response;
   try {
     res = await fetch(url, {
       method,
       signal,
+      keepalive,
       headers: body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
       body: isForm ? body : body === undefined ? undefined : JSON.stringify(body),
     });
@@ -23,7 +29,7 @@ async function send(url: string, method: string, body?: unknown, signal?: AbortS
   }
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({ detail: null }));
-    throw new Error(typeof detail === 'string' ? detail : tr`O pedido falhou (erro ${res.status}).`);
+    throw new Refused(typeof detail === 'string' ? detail : tr`O pedido falhou (erro ${res.status}).`, res.status);
   }
   return res;
 }
@@ -82,6 +88,11 @@ export const api = {
   codeHighlights: (ids: number[], body: { add?: string[]; remove?: string[] }) => call<HighlightChange>('/api/highlight-codes', 'POST', { ids, ...body }),
   joins: (work: number) => call<JoinGroup[]>(`/api/works/${work}/joins`),
   joinHighlights: (work: number, groups: number[][]) => call<HighlightChange & { left: number }>(`/api/works/${work}/joins`, 'POST', { groups }),
+  readingNotes: (work: number) => call<ReadingNotes>(`/api/works/${work}/reading-notes`),
+  /** `leaving` is for when the page is being closed: the browser then finishes the request, if it is short. */
+  saveReadingNote: (work: number, body: { key: string; html: string; revision: number }, leaving = false): Promise<MyNote> =>
+    send(`/api/works/${work}/reading-note`, 'PUT', body, undefined, leaving).then((r) => r.json()),
+  chooseReadingNote: (work: number, key: string, side: 'mine' | 'theirs') => call<ReadingNotes>(`/api/works/${work}/reading-notes/${key}/choose`, 'POST', { side }),
   outbox: () => call<Outbox>('/api/highlight-queue'),
   askZotero: () => call<Outbox>('/api/highlight-queue/permission', 'POST'),
   retryHighlights: () => call<Outbox>('/api/highlight-queue/retry', 'POST'),

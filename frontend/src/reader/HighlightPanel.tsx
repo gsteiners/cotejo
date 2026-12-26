@@ -21,7 +21,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
 }
 
 /** One of the user's highlights, and what can be changed in it. */
-export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, codes, last, onCode, onUncode, onRepeat, onJoinNext, children }: {
+export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onNote, codes, last, onCode, onUncode, onRepeat, onJoinNext, children }: {
   highlight: Highlight;
   file: WorkFile;
   position: string;
@@ -35,6 +35,8 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   onCopy: () => void;
   onCopyLink: () => void;
   onCopyCard: () => void;
+  /** Takes it to the reading note. */
+  onNote: () => void;
   codes: CodeTree | null;
   /** The code used last, to put again. */
   last?: string;
@@ -91,6 +93,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         {h.tags.some((t) => !isCode(t)) && <div><p className="label">{tr`Outras etiquetas`}</p><p className="text-xs">{h.tags.filter((t) => !isCode(t)).join(' · ')}</p></div>}
         <div className="flex flex-wrap gap-1.5">
           <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
+          {(h.text || h.comment) && <button className="btn" disabled={busy} onClick={onNote} title={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
           {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
           {(h.text || h.comment) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
           <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>

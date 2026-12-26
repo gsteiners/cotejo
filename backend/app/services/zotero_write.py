@@ -1,15 +1,16 @@
-"""Sends to Zotero what the user changed in the highlights, through the local API of Zotero 10, which does the saving.
+"""Sends to Zotero what the user changed in the highlights and in the reading notes, through the local API of Zotero 10, which does the saving.
 
-This is the only module that asks Zotero to write, and only annotations and codes: nothing here opens `zotero.sqlite`
-or touches a file. Zotero asks the user, once, whether Cotejo may write; until then, and while it is closed, the
+This is the only module that asks Zotero to write, and only annotations, codes and the notes made here: nothing here opens
+`zotero.sqlite` or touches a file. Zotero asks the user, once, whether Cotejo may write; until then, and while it is closed, the
 changes wait in `highlight_queue`.
 
 Before writing, each highlight is read again, and `highlights.merge` decides what goes. Zotero refuses a change made
 over an old version, and a new highlight goes with a key of our own, so that sending twice does not make two.
 
-After the highlights go the codes of items that are not highlights (`item_tag_queue`), and then the note with the
-codebook: a code renamed in it before that would come back, as the plugin would find the old name still in use. If a
-code that had been deleted is back, the note also waits `SETTLE` seconds: see `codebook.Book.join`.
+After the highlights go the codes of items that are not highlights (`item_tag_queue`), the reading notes, in which
+`reading_notes.meet` decides, and then the note with the codebook: a code renamed in it before that would come back, as
+the plugin would find the old name still in use. If a code that had been deleted is back, the note also waits `SETTLE`
+seconds: see `codebook.Book.join`.
 """
 
 import json
@@ -24,7 +25,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.db import db_session
-from app.services import codes, highlights
+from app.services import codes, highlights, reading_notes
 from app.services.codebook import NOTE_TAG
 from app.services.highlights import State
 from app.services.zotero import highlight_state
@@ -200,7 +201,8 @@ def send_batch() -> int:
             key, allowed_by = _setting(conn, "zotero_write_key"), _setting(conn, "zotero_write_server")
             items, codebook = codes.waiting(conn)
             reviving = codes.reviving(conn)
-        if not (waiting or items or codebook):
+            notes = reading_notes.waiting(conn)
+        if not (waiting or items or notes or codebook):
             return 0
         with _client() as client:
             server = _server(client)
@@ -215,6 +217,8 @@ def send_batch() -> int:
                         return _send(client, headers, waiting) if waiting else _send_items(client, headers, items[:BATCH])
                     finally:
                         _tagged = time.monotonic()
+                if notes:
+                    return _send_notes(client, headers, notes)
                 if time.monotonic() - _tagged < SETTLE and reviving:
                     return 0
                 return _send_codebook(client, headers, codebook)
@@ -305,6 +309,28 @@ def _send_items(client: httpx.Client, headers: Dict[str, str], waiting: List[sql
     return len(settled)
 
 
+def _send_notes(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.Row]) -> int:
+    """The notes made here, each compared with how it is there now."""
+    there = _there(client, [n["zotero_key"] for n in waiting])
+    with db_session() as conn:
+        bodies = [body for n in waiting if (body := reading_notes.to_send(conn, n["zotero_key"], there.get(n["zotero_key"])))]
+    dealt = len(waiting) - len(bodies)
+    if not bodies:
+        return dealt
+    result = _post(client, headers, bodies)
+    with db_session() as conn:
+        for n, body in enumerate(bodies):
+            if str(n) in result.get("successful", {}) or str(n) in result.get("unchanged", {}):
+                reading_notes.arrived(conn, body["key"])
+            else:
+                failed = result.get("failed", {}).get(str(n), {})
+                if failed.get("code") == 412:  # it changed this very moment, so it is compared again
+                    continue
+                reading_notes.refused(conn, body["key"], str(failed.get("message") or "O Zotero recusou esta mudança.")[:300])
+            dealt += 1
+    return dealt
+
+
 def _send_codebook(client: httpx.Client, headers: Dict[str, str], number: int) -> int:
     """The note with the codebook, joined with what the other programs wrote in it meanwhile."""
     answer = client.get(ITEMS, params={"tag": NOTE_TAG, "limit": 100})
@@ -333,7 +359,7 @@ _last: Tuple[str, str] = ("ready", "")
 
 def _has_waiting() -> bool:
     with db_session() as conn:
-        return bool(conn.execute("SELECT 1 FROM highlight_queue WHERE theirs_json = '' AND problem = '' LIMIT 1").fetchone()) or any(codes.waiting(conn))
+        return bool(conn.execute("SELECT 1 FROM highlight_queue WHERE theirs_json = '' AND problem = '' LIMIT 1").fetchone()) or any(codes.waiting(conn)) or bool(reading_notes.waiting(conn, now=False))
 
 
 def _work() -> None:
@@ -377,5 +403,6 @@ def stop_sending() -> None:
 def progress(conn: sqlite3.Connection) -> Dict[str, Any]:
     q = highlights.queue(conn)
     codes_wait = any(codes.waiting(conn))
-    state, message = _last if q["waiting"] or codes_wait else ("ready", "")
-    return {**q, "codes": codes_wait, "state": state, "message": message}
+    notes = reading_notes.queue(conn)
+    state, message = _last if q["waiting"] or codes_wait or notes["waiting"] else ("ready", "")
+    return {**q, "codes": codes_wait, "notes": notes, "state": state, "message": message}

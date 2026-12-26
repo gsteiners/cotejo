@@ -1,6 +1,7 @@
 """Changing highlights here, and sending them to an invented Zotero that answers as the local API of the real one."""
 
 import json
+import re
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -78,6 +79,10 @@ class Api:
         finally:
             self.z.conn.row_factory = None
 
+    def item(self, key):
+        found = self.z.conn.execute("SELECT itemID FROM items WHERE key = ?", (key,)).fetchone()
+        return found and found[0]
+
     def tagged(self, tag):
         """Everything with a tag, the oldest last."""
         found = self.z.conn.execute("SELECT DISTINCT i.key FROM items i JOIN itemTags USING (itemID) JOIN tags t USING (tagID) WHERE t.name = ? ORDER BY i.itemID DESC", (tag,)).fetchall()
@@ -86,11 +91,12 @@ class Api:
     def plain(self, key):
         """An item that is not a highlight."""
         r = self.z.conn.execute(
-            """SELECT i.itemID, typeName, note, EXISTS (SELECT 1 FROM deletedItems WHERE itemID = i.itemID) FROM items i
+            """SELECT i.itemID, typeName, note, EXISTS (SELECT 1 FROM deletedItems WHERE itemID = i.itemID), (SELECT key FROM items WHERE itemID = parentItemID) FROM items i
                LEFT JOIN itemTypesCombined USING (itemTypeID) LEFT JOIN itemNotes USING (itemID) WHERE key = ?""", (key,)).fetchone()
         return r and {
             "key": key, "version": self.versions.get(key, 1), "itemType": r[1], "tags": [{"tag": t} for t in self.tags(r[0])],
-            "dateAdded": f"{r[0]:09}", **({"note": r[2]} if r[2] is not None else {}), **({"deleted": 1} if r[3] else {}),
+            "dateAdded": f"{r[0]:09}", **({"note": re.sub(r'^<div class="zotero-note znv1">(.*)</div>$', r"\1", r[2], flags=re.S)} if r[2] is not None else {}),
+            **({"parentItem": r[4]} if r[4] else {}), **({"deleted": 1} if r[3] else {}),
         }
 
     def tags(self, item):
@@ -111,7 +117,8 @@ class Api:
         """A change made in Zotero, or that came from the tablet."""
         item = self.z.conn.execute("SELECT itemID FROM items WHERE key = ?", (key,)).fetchone()[0]
         if "note" in fields:  # the editor of Zotero wraps what it is given
-            self.z.write("INSERT OR REPLACE INTO itemNotes VALUES (?, ?)", item, f'<div class="zotero-note znv1">{fields.pop("note")}</div>')
+            self.z.write("INSERT OR IGNORE INTO itemNotes (itemID) VALUES (?)", item)
+            self.z.write("UPDATE itemNotes SET note = ? WHERE itemID = ?", f'<div class="zotero-note znv1">{fields.pop("note")}</div>', item)
         for name, value in fields.items():
             column = "type" if name == "annotationType" else COLUMNS[name]
             self.z.write(f"UPDATE itemAnnotations SET {column} = ? WHERE itemID = ?", TYPES[value] if column == "type" else value, item)
@@ -137,11 +144,15 @@ class Api:
             if e.pop("version") != (self.versions.get(key, 1) if there else 0):
                 result["failed"][str(n)] = {"key": key, "code": 412, "message": "version"}
                 continue
+            if "itemType" in e and "parentItem" in e and not self.item(e["parentItem"]):
+                result["failed"][str(n)] = {"key": key, "code": 409, "message": "Parent item not found"}
+                continue
             if not there and e.get("itemType") == "note":
-                self.z.item(key, e.pop("itemType"))
+                item = self.z.item(key, e.pop("itemType"))
+                self.z.write("INSERT INTO itemNotes (itemID, parentItemID) VALUES (?, ?)", item, self.item(e.pop("parentItem", "")))
                 self.versions[key] = 0
             elif not there:
-                parent = self.z.conn.execute("SELECT itemID FROM items WHERE key = ?", (e.pop("parentItem"),)).fetchone()[0]
+                parent = self.item(e.pop("parentItem"))
                 item = self.z.write("INSERT INTO items (itemTypeID, libraryID, key) VALUES (4, 1, ?)", key)
                 self.z.write("INSERT INTO itemAnnotations (itemID, parentItemID, type) VALUES (?, ?, 1)", item, parent)
                 self.versions[key] = 1
@@ -172,6 +183,7 @@ class HighlightCase(ZoteroCase):
         with db.db_session() as conn:
             conn.execute("DELETE FROM highlight_queue")
             conn.execute("DELETE FROM item_tag_queue")
+            conn.execute("DELETE FROM reading_notes")
             conn.execute("DELETE FROM app_settings WHERE key = 'codebook_waiting'")
         self.settle()
 

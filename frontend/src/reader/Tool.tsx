@@ -5,6 +5,7 @@ const PICTURES = {
   code: <><path d="M3 4v7l9.4 9.4a1.6 1.6 0 0 0 2.2 0l5.8-5.8a1.6 1.6 0 0 0 0-2.2L11 3H4a1 1 0 0 0-1 1z" /><path d="M7.5 7.5h.01" strokeWidth="3" /></>,
   comment: <path d="M4 4h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8.5L7 20.5V16H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />,
   cite: <><path d="M9.5 5C6.5 6 4 8.5 4 12.5V17h5.5v-5.5H6.7M18.5 5c-3 1-5.5 3.5-5.5 7.5" /><path d="M18 12.5v8M14 16.5h8" /></>,
+  note: <><path d="M5 3h14a1 1 0 0 1 1 1v10.5L13.5 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M20 14.5h-6.5V21M8 8h8M8 12h4" /></>,
   translate: <><path d="M2.5 5.5h11M8 3v2.5M11 5.5c-.8 3.5-4 7-8 8.5M5 8.5c1.2 2.5 3.5 4.5 6 5.5" /><path d="M12 21l4.5-10L21 21M13.6 17.5h5.8" /></>,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14.5 4v16" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,

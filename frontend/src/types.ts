@@ -478,8 +478,31 @@ export interface CodedPassages {
 interface HighlightVersion { text: string; comment: string; color: string; kind: string; tags: string[] }
 
 /** The changes in the highlights that go to Zotero. */
+/** The note written here. `there`, Zotero already has it; `clash`, how it is there, when both sides changed it. */
+export interface MyNote {
+  key: string;
+  html: string;
+  /** It has something, made in Zotero, that the editor here would lose. */
+  locked: boolean;
+  revision: number;
+  there: boolean;
+  waiting: boolean;
+  clash: { gone: boolean; html: string } | null;
+  problem: string;
+}
+export interface ReadingNotes {
+  in_zotero: boolean;
+  /** Why the notes could not be read there. */
+  error: string;
+  mine: MyNote | null;
+  /** Those made in Zotero, only to be seen. `modified` is in UTC. */
+  others: { key: string; title: string; modified: string; html: string }[];
+}
+
 export interface Outbox {
   waiting: number;
+  /** The reading notes on their way, and those the user must settle. */
+  notes: { waiting: number; stuck: { key: string; problem: string; work_id: number | null; title: string }[] };
   /** Whether codes, besides those on highlights, wait too. */
   codes: boolean;
   state: 'ready' | 'closed' | 'disabled' | 'permission' | 'error';

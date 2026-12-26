@@ -55,6 +55,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['T', tr`Traduz, com o tradutor escolhido nas configurações, ou fecha a tradução`],
       ['C', tr`Destaca com a última cor e escreve o comentário, ao lado do trecho`],
       ['Q', tr`Destaca com a última cor e copia como cartão, para colar no Excalidraw`],
+      ['N', tr`Destaca com a última cor e leva o trecho para a nota de leitura`],
     ],
   },
   {
@@ -68,8 +69,22 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['C', tr`Escreve o comentário, ao lado do trecho`],
       ['Ctrl + Enter | Esc', tr`Termina o comentário`],
       ['Q', tr`Copia como cartão, para colar no Excalidraw. Na lista, vale para todos os marcados`],
+      ['N', tr`Leva o trecho para a nota de leitura, onde está o cursor dela`],
       ['X', tr`Exclui o destaque`],
       [tr`Shift + clique`, tr`Nas caixas da lista, marca todos até ali`],
+    ],
+  },
+  {
+    title: tr`Leitor: na nota de leitura`,
+    areas: ['leitor'],
+    items: [
+      ['N', tr`Sem nada selecionado, abre a nota para continuar a escrever`],
+      ['Ctrl + B | Ctrl + I', tr`Negrito ou itálico`],
+      ['Ctrl + Z | Ctrl + Y', tr`Desfaz ou refaz o que foi escrito na nota`],
+      ['Tab | Shift + Tab', tr`Em uma lista, põe o item dentro do anterior ou o tira`],
+      [tr`Clique`, tr`No link de um trecho, vai até ele na página`],
+      [tr`Ctrl + clique`, tr`Abre qualquer outro link`],
+      ['Esc', tr`Sai do texto, e as teclas do Leitor voltam a valer`],
     ],
   },
   {

@@ -20,6 +20,7 @@ import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
 import type { Target } from '../reader/PdfPages';
 import { ProfileFields, howItCites } from '../reader/Profile';
+import { NotesPanel, markIn, openAddress, useReadingNote } from '../reader/ReadingNote';
 import { Search } from '../reader/Search';
 import { Trail } from '../reader/Trail';
 import { Tool } from '../reader/Tool';
@@ -187,7 +188,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
   // ------------------------------------------------------------- where we are
 
-  const [tab, setTab] = useState<'citations' | 'missing' | 'bare' | 'highlights'>(params.get('s') ? 'missing' : params.get('n') ? 'bare' : marked || (!params.get('f') && !work.citations.length && highlights.length) ? 'highlights' : 'citations');
+  const [tab, setTab] = useState<'citations' | 'missing' | 'bare' | 'highlights' | 'notes'>(params.get('nota') ? 'notes' : params.get('s') ? 'missing' : params.get('n') ? 'bare' : marked || (!params.get('f') && !work.citations.length && highlights.length) ? 'highlights' : 'citations');
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<Target | null>(null);
   const [note, setNote] = useState<Note | null>(null);
@@ -229,7 +230,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     setFromNote(null);
     if (marked) {
       setNote(null);
-      setTab('highlights');
+      setTab((t) => (t === 'notes' ? t : 'highlights')); // who is writing the note goes back to it
       if (!to) showMark(marked);
     } else if (selected) {
       const passage = passageOf(selected);
@@ -329,7 +330,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const highlight = (kind: string, color = localStorage.getItem(LAST_COLOR) ?? '#ffd400', code?: string, then?: (h: Highlight) => void) => {
     if (!selection || !shown?.in_zotero || busy) return;
     localStorage.setItem(LAST_COLOR, color);
-    mark(() => api.createHighlight(shown.id, { start: selection[0], end: selection[1], kind, color, codes: code ? [code] : [] }), (r) => { setSelection(null); selectMark(r.changed[0], 'stay', true); then?.(r.changed[0]); });
+    return mark(() => api.createHighlight(shown.id, { start: selection[0], end: selection[1], kind, color, codes: code ? [code] : [] }), (r) => { setSelection(null); selectMark(r.changed[0], 'stay', true); then?.(r.changed[0]); });
   };
   // ------------------------------------------------------------- comments, written beside the passage
 
@@ -484,6 +485,46 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     else if (ticked.length === 1) cardOf(ticked[0]);
     else if (ticked.length) setCarding(ticked);
   };
+  // ------------------------------------------------------------- the reading note
+
+  const readingNote = useReadingNote(work);
+  const openNotes = () => {
+    setPanel(true);
+    setTab('notes');
+    if (selected || marked || absent || lone) select(null, 'stay', true);
+    setNote(null);
+  };
+  useEffect(() => { if (params.get('nota')) openNotes(); }, [params.get('nota')]);
+  const bringToNote = (id: number) => run(async () => {
+    const said = await readingNote.bring(id);
+    setTab('notes');
+    select(null, 'stay', true); // always: it may be a highlight made since this was called
+    say(panel ? said : tr`${said} A tecla N abre a nota.`); // who reads with the panel closed goes on reading
+  });
+  /** What is selected goes to the note: a passage is highlighted first, as what is there goes by the highlight. */
+  const toNote = async () => {
+    if (!selection && !marked) { openNotes(); return readingNote.goOn(); }
+    opening.current = true;
+    let id = !selection && (marked!.text || marked!.comment) ? marked!.id : 0;
+    if (selection) await highlight('highlight', undefined, undefined, (h) => { id = h.id; });
+    if (id) await bringToNote(id);
+    setTimeout(() => { opening.current = false; }, 50); // the field gets the cursor once it is drawn
+  };
+  /** An address in a note. A highlight of this work is shown without leaving the note. */
+  const follow = (address: string) => {
+    const asked = markIn(address);
+    if (!asked) return openAddress(address);
+    const show = (h: Highlight) => (h.document_id === file?.id ? showMark(h) : selectMark(h));
+    const here = highlights.find((h) => h.zotero_key === asked.highlight);
+    if (here) return show(here);
+    run(async () => {
+      const at = await api.followLink(asked.highlight, asked.file);
+      const joined = highlights.find((h) => h.id === at.highlight);
+      if (joined) show(joined);
+      else if (at.work_id !== work.id) go('leitor', at.work_id, { h: at.highlight, d: at.highlight ? null : at.document_id });
+      else say(tr`Este destaque não existe mais.`);
+    });
+  };
   const correct = (change: () => Promise<Correction>, then?: (r: Correction) => void) => !busy && run(async () => {
     const r = await change();
     const touched = new Set([...r.removed, ...r.changed.map((c) => c.id)]);
@@ -584,7 +625,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     }
     // The browser would make the whole program larger, and not the page.
     const zooming = e.key === '+' || e.key === '=' ? 1 : e.key === '-' ? -1 : e.key === '0' ? 0 : null;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && zooming !== null && shown && !at.closest('dialog, textarea, input:not([type=checkbox])')) {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && zooming !== null && shown && !at.closest('dialog, textarea, input:not([type=checkbox]), [contenteditable=true]')) {
       e.preventDefault();
       return zooming ? zoom.step(zooming) : zoom.to(1);
     }
@@ -596,7 +637,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       return;
     }
     if (opening.current && !e.ctrlKey && !e.metaKey && !e.altKey) return e.preventDefault();
-    if (e.altKey || at.closest('dialog') || (key !== 'escape' && at.closest('input, textarea, select'))) return;
+    if (e.altKey || at.closest('dialog') || at.closest('[contenteditable=true]') || (key !== 'escape' && at.closest('input, textarea, select'))) return;
     if (e.ctrlKey || e.metaKey) {
       if (e.shiftKey) return;
       if (key === 'c' && selection && getSelection()?.isCollapsed !== false) copy(chosenText);
@@ -605,6 +646,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     } else if (key === 'e' && !creating && (selection || marked || (picked.size && tab === 'highlights' && !selected))) openCodes();
     else if (key === 'r' && (selection || marked)) repeatCode();
     else if (key === 'q' && !creating && aim) toCards();
+    else if (key === 'n' && !creating && !fresh && (!selection || shown?.in_zotero)) toNote();
     else if (key === 'c' && !creating && (selection ? shown?.in_zotero : marked)) comment();
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
@@ -790,7 +832,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {!panel && !writing && selection && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Trecho marcado`}>
-              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /></>}
+              {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /><Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} /></>}
               <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => setCreating(true)} />
               <Tool picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} />
               {LINE}
@@ -803,6 +845,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} /></>}
               {(!marked.embedded || marked.comment) && <Tool picture="comment" name={marked.embedded ? tr`Ver o comentário (tecla C)` : tr`Comentar (tecla C)`} onClick={comment} />}
               {held && <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => { setSelection(held); setCreating(true); }} />}
+              {(marked.text || marked.comment) && <Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />}
               {LINE}
               <Tool picture="panel" name={tr`Abrir o painel, com tudo sobre o destaque`} onClick={() => setPanel(true)} />
               <Tool picture="close" name={tr`Soltar o destaque (Esc)`} onClick={() => select(null, 'stay')} />
@@ -834,6 +877,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 <div className="flex flex-wrap gap-1.5">
                   <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title={tr`Ctrl+C copia só o texto`}>{tr`Copiar com referência`}</button>
                   {shown.in_zotero && <button className="btn" disabled={busy} onClick={toCards} title={tr`Destaca com a última cor usada e copia para colar no Excalidraw (tecla Q)`}>{tr`Copiar como cartão`}</button>}
+                  {shown.in_zotero && <button className="btn" disabled={busy} onClick={toNote} title={tr`Destaca com a última cor usada e leva o trecho, com a referência e um link, para onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
                   <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
                   <button className="btn" onClick={() => setCreating(true)}>{tr`Nova citação`}</button>
@@ -862,7 +906,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(false); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
-              onCopyCard={() => cardOf(marked.id)}
+              onCopyCard={() => cardOf(marked.id)} onNote={toNote}
               onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
               onCopy={() => copy(async () => (held ? (await api.quote(marked.document_id, ...held)).with_reference : marked.text))}>
               <Held work={work.id} citations={work.citations.filter((c) => checking?.marks[marked.id]?.citations.includes(c.id))} bare={bare.filter((n) => checking?.marks[marked.id]?.missed.includes(n.id))} suggestions={suggestions}
@@ -892,9 +936,9 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </div>
               )}
               <div className="px-3 py-2 border-b border-line">
-                <Tabs value={tab} onChange={setTab} options={{ citations: tr`Citações (${citations.length})`, ...(missing.length || tab === 'missing' ? { missing: tr`Só a IA viu (${missing.length})` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: tr`Sem citação (${bare.length})` } : {}), highlights: tr`Meus destaques (${marks.length})` } as Record<typeof tab, string>} />
+                <Tabs value={tab} onChange={setTab} options={{ citations: tr`Citações (${citations.length})`, ...(missing.length || tab === 'missing' ? { missing: tr`Só a IA viu (${missing.length})` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: tr`Sem citação (${bare.length})` } : {}), highlights: tr`Meus destaques (${marks.length})`, notes: tr`Notas` } as Record<typeof tab, string>} />
               </div>
-              {tab === 'missing' ? (
+              {tab === 'notes' ? <NotesPanel note={readingNote} onFollow={follow} /> : tab === 'missing' ? (
                 <div className="overflow-y-auto flex-1">
                   {!missing.length && <p className="text-muted p-4">{tr`Não há mais nenhuma citação que só a IA tenha visto nesta obra.`}</p>}
                   {missing.map((s) => (

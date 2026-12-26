@@ -16,8 +16,8 @@ type Message =
   | { type: 'order'; to: string; turn: string; order: Order }
   | { type: 'answer'; turn: string; problem: string };
 
-/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. */
-export type Change = { what: 'codes' | 'outbox' | 'citations' } | { what: 'marks'; work?: number };
+/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `notes` is the reading note of a work. */
+export type Change = { what: 'codes' | 'outbox' | 'citations' } | { what: 'marks'; work?: number } | { what: 'notes'; work: number };
 
 export interface Aim {
   /** Says whether it is still the same. */

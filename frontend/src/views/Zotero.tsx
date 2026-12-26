@@ -191,17 +191,18 @@ function Result({ result: r }: { result: SyncResult }) {
 const ASK = tr`O Zotero abre uma janela que pergunta se o Cotejo pode gravar. Marque nela a opção de lembrar, para não perguntar de novo.`;
 const CLASH = { passage: tr`o trecho`, kind: tr`o tipo`, color: tr`a cor`, comment: tr`o comentário` };
 
-/** The highlights changed in the Reader on their way to Zotero, and what depends on the user. */
+/** The highlights and the reading notes changed in the Reader on their way to Zotero, and what depends on the user. */
 function Sending() {
   const { outbox, watchOutbox } = useShared();
   const { busy, error, run } = useAction();
   useEffect(() => watchOutbox(), [watchOutbox]);
-  if (!outbox || !(outbox.waiting || outbox.codes || outbox.stuck.length)) return null;
-  const { waiting, codes, state, message, stuck } = outbox;
+  if (!outbox || !(outbox.waiting || outbox.codes || outbox.stuck.length || outbox.notes.waiting || outbox.notes.stuck.length)) return null;
+  const { codes, notes, state, message, stuck } = outbox;
+  const waiting = outbox.waiting + notes.waiting;
   const then = (work: () => Promise<Outbox>) => run(async () => watchOutbox(await work()));
   return (
     <section>
-      <h2 className="font-semibold">{tr`Destaques e códigos para o Zotero`}</h2>
+      <h2 className="font-semibold">{tr`Destaques, códigos e notas para o Zotero`}</h2>
       {(waiting > 0 || codes) && (
         <>
           <p className="text-xs my-2">{waiting ? `${waiting} ${waiting === 1 ? tr`mudança` : tr`mudanças`}` : tr`Mudanças nos códigos`} {state === 'ready' ? tr`a caminho.` : tr`sem enviar.`}{state !== 'ready' && ` ${message}`}</p>
@@ -215,6 +216,13 @@ function Sending() {
         </>
       )}
       <ErrorNote>{error}</ErrorNote>
+      {notes.stuck.map((n) => (
+        <article key={n.key} className="card p-3 mt-3 space-y-2 text-xs">
+          <p>{n.work_id ? <a className="link" href={href('leitor', n.work_id, { nota: 1 })}>{n.title}</a> : n.title}</p>
+          <p className={n.problem ? 'text-[#ffb4b4]' : 'text-muted'}>{n.problem ? tr`O Zotero recusou a nota: ${n.problem}` : tr`A nota de leitura mudou aqui e no Zotero. Abra-a para escolher com qual versão ficar.`}</p>
+          {!n.work_id && <p className="text-muted">{tr`A obra desta nota não está mais no acervo. Importe-a de novo para vê-la.`}</p>}
+        </article>
+      ))}
       {stuck.map((s) => (
         <article key={s.key} className="card p-3 mt-3 space-y-2 text-xs">
           <p>{s.work_id ? <a className="link" href={href('leitor', s.work_id, { h: s.highlight_id })}>{s.title}</a> : s.title}</p>
