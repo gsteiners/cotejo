@@ -6,7 +6,8 @@ import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { Comments, CommentsShown, Spot } from './Comments';
 import { PdfPages, Target } from './PdfPages';
-import { COLOURS, Point, Range, before, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
+import type { Called } from './Peek';
+import { COLOURS, Point, Range, before, calledAt, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
 import { useWheelZoom } from './zoom';
 
 export interface ViewProps {
@@ -49,13 +50,17 @@ export interface ViewProps {
   onClick: (page: PageContent, offset: number | null, point?: Point) => void;
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onCode?: (highlight: number, paths: string[]) => void;
+  /** The view puts here what tells where it is now, or null while it has nothing to show. */
+  here?: React.RefObject<(() => Target | null) | null>;
+  /** The number of a note under the mouse, or null; absent in the second view. */
+  onPeek?: (called: Called | null) => void;
 }
 
 export function DocumentView(props: ViewProps) {
   return props.doc.format === 'epub' ? <Chapter {...props} /> : <PdfPages {...props} />;
 }
 
-const nameOf = (doc: DocumentInfo, page: PageInfo) => doc.outline.find((o) => o.page_num === page.page_num)?.title ?? tr`Parte ${page.page_num}`;
+export const nameOf = (doc: DocumentInfo, page: PageInfo) => doc.outline.find((o) => o.page_num === page.page_num)?.title ?? tr`Parte ${page.page_num}`;
 
 /** An EPUB has no pages, so it is shown a chapter at a time, as text. */
 function Chapter(props: ViewProps) {
@@ -72,7 +77,9 @@ function Chapter(props: ViewProps) {
     const offset = target?.place[0] === num ? target.place[1] : null;
     const spans = [...box.current!.querySelectorAll<HTMLElement>('[data-o]')];
     const there = offset == null ? null : spans.reverse().find((s) => Number(s.dataset.o) <= offset);
-    if (there) there.scrollIntoView({ block: 'center' });
+    const line = target?.down != null && offset != null ? lineAt(box.current!, offset) : null;
+    if (line) box.current!.scrollTop += line.top - box.current!.getBoundingClientRect().top - target!.down! * box.current!.clientHeight;
+    else if (there) there.scrollIntoView({ block: 'center' });
     else box.current!.scrollTop = 0;
   }, [target, content, num]);
 
@@ -104,6 +111,20 @@ function Chapter(props: ViewProps) {
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  useLayoutEffect(() => {
+    const { here } = props;
+    if (!here) return;
+    here.current = () => {
+      if (content?.page_num !== num) return null;
+      const { top } = box.current!.getBoundingClientRect();
+      const height = box.current!.clientHeight;
+      const offset = letterAt(box.current!, top + height / 3);
+      const line = offset == null ? null : lineAt(box.current!, offset);
+      return line ? { place: [num, offset], down: (line.top - top) / height } : { place: [num, null] };
+    };
+    return () => { here.current = null; };
+  });
 
   /** The first line on the screen, for the next time. */
   const timer = useRef(0);
@@ -157,6 +178,23 @@ function lineAt(root: HTMLElement, offset: number) {
   return letter.getClientRects()[0] ?? null;
 }
 
+/** The offset of the first letter of the line at a height of the screen or, between two lines, of the next one. */
+function letterAt(root: HTMLElement, y: number) {
+  const span = [...root.querySelectorAll<HTMLElement>('[data-o]')].find((s) => s.getBoundingClientRect().bottom > y);
+  const node = span?.firstChild;
+  if (!node) return null;
+  const upTo = document.createRange();
+  upTo.setStart(node, 0);
+  let [low, high] = [0, node.textContent!.length - 1];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    upTo.setEnd(node, middle + 1);
+    if (upTo.getBoundingClientRect().bottom > y) high = middle;
+    else low = middle + 1;
+  }
+  return Number(span.dataset.o) + low;
+}
+
 /** The first and the last letter of a passage in this page, with their accents: the handles hang from them, and so go wherever the lines go. */
 function endsOf(passage: Range | null, content: PageContent) {
   const pieces = piecesOf(passage, content);
@@ -170,7 +208,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -213,8 +251,8 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });
   const measure = useRef(() => {});
   measure.current = () => {
-    if (!comments) return;
-    const page = root.current!.getBoundingClientRect();
+    if (!comments || !root.current) return; // the chapter may have just gone away
+    const page = root.current.getBoundingClientRect();
     const spot = (mark: Spot['mark'], start: number, end: number): Spot[] => {
       const [first, last] = [lineAt(root.current!, start), lineAt(root.current!, end - 1)];
       return first && last ? [{ mark, x: 0, y: first.top - page.top, bottom: last.bottom - page.top }] : [];
@@ -269,6 +307,12 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   };
   const move = (e: React.PointerEvent) => {
     const d = drag.current;
+    if (!d) {
+      const span = !e.buttons && (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
+      const called = span && calledAt(content, Number(span.dataset.o));
+      const at = called && span.getBoundingClientRect();
+      onPeek?.(called && at ? { note: called, box: { left: at.left, top: at.top, bottom: at.bottom } } : null);
+    }
     if (!d || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4)) return;
     d.moved = true;
     const rect = box.current!.getBoundingClientRect();
@@ -301,7 +345,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   return (
     <div className="relative">
     <div ref={root} className="wrap-anywhere" onMouseUp={up} onMouseDown={(e) => { if (dragged.current) e.preventDefault(); }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerLeave={() => onPeek?.(null)} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
       {content.text.split('\n').map((line) => {
         const start = offset;
         const end = start + line.length;

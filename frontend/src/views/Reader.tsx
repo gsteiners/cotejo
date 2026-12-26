@@ -11,7 +11,7 @@ import { Arrival } from '../reader/Arrival';
 import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } from '../reader/CitationPanel';
 import { ClosingDialog } from '../reader/Closing';
 import { CommentsShown, Writing } from '../reader/Comments';
-import { DocumentView } from '../reader/DocumentView';
+import { DocumentView, nameOf } from '../reader/DocumentView';
 import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
 import { MarkLink, linkIn, markLink } from '../reader/links';
@@ -19,6 +19,7 @@ import { ALL_MARKS, DeleteDialog, HighlightList, JoinDialog, MarkFilter, NO_CODE
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
 import type { Target } from '../reader/PdfPages';
+import { Peek, usePeek } from '../reader/Peek';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { NotesPanel, markIn, openAddress, useReadingNote } from '../reader/ReadingNote';
 import { Search } from '../reader/Search';
@@ -28,9 +29,10 @@ import { Translation } from '../reader/Translation';
 import { trailOf } from './Found';
 import { DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
-import { Point, Range, before, beginningOf, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
+import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
 import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
+import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
 import { AiSuggestion, BareNote, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -209,15 +211,30 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const held = usePassage(marked && onText(marked) && !marked.embedded ? marked : null, version);
   const goingTo = useRef<Target | 'stay' | null>(null);
   const opened = useRef<number | undefined>(undefined);
+  const turn = useTurn();
+  /** What was selected when the page last went somewhere. */
+  const chosen = useRef('');
   const jump = (p: number, offset: number | null) => setTarget({ place: [p, offset] });
+  /** A jump the user asked for, and may want to come back from. */
+  const leap = (p: number, offset: number | null) => { takeStep(); jump(p, offset); };
+  /** The step in which the user goes from one answer of the search to another: all of them are one jump, until the page is moved by hand. */
+  const seeking = useRef(0);
+  const byHand = () => { seeking.current = 0; };
+  const seek = (r: Range) => {
+    if (stepNow() !== seeking.current) takeStep();
+    seeking.current = stepNow();
+    jump(...r[0]);
+  };
 
+  /** Going through a list stays in the same step of the browser, but the first of them leaves the place where the reading was. */
+  const leaves = (to: Target | 'stay' | null) => to !== 'stay' && !selected && !marked && !absent && !lone && !params.get('rever');
   const select = (c: Citation | null, to: Target | 'stay' | null = null, inPlace = false) => {
     goingTo.current = to;
-    (inPlace ? goInPlace : go)('leitor', work.id, c ? { c: c.id } : { d: file?.is_main ? null : file?.id });
+    (inPlace && !leaves(to) ? goInPlace : go)('leitor', work.id, c ? { c: c.id } : { d: file?.is_main ? null : file?.id });
   };
   const selectMark = (h: Highlight, to: 'stay' | null = null, inPlace = false) => {
     goingTo.current = to;
-    (inPlace ? goInPlace : go)('leitor', work.id, { h: h.id });
+    (inPlace && !leaves(to) ? goInPlace : go)('leitor', work.id, { h: h.id });
   };
   const showMark = (m: Highlight) => loadPage(m.document_id, m.page_num, version).then(async (p) => {
     const its = (x: typeof p) => x.highlights.find((y) => y.id === m.id);
@@ -225,10 +242,18 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     const h = its(p) ?? its(await api.page(m.document_id, m.page_num));
     setTarget({ place: [m.page_num, h?.start ?? null], y: h?.boxes?.[0]?.[1] });
   }, () => {});
+  const leapToMark = (m: Highlight) => { takeStep(); showMark(m); };
   useEffect(() => {
     let mine = true;
-    const to = goingTo.current;
+    const left = comeBack(work.id);
+    // Who comes back goes to where they were, and not to what is selected there.
+    const back = left && left.document === file?.id ? left.target : null;
+    const to = back ?? goingTo.current;
     goingTo.current = null;
+    if (back) setTarget(back);
+    const now = [selected?.id, marked?.id, absent?.id, lone?.id].join();
+    const other = now !== chosen.current;
+    chosen.current = now;
     setMode(null);
     setFromNote(null);
     if (marked) {
@@ -250,6 +275,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       api.note(absent.note_id).then((n) => {
         if (!mine) return;
         setNote(n);
+        if (to) return;
         if (n.marker_page) jump(n.marker_page, n.marker_start);
         else jump(...beginningOf(n));
       }, () => mine && setNote(null));
@@ -258,21 +284,21 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       api.note(lone.id).then((n) => { if (mine) setNote(n); }, () => mine && setNote(null));
       if (!to) jump(lone.marker_page, lone.marker_start);
     } else {
-      if (!to) setNote(null);
+      if (!to || (back && other)) setNote(null);
       const left = file && opened.current !== file.id ? whereLeft(file) : null;
-      if (pointed) jump(...pointed[0]);
+      if (back) { /* already on the way */ } else if (pointed) jump(...pointed[0]);
       else if (Number(params.get('p'))) jump(Number(params.get('p')), null);
       else if (left) setTarget(left);
       else if (opened.current !== file?.id) setTarget(null);
     }
     opened.current = file?.id;
     return () => { mine = false; };
-  }, [selected?.id, selected?.note_id, marked?.id, absent?.id, lone?.id, params.get('p'), params.get('t'), file?.id]);
+  }, [selected?.id, selected?.note_id, marked?.id, absent?.id, lone?.id, params.get('p'), params.get('t'), file?.id, turn]);
 
   const onPageClick = (content: PageContent, offset: number | null, point?: Point) => {
     const at = offset == null ? null : whatIsAt(content, offset, onFile);
     // The number that calls a note goes to the note. Anywhere else the highlights come first, and clicking again brings what is under them.
-    const calls = !!at?.note && at.note.marker_page === content.page_num && at.note.marker_start <= offset! && offset! < at.note.marker_end;
+    const calls = offset != null && !!calledAt(content, offset);
     const over = showHighlights && !calls ? highlightsAt(content, offset, point).map((x) => highlights.find((h) => h.id === x.id)).filter((h) => !!h) : [];
     const here = [...over.map((h) => ({ h, c: null })), ...(at?.citations ?? []).map((c) => ({ h: null, c })), ...(at?.note ? [{ h: null, c: null }] : [])];
     if (!here.length) return setNote(selected || lone ? note : null);
@@ -286,13 +312,16 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     const to: Target | 'stay' = at.to ? { place: at.to } : 'stay';
     const cited = selected?.note_id === at.note.id ? selected : work.citations.find((c) => c.note_id === at.note.id);
     if (cited && cited.id !== selected?.id) return select(cited, to);
+    const step = stepNow();
     if (!cited) {
       const known = checking?.notes.find((n) => n.id === at.note!.id);
       if (known) { if (known !== lone) selectBare(known, to); }
       else if (selected || marked || lone) select(null, to);
       setNote(at.note);
     }
-    if (to !== 'stay') setTarget(to);
+    if (to === 'stay') return;
+    if (stepNow() === step) takeStep(); // the address did not change
+    setTarget(to);
   };
 
   // ------------------------------------------------------------- corrections
@@ -354,7 +383,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     }
     const area = view.current?.getBoundingClientRect();
     const line = view.current?.querySelector(`[data-mark~="${h.id}"]`)?.getBoundingClientRect();
-    if (!area || !line || line.bottom < area.top || line.top > area.bottom) showMark(h);
+    if (!area || !line || line.bottom < area.top || line.top > area.bottom) leapToMark(h);
     setWriting({ id: h.id, range: null, turn: 0 });
   };
   const finishWriting = (text: string, away: boolean) => {
@@ -564,7 +593,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const follow = (address: string) => {
     const asked = markIn(address);
     if (!asked) return openAddress(address);
-    const show = (h: Highlight) => (h.document_id === file?.id ? showMark(h) : selectMark(h));
+    const show = (h: Highlight) => (h.document_id === file?.id ? leapToMark(h) : selectMark(h));
     const here = highlights.find((h) => h.zotero_key === asked.highlight);
     if (here) return show(here);
     run(async () => {
@@ -622,7 +651,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   };
 
   // The notes in the highlights where the program read no citation.
-  const selectBare = (n?: BareNote | null, to: Target | 'stay' | null = null) => { goingTo.current = to; goInPlace('leitor', work.id, { n: n?.id }); };
+  const selectBare = (n?: BareNote | null, to: Target | 'stay' | null = null) => { goingTo.current = to; (to && to !== 'stay' ? go : goInPlace)('leitor', work.id, { n: n?.id }); };
   const bareAfter = (by: number) => { const list = checking?.notes ?? []; const rest = by > 0 ? list.slice(list.indexOf(lone!) + 1) : list.slice(0, list.indexOf(lone!)).reverse(); return rest.find((n) => !n.is_comment) ?? null; };
   const stepBare = (by: number) => { const next = bareAfter(by); if (next) selectBare(next); };
   const createFrom = (n: { id: number }, { everywhere: _, ...cited }: Cited & { everywhere?: boolean }, then?: (r: Correction) => void) =>
@@ -685,6 +714,11 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       if (key === 'e') openCodes();
       else repeatCode(key === 'd' ? undefined : find(codes, codes?.pinned[Number(e.code.slice(5)) - 1] ?? '')?.path ?? '');
       return;
+    }
+    // The browser does the same, but skips the steps in which nothing was clicked or typed.
+    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (key === 'arrowleft' || key === 'arrowright') && !at.closest('dialog, input:not([type=checkbox]), textarea, select, [contenteditable=true]')) {
+      e.preventDefault();
+      return key === 'arrowleft' ? history.back() : history.forward();
     }
     if (opening.current && !e.ctrlKey && !e.metaKey && !e.altKey) return e.preventDefault();
     if (e.altKey || at.closest('dialog') || at.closest('[contenteditable=true]') || (key !== 'escape' && at.closest('input, textarea, select'))) return;
@@ -776,6 +810,14 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     onOpen: (h) => { if (h !== marked) selectMark(h, 'stay'); writeOn(h); },
   };
   const zoom = useZoom(shown?.format === 'pdf');
+  const here = useRef<(() => Target | null) | null>(null);
+  useWhere(() => {
+    const target = here.current?.();
+    const at = target && shown?.pages[target.place[0] - 1];
+    return at ? { work: work.id, document: shown.id, target, label: shown.format === 'epub' ? nameOf(shown, at) : pageLabel(at) } : null;
+  });
+  const { peek, over, hold, close: closePeek } = usePeek();
+  useEffect(closePeek, [selection, writing, target, shown?.id]);
 
   /** What a code would go to now: the passage just marked, the selected highlight, or those ticked in the list. */
   const ticked = tab === 'highlights' ? marks.filter((h) => picked.has(h.id)).map((h) => h.id) : [];
@@ -791,7 +833,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   useOrders((o) => {
     if (o.do === 'open') {
       if (!creating) setSelection(null);
-      if (marked && o.to === href('leitor', work.id, { h: marked.id })) showMark(marked);
+      if (marked && o.to === href('leitor', work.id, { h: marked.id })) leapToMark(marked);
       return;
     }
     if (busy) return tr`O Leitor ainda está gravando a mudança anterior.`;
@@ -828,7 +870,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
             {files.map((d) => <option key={d.id} value={d.id}>{d.name}{d.is_main ? tr` (o das citações)` : ''}</option>)}
           </select>
         )}
-        {shown?.format === 'pdf' && <PageBox pages={shown.pages} page={page} onGo={(p) => jump(p, null)} />}
+        {shown?.format === 'pdf' && <PageBox pages={shown.pages} page={page} onGo={(p) => leap(p, null)} />}
+        {shown && <Steps work={work.id} />}
         {shown && (
           <span className="inline-flex">
             <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label={tr`Diminuir`} title={tr`Diminuir (Ctrl+−, ou Ctrl e a roda do mouse)`}>−</button>
@@ -853,8 +896,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         {aside && (
           <div className="flex flex-col min-h-0 min-w-0 max-lg:h-80">
             {shown ? (
-              <Search doc={shown} page={page} onFound={(r) => { setFound(r); if (r) jump(...r[0]); }}>
-                <Outline doc={shown} citations={onFile} page={page} onGo={jump} />
+              <Search doc={shown} page={page} onFound={(r) => { setFound(r); if (r) seek(r); }}>
+                <Outline doc={shown} citations={onFile} page={page} onGo={leap} />
               </Search>
             ) : <div className="flex-1" />}
             <div className="border-t border-line p-3 space-y-2">
@@ -885,11 +928,11 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
             </p>
           )}
           <div className="flex-1 min-h-0 grid" style={halves(division)}>
-          <div ref={view} className="relative flex flex-col min-h-0 min-w-0">
+          <div ref={view} className="relative flex flex-col min-h-0 min-w-0" onWheelCapture={byHand} onPointerDownCapture={byHand} onKeyDownCapture={byHand}>
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing ? undefined : over}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {!panel && !writing && selection && shown && (
@@ -959,7 +1002,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
               onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
               onMerge={(o) => correct(() => api.mergeCitation(selected.id, o.id))}
-              onShow={(what) => what === 'passage' ? jump(selected.start_page, selected.start_pos) : what === 'note' ? jump(...beginningOf(note!)) : jump(note!.marker_page, note!.marker_start)}
+              onShow={(what) => what === 'passage' ? leap(selected.start_page, selected.start_pos) : what === 'note' ? leap(...beginningOf(note!)) : leap(note!.marker_page, note!.marker_start)}
               onSave={(body) => api.updateCitation(selected.id, body).then((r) => {
                 const next = nextToCheck();
                 correct(() => Promise.resolve(r), () => { if (inHighlights || !STAYS.includes(show)) select(next, null, true); });
@@ -967,7 +1010,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           ) : marked && !creating ? (
             <HighlightPanel key={marked.id} highlight={marked} file={files.find((d) => d.id === marked.document_id) ?? work.documents.find((d) => d.id === marked.document_id)!} busy={busy} error={error}
               position={marks.includes(marked) ? tr`${marks.indexOf(marked) + 1} de ${marks.length}` : tr`fora do filtro (${marks.length})`}
-              onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(null); select(null, 'stay'); }} onStep={stepMark} onShow={() => showMark(marked)}
+              onChange={(body) => changeMark(body)} onDelete={deleteMark} onList={() => { setSequence(null); select(null, 'stay'); }} onStep={stepMark} onShow={() => leapToMark(marked)}
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onEssential={() => setEssential([marked.id])} onReview={(kept) => keep([marked.id], kept)} left={sequence === 'review' ? highlights.filter((h) => h.review === 'todo').length : undefined}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
@@ -982,12 +1025,12 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
           ) : lone && !creating ? (
             <BareNotePanel work={work.id} bare={lone} note={note?.id === lone.id ? note : null} position={lone.is_comment ? tr`só comentário` : tr`${bare.indexOf(lone) + 1} de ${bare.length}`} busy={busy} error={error}
               creating={fromNote === lone.id} onCreating={(on) => setFromNote(on ? lone.id : null)} onStep={stepBare} onClose={() => selectBare(null, 'stay')} format={file?.format} onNoteBeside={noteBeside} onComment={(is) => sayComment(lone, is)}
-              onShow={(what) => what === 'note' ? jump(...beginningOf(note!)) : jump(lone.marker_page, lone.marker_start)}
+              onShow={(what) => what === 'note' ? leap(...beginningOf(note!)) : leap(lone.marker_page, lone.marker_start)}
               onCreate={(body) => { const next = bareAfter(1); return createFrom(lone, body, () => selectBare(next, next ? null : 'stay')); }} />
           ) : absent && !creating ? (
             <MissingPanel suggestion={absent} note={note?.id === absent.note_id ? note : null} position={tr`${missing.indexOf(absent) + 1} de ${missing.length}`} busy={busy} error={error}
               onStep={stepMissing} onClose={() => selectMissing(null)} onAccept={createMissing} onDismiss={dismissMissing} format={file?.format} onNoteBeside={noteBeside}
-              onShow={(what) => what === 'note' ? jump(...beginningOf(note!)) : jump(note!.marker_page, note!.marker_start)} />
+              onShow={(what) => what === 'note' ? leap(...beginningOf(note!)) : leap(note!.marker_page, note!.marker_start)} />
           ) : !creating && (
             <>
               <ErrorNote>{error}</ErrorNote>
@@ -1035,7 +1078,9 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
       </div>
       <p role="status" className={copied ? 'fixed bottom-14 left-1/2 -translate-x-1/2 card px-4 py-2 z-20' : 'sr-only'}>{copied}</p>
       {translating && shown && <Translation key={String(translating)} doc={shown.id} range={translating} view={view} onClose={closeTranslation} />}
-      {shown && <Strip doc={shown} citations={onFile} selected={selected} page={page} onGo={jump} />}
+      {shown && <Strip doc={shown} citations={onFile} selected={selected} page={page} onGo={leap} />}
+      {peek && <Peek key={peek.note.id} called={peek} citations={work.citations.length ? work.citations.filter((c) => c.note_id === peek.note.id) : null} onHold={() => hold(peek.note.id)} onLeave={() => over(null)} onClose={closePeek}
+        onCitation={(c) => { closePeek(); setPanel(true); if (c !== selected) select(c, 'stay'); }} />}
 
       {coding && (
         <CodePicker several applied={coding === 'selection' ? undefined : codesOn(coding)} onClose={() => setCoding(null)}
@@ -1064,6 +1109,19 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
         </Dialog>
       )}
     </div>
+  );
+}
+
+/** Back to where the last jump was made from, and forward again: the same steps as those of the browser. */
+function Steps({ work }: { work: number }) {
+  const { back, ahead } = around();
+  const placeOf = (step: { left?: Left } | null) => (step?.left?.work === work ? step.left.label : '');
+  const [to, on] = [placeOf(back), placeOf(ahead)];
+  return (
+    <span className="inline-flex" role="group" aria-label={tr`Voltar e avançar`}>
+      <button className="btn rounded-r-none w-28 truncate text-left" disabled={!back} onClick={() => history.back()} title={to ? tr`Voltar ao ponto de onde você saiu: ${to} (Alt+←)` : tr`Voltar à tela anterior (Alt+←)`}>← {to}</button>
+      <button className="btn rounded-l-none border-l-0" disabled={!ahead} onClick={() => history.forward()} aria-label={tr`Avançar`} title={on ? tr`Avançar de novo: ${on} (Alt+→)` : tr`Avançar (Alt+→)`}>→</button>
+    </span>
   );
 }
 

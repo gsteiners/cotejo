@@ -217,13 +217,22 @@ export function highlightToCode(page: PageContent, marked: number | null, offset
   return (over.find((h) => h.id === marked) ?? over[0])?.id ?? null;
 }
 
+/** The note whose number is at a place of the page. */
+export const calledAt = (page: PageContent, offset: number) => page.notes.find((n) => n.marker_page === page.page_num && n.marker_start <= offset && offset < n.marker_end);
+
+/** Where in a word of a PDF a point is: its beginning or, over the number of a note that was read as part of it (`war.12`), that number. */
+export function offsetIn(page: PageContent, [start, end, x0, , x1]: PageContent['words'][number], x: number) {
+  const number = page.notes.find((n) => n.marker_page === page.page_num && start < n.marker_start && n.marker_start < end)?.marker_start;
+  return number && x >= x0 + ((number - start) / (end - start)) * (x1 - x0) ? number : start;
+}
+
 /** What is at a place: the note called from it, the note written on it, or the citations it supports. */
 export function whatIsAt(page: PageContent, offset: number, citations: Citation[]) {
   const inside = (range: Range | null) => {
     const part = onPage(range, page);
     return !!part && part[0] <= offset && offset < part[1];
   };
-  const called = page.notes.find((n) => inside(markerOf(n)));
+  const called = calledAt(page, offset);
   if (called) return { note: called, to: beginningOf(called) };
   const written = page.notes.find((n) => n.parts.some(inside));
   if (written) return { note: written, to: markerOf(written)?.[0] ?? null };

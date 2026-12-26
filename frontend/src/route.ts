@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { move } from './steps';
 
 export type Area = 'biblioteca' | 'leitor' | 'codigos' | 'mapas' | 'dissertacao';
 type Params = Record<string, string | number | null | undefined>;
@@ -9,9 +10,9 @@ export function href(area: Area, id?: number | string | null, params: Params = {
   return `#/${area}${id ? `/${id}` : ''}${q ? `?${q}` : ''}`;
 }
 
-export const go = (...to: Parameters<typeof href>) => { location.hash = href(...to); };
+export const go = (...to: Parameters<typeof href>) => move(href(...to));
 /** The same, without another step for the back button. */
-export const goInPlace = (...to: Parameters<typeof href>) => location.replace(href(...to));
+export const goInPlace = (...to: Parameters<typeof href>) => move(href(...to), true);
 
 const subscribe = (fn: () => void) => {
   addEventListener('hashchange', fn);

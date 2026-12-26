@@ -6,7 +6,7 @@ import type { PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import { Comments, Spot } from './Comments';
 import type { ViewProps } from './DocumentView';
-import { COLOURS, Point, Range, boxesOf, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
+import { COLOURS, Point, Range, boxesOf, calledAt, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, offsetIn, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
 
 const GAP = 12;
@@ -122,6 +122,20 @@ export function PdfPages(props: ViewProps) {
     return () => clearTimeout(timer);
   }, [top]);
 
+  // What is on the screen may be ahead of `view`, so it is read from the page, with the sizes it was laid with.
+  useLayoutEffect(() => {
+    const { here } = props;
+    if (!here) return;
+    here.current = () => {
+      const { width, height } = laid.current;
+      if (!width) return null;
+      const line = box.current!.scrollTop + height / 3;
+      const page = pageAt(line, width);
+      return { place: [page + 1, null], y: Math.max(0.01, ((line - topOf(page, width)) * doc.pages[page].width) / width) };
+    };
+    return () => { here.current = null; };
+  });
+
   /** The page under the pointer, and where on it. */
   const pointAt = (e: { clientX: number; clientY: number }) => {
     const sheet = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el instanceof HTMLElement && el.dataset.page) as HTMLElement | undefined;
@@ -129,7 +143,7 @@ export function PdfPages(props: ViewProps) {
     if (!content) return null;
     const rect = sheet.getBoundingClientRect();
     const scale = rect.width / doc.pages[content.page_num - 1].width;
-    return { content, point: [(e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale] as Point };
+    return { content, rect, scale, point: [(e.clientX - rect.left) / scale, (e.clientY - rect.top) / scale] as Point };
   };
   /** The word under the pointer, whichever page it is on. */
   const at = (e: { clientX: number; clientY: number }, reach = 60) => {
@@ -137,7 +151,7 @@ export function PdfPages(props: ViewProps) {
     if (!there) return null;
     const { content } = there;
     const word = wordAt(content, ...there.point, reach);
-    return word && { content, range: [[content.page_num, word[0]], [content.page_num, word[1]]] as Range };
+    return word && { content, offset: offsetIn(content, word, there.point[0]), range: [[content.page_num, word[0]], [content.page_num, word[1]]] as Range };
   };
 
   const [codeOver, codeDrop] = useCodeDrop((e) => {
@@ -146,8 +160,17 @@ export function PdfPages(props: ViewProps) {
   }, props.onCode);
 
   const drag = useRef<{ from: Range; x: number; y: number; moved: boolean; edge?: 0 | 1 } | null>(null);
+  /** Tells which note is called where the mouse is. */
+  const peek = (there: ReturnType<typeof pointAt>, offset?: number) => {
+    const note = there && offset != null && calledAt(there.content, offset);
+    const [number] = note ? boxesOf(there.content, [offset, note.marker_end]) : [];
+    if (!note || !number) return props.onPeek?.(null);
+    const { rect, scale } = there;
+    props.onPeek?.({ note, box: { left: rect.left + number[0] * scale, top: rect.top + number[1] * scale, bottom: rect.top + number[3] * scale } });
+  };
   const down = (e: PointerEvent) => {
     if (e.button) return;
+    props.onPeek?.(null);
     const edge = (e.target as HTMLElement).dataset.edge;
     const word = at(e);
     if (edge && passage) drag.current = { from: passage, x: e.clientX, y: e.clientY, moved: false, edge: Number(edge) as 0 | 1 };
@@ -163,10 +186,11 @@ export function PdfPages(props: ViewProps) {
     const d = drag.current;
     if (!d) {
       const word = at(e, 4);
-      if (props.quiet) return void (box.current!.style.cursor = word && whatIsAt(word.content, word.range[0][1], []) ? 'pointer' : '');
+      if (props.quiet) return void (box.current!.style.cursor = word && whatIsAt(word.content, word.offset, []) ? 'pointer' : '');
       const there = pointAt(e);
-      const onMark = there && props.showHighlights && highlightsAt(there.content, word?.range[0][1] ?? null, there.point).length;
-      box.current!.style.cursor = onMark ? 'pointer' : word ? (whatIsAt(word.content, word.range[0][1], props.citations) ? 'pointer' : 'text') : '';
+      peek(there, word?.offset);
+      const onMark = there && props.showHighlights && highlightsAt(there.content, word?.offset ?? null, there.point).length;
+      box.current!.style.cursor = onMark ? 'pointer' : word ? (whatIsAt(word.content, word.offset, props.citations) ? 'pointer' : 'text') : '';
       return;
     }
     if (props.quiet) return;
@@ -194,13 +218,13 @@ export function PdfPages(props: ViewProps) {
       onSelection(null);
       const word = at(e, 4);
       const there = pointAt(e);
-      if (there) onClick(there.content, word?.range[0][1] ?? null, there.point);
+      if (there) onClick(there.content, word?.offset ?? null, there.point);
     }
   };
 
   return (
     <div ref={box} className="flex-1 min-h-0 overflow-auto [scrollbar-gutter:stable] relative select-none outline-none" tabIndex={0} aria-label={tr`Páginas`} onScroll={look} style={{ background: THEMES[props.look.theme].desk }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop}>
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); }} onPointerLeave={() => props.onPeek?.(null)} {...codeDrop}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
           <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} resizing={resizing} selection={selection} codeOver={codeOver} />
@@ -275,5 +299,8 @@ function Cover({ box: [x0, y0, x1, y1], scale, className, style, chosen, mark }:
   );
 }
 
-/** Where to scroll to: a page and an offset in its text or, for what is not text, a height in the page. */
-export type Target = { place: [page: number, offset: number | null]; y?: number };
+/**
+ * Where to scroll to: a page and an offset in its text or, for what is not text, a height in the page. In an EPUB, `down` is how far down the
+ * screen the line of that offset goes, from 0 to 1, and without it the middle.
+ */
+export type Target = { place: [page: number, offset: number | null]; y?: number; down?: number };
