@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { DragEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Chip, find, isCode, isEssential, keyOf, pathOf } from '../codes/shared';
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
@@ -22,7 +22,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
 }
 
 /** One of the user's highlights, and what can be changed in it. */
-export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onNote, codes, last, onCode, onUncode, onRepeat, onEssential, onReview, left, onJoinNext, children }: {
+export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onBoard, onLift, onNote, codes, last, onCode, onUncode, onRepeat, onEssential, onReview, left, onJoinNext, children }: {
   highlight: Highlight;
   file: WorkFile;
   position: string;
@@ -36,6 +36,9 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   onCopy: () => void;
   onCopyLink: () => void;
   onCopyCard: () => void;
+  /** Puts it in the board beside the page, or begins to drag it there; absent when there is none. */
+  onBoard?: () => void;
+  onLift?: (e: DragEvent) => void;
   /** Takes it to the reading note. */
   onNote: () => void;
   codes: CodeTree | null;
@@ -115,6 +118,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
           <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
           {(h.text || h.comment) && <button className="btn" disabled={busy} onClick={onNote} title={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
           {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
+          {onBoard && <button className="btn" draggable onDragStart={onLift} onClick={onBoard} title={tr`Como cartão, no quadro ao lado (tecla Q). Também dá para arrastar este botão até o lugar`}>{tr`Pôr no quadro`}</button>}
           {(h.text || h.comment || h.area) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
           <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>
           {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext} title={tr`Tecla G`}>{tr`Juntar com o seguinte…`}</button>}

@@ -104,6 +104,17 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     ],
   },
   {
+    title: tr`Leitor: com o quadro aberto`,
+    areas: ['leitor'],
+    items: [
+      ['Q', tr`Põe no quadro, como cartão, o destaque aberto, os marcados na lista ou o trecho selecionado, que antes é destacado`],
+      [tr`Arrastar`, tr`Leva para o quadro o destaque aberto, na página, ou um da lista. Um dos marcados leva todos`],
+      [tr`Clique`, tr`Em um cartão, leva a página até o trecho dele, também em outra obra`],
+      ['Ctrl + S', tr`Salva o quadro no cofre do Obsidian`],
+      ['Ctrl + Z', tr`Com o quadro em uso, desfaz o que foi feito nele`],
+    ],
+  },
+  {
     title: tr`Leitor: conferir as citações`,
     areas: ['leitor'],
     items: [

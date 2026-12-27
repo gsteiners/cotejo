@@ -378,6 +378,13 @@ ENGLISH: Dict[str, str] = {
     "As marcas do Cotejo na nota “{}” estão incompletas ou repetidas. Desfaça a mudança no Obsidian, ou apague as que restam para eu criar outra nota.":
         "Cotejo's marks in the note “{}” are incomplete or repeated. Undo the change in Obsidian, or delete those that are left for me to make another note.",
     "A nota reúne os destaques do Zotero, e esta obra não veio de lá.": "The note gathers the highlights of Zotero, and this work did not come from there.",
+    "Este quadro não está mais na pasta das notas do Obsidian.": "This board is no longer in the folder of the Obsidian notes.",
+    "Não consegui ler o quadro “{}”.": "I could not read the board “{}”.",
+    "Dê um nome ao quadro.": "Give the board a name.",
+    "Já existe no cofre um desenho com o nome “{}”. Escolha outro.": "There is already a drawing named “{}” in the vault. Choose another name.",
+    "O que chegou para salvar não é um desenho do Excalidraw. Nada foi gravado.": "What came to be saved is not an Excalidraw drawing. Nothing was written.",
+    "O arquivo do quadro “{}” está incompleto ou não é um desenho do Excalidraw. Veja no Obsidian o que há nele.":
+        "The file of the board “{}” is incomplete or is not an Excalidraw drawing. See in Obsidian what is in it.",
     "“{}” mudou no cofre neste instante. Tente de novo.": "“{}” has just changed in the vault. Try again.",
     "Não consegui ler a imagem “{}”.": "I could not read the picture “{}”.",
     "Não consegui gravar “{}”. Veja se a pasta existe e se outro programa não está usando o arquivo.": "I could not write “{}”. Check that the folder exists and that no other program is using the file.",

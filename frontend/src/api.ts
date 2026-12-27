@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -108,6 +108,11 @@ export const api = {
   writeObsidianNote: (work: number, body: { keys: string[]; reading_note: boolean; over: string }) => call<ObsidianWritten>(`/api/works/${work}/obsidian`, 'POST', body),
   /** In which drawings and notes of the vault its highlights are. */
   drawings: (work: number) => call<InVault>(`/api/works/${work}/drawings`),
+  boards: () => call<{ folder: string; boards: Board[] }>('/api/boards'),
+  board: (id: number, seen = '') => call<BoardFile>(`/api/boards/${id}?${query({ seen })}`),
+  /** A new one or, with `copy_of`, one with what was drawn over another. */
+  makeBoard: (body: { name: string } | { copy_of: number; scene: string }) => call<BoardFile>('/api/boards', 'POST', body),
+  saveBoard: (body: { id: number; scene: string; revision: string }) => call<BoardSaved>('/api/boards', 'PUT', body),
   outbox: () => call<Outbox>('/api/highlight-queue'),
   askZotero: () => call<Outbox>('/api/highlight-queue/permission', 'POST'),
   retryHighlights: () => call<Outbox>('/api/highlight-queue/retry', 'POST'),

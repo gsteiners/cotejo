@@ -1,0 +1,291 @@
+import { ComponentType, DragEvent, FormEvent, KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { api } from '../api';
+import { EMBEDDED, MOST, allOf, gather } from '../cards/gather';
+import { tr } from '../lang';
+import { MarkLink, markLink, outward } from '../reader/links';
+import { openAddress } from '../reader/ReadingNote';
+import type { Board as Listed, BoardFile } from '../types';
+import { Dialog, ErrorNote, Loading, useAction } from '../ui';
+import type { Drawing, default as Canvas } from './Canvas';
+import { MARK_TYPE, marksIn } from './drag';
+import { Scene, strange } from './scene';
+
+/**
+ * A drawing of Excalidraw in the place of the second view, whose file is in the user's vault (`services/boards.py`). It is written only when
+ * asked for, over the file that was read: if somebody else changed it, the user chooses.
+ *
+ * It belongs to the Reader and not to a work, so it stays as it is from one work to another: `useBoard` makes the element where it is drawn, and
+ * the screen of each work puts that element in its place (`BoardPlace`).
+ */
+const OPEN = 'cotejo.quadro';
+
+type File = Omit<BoardFile, 'scene'>;
+/** One that is open: a new object is drawn again. */
+interface Opened { file: File; scene: Scene; saved: boolean; view?: ReturnType<Drawing['view']> }
+
+/** What was not saved when the user left the Reader. */
+let held: Opened | null = null;
+let unsaved = false;
+addEventListener('beforeunload', (e) => { if (unsaved && Date.now() - outward.at > 1000) e.preventDefault(); });
+
+/** What the screen of a work does with the board, and what it gives for the board to use. */
+export interface BoardUse {
+  shown: boolean;
+  /** Whether there is a drawing that takes cards. */
+  ready: boolean;
+  host: HTMLElement;
+  toggle: () => void;
+  put: (ids: number[]) => void;
+  save: () => void;
+  /** Goes to a highlight, from the address of its card. */
+  follow: React.RefObject<((address: string) => void) | null>;
+  /** After it is written. */
+  written: React.RefObject<(() => void) | null>;
+}
+type Acts = Pick<BoardUse, 'put' | 'save'> & { close: () => void };
+
+export function useBoard(allowed: boolean): { use: BoardUse; board: React.ReactNode } {
+  const [shown, setShown] = useState(() => !!held || sessionStorage.getItem(OPEN) !== null);
+  const [ready, setReady] = useState(false);
+  const host = useMemo(() => Object.assign(document.createElement('div'), { className: 'min-h-0 min-w-0 grid' }), []);
+  const acts = useRef<Acts | null>(null);
+  const follow = useRef<((address: string) => void) | null>(null);
+  const written = useRef<(() => void) | null>(null);
+  const show = (on: boolean) => { if (on) sessionStorage.setItem(OPEN, sessionStorage.getItem(OPEN) ?? ''); else sessionStorage.removeItem(OPEN); setShown(on); };
+  const on = shown && allowed;
+  return {
+    use: { shown: on, ready: on && ready, host, toggle: () => (on ? acts.current?.close() : show(true)), put: (ids) => acts.current?.put(ids), save: () => acts.current?.save(), follow, written },
+    board: on && createPortal(<Board acts={acts} follow={follow} written={written} onReady={setReady} onClose={() => show(false)} />, host),
+  };
+}
+
+/** Where the board goes in the screen. */
+export function BoardPlace({ host }: { host: HTMLElement }) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { place.current!.append(host); return () => host.remove(); }, [host]);
+  return <div ref={place} className="grid min-h-0 min-w-0" />;
+}
+
+function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'follow' | 'written'> & { acts: React.RefObject<Acts | null>; onReady: (ready: boolean) => void; onClose: () => void }) {
+  const [opened, setOpened] = useState<Opened | null>(held);
+  const [list, setList] = useState<{ folder: string; boards: Listed[] } | null>(null);
+  const [dirty, setDirty] = useState(!!held);
+  const [clash, setClash] = useState<'changed' | 'gone' | null>(null);
+  /** What the user asked for with something still to be saved. */
+  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
+  const [over, setOver] = useState(false);
+  const [note, setNote] = useState('');
+  const [failed, setFailed] = useState('');
+  const { busy, error, run, clear } = useAction();
+  const [Drawn, setDrawn] = useState<typeof Canvas | null>(null);
+  const [drawing, setDrawing] = useState<Drawing | null>(null);
+  const root = useRef<HTMLElement>(null);
+
+  // The letters come from this program, and not from the address Excalidraw would ask.
+  useEffect(() => {
+    (window as { EXCALIDRAW_ASSET_PATH?: string }).EXCALIDRAW_ASSET_PATH = '/excalidraw/';
+    import('./Canvas').then((m) => setDrawn(() => m.default as ComponentType<never> as typeof Canvas), () => setFailed(tr`Não consegui carregar o Excalidraw. Recarregue a página.`));
+  }, []);
+  const look = () => api.boards().then(setList);
+
+  const kinds = useMemo(() => (opened ? strange(opened.scene) : []), [opened]);
+  const locked = kinds.length > 0;
+  const ready = !!drawing && !locked;
+  useEffect(() => { onReady(ready); return () => onReady(false); }, [ready]);
+  useEffect(() => { unsaved = dirty; }, [dirty]);
+
+  const show = ({ scene, ...file }: BoardFile, view?: Opened['view']) => {
+    sessionStorage.setItem(OPEN, String(file.id));
+    setClash(null);
+    setDirty(false);
+    setNote('');
+    clear();
+    setOpened({ file, scene: JSON.parse(scene!), saved: true, view });
+  };
+  const open = (id: number) => run(async () => show(await api.board(id)));
+  const leave = () => { sessionStorage.setItem(OPEN, ''); setOpened(null); setDirty(false); setClash(null); clear(); look().catch(() => {}); };
+  /** Does what would lose what was drawn only after the user says what to do with it. */
+  const careful = (then: () => void) => (dirty ? setLeaving({ then }) : then());
+
+  useEffect(() => {
+    held = null;
+    run(async () => {
+      const { boards } = await api.boards().then((l) => { setList(l); return l; });
+      const id = Number(sessionStorage.getItem(OPEN));
+      if (!opened && boards.some((b) => b.id === id)) show(await api.board(id));
+    });
+  }, []);
+
+  const latest = useRef({ opened, dirty, drawing });
+  latest.current = { opened, dirty, drawing };
+  // What was not saved waits here while the user is in another screen of the program.
+  useEffect(() => () => {
+    const { opened, dirty } = latest.current;
+    if (opened && dirty && kept.current) held = { file: opened.file, scene: JSON.parse(kept.current.take().text), saved: false, view: kept.current.view() };
+    unsaved = !!held;
+  }, []);
+  /** The drawing, also when it is going away. */
+  const kept = useRef<Drawing | null>(null);
+  const receive = (d: Drawing | null) => { if (d) kept.current = d; setDrawing(d); };
+
+  const saving = useRef<Promise<boolean> | null>(null);
+  /** Writes it, and says whether it did. */
+  const save = (): Promise<boolean> => {
+    const { opened, drawing } = latest.current;
+    if (!opened || !drawing || locked || !dirty) return Promise.resolve(!dirty);
+    return (saving.current ??= (async () => {
+      let done = false;
+      await run(async () => {
+        const { text, written: settle } = drawing.take();
+        const { revision, ask } = await api.saveBoard({ id: opened.file.id, scene: text, revision: opened.file.revision });
+        if (ask) return setClash(ask);
+        opened.file.revision = revision; // the same drawing goes on, and is not drawn again
+        settle();
+        setClash(null);
+        done = true;
+        written.current?.();
+      });
+      saving.current = null;
+      return done;
+    })());
+  };
+  const saveCopy = () => run(async () => {
+    const { text } = drawing!.take();
+    show(await api.makeBoard({ copy_of: opened!.file.id, scene: text }), drawing!.view());
+    written.current?.();
+    look().catch(() => {});
+  });
+
+  // Back from Obsidian, the file may be another.
+  useEffect(() => {
+    const back = async () => {
+      const { opened, drawing } = latest.current;
+      if (!opened || !drawing || saving.current) return;
+      const { id, revision } = opened.file;
+      const there = await api.board(id, revision).catch((e: Error & { status?: number }) => (e.status === 404 ? 'gone' as const : null));
+      const now = latest.current;
+      if (!there || now.opened !== opened || opened.file.revision !== revision || saving.current) return;
+      if (there === 'gone') setClash('gone');
+      else if (there.scene === null) { if (there.name !== opened.file.name) setOpened({ ...opened, file: { ...opened.file, name: there.name, place: there.place, url: there.url } }); }
+      else if (now.dirty) setClash('changed');
+      else show(there, now.drawing?.view());
+    };
+    addEventListener('focus', back);
+    return () => removeEventListener('focus', back);
+  }, []);
+
+  const put = (ids: number[], at?: { x: number; y: number }) => {
+    if (!ids.length) return;
+    if (locked) return setNote(tr`Este quadro só pode ser visto aqui.`);
+    if (!drawing) return setNote(tr`Escolha ou crie um quadro antes.`);
+    if (ids.length > MOST) return setNote(tr`São muitos para um desenho só. Escolha até ${MOST}, por uma obra ou um código, por exemplo.`);
+    setNote('');
+    run(async () => {
+      const { works, left } = await api.cards(ids);
+      const cards = allOf(works);
+      if (!cards.length) return setNote(tr`Um destaque sem texto nem comentário não vira cartão.`);
+      const { drawn, without } = await gather(works);
+      if (latest.current.drawing !== drawing) return setNote(tr`O quadro mudou, e nada foi posto nele.`);
+      drawing.put(drawn, at);
+      if (at) root.current!.querySelector<HTMLElement>('.excalidraw')?.focus(); // so that Ctrl+Z is of the board
+      setNote([
+        cards.length === 1 ? tr`1 cartão posto no quadro.` : tr`${cards.length} cartões postos no quadro.`,
+        left > 0 && (left === 1 ? tr`Um destaque sem texto nem comentário ficou de fora.` : tr`${left} destaques sem texto nem comentário ficaram de fora.`), without, cards.some((c) => c.embedded) && EMBEDDED,
+      ].filter(Boolean).join(' '));
+    });
+  };
+  useEffect(() => { const timer = setTimeout(() => setNote(''), 5000); return () => clearTimeout(timer); }, [note]);
+  const close = () => careful(() => { latest.current.dirty = false; onClose(); });
+  acts.current = { put, save, close };
+
+  const takes = (e: DragEvent) => e.dataTransfer.types.includes(MARK_TYPE);
+  const drops = {
+    onDragOverCapture: (e: DragEvent) => { if (!takes(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOver(true); },
+    onDragLeave: (e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); },
+    onDropCapture: (e: DragEvent) => { setOver(false); if (!takes(e)) return; e.preventDefault(); e.stopPropagation(); put(marksIn(e), { x: e.clientX, y: e.clientY }); },
+  };
+  const keys = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); save(); }
+  };
+  const goTo = (mark: MarkLink) => follow.current?.(markLink(mark));
+  const toAddress = (address: string) => {
+    if (address.startsWith(`${location.origin}/#/leitor?`)) follow.current?.(address);
+    else if (/^(https?|zotero|obsidian|mailto):/i.test(address)) openAddress(address);
+    else setNote(tr`Este link só abre no Obsidian.`);
+  };
+
+  const file = opened?.file;
+  return (
+    <section ref={root} data-board aria-label={tr`Quadro`} className={`relative flex flex-col min-h-0 min-w-0 ${over ? 'outline-2 -outline-offset-2 outline-accent' : ''}`} onKeyDownCapture={keys} {...drops}>
+      <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 border-b border-line text-xs">
+        <select className="input flex-1 min-w-24 w-0" aria-label={tr`Quadro`} value={file?.id ?? ''} disabled={busy} onChange={(e) => { const id = Number(e.target.value); careful(() => (id ? open(id) : leave())); }}>
+          <option value="">{file ? tr`Novo ou outro quadro…` : tr`Nenhum quadro aberto`}</option>
+          {file && !list?.boards.some((b) => b.id === file.id) && <option value={file.id}>{file.name}</option>}
+          {list?.boards.map((b) => <option key={b.id} value={b.id}>{b.id === file?.id ? file.name : b.name}</option>)}
+        </select>
+        {file && <span className="text-muted">{locked ? tr`só para ver` : busy ? '…' : dirty ? tr`não salvo` : tr`salvo`}</span>}
+        {file && !locked && <button className={`btn ${dirty ? 'btn-primary' : ''}`} disabled={busy || !dirty} onClick={save} title={tr`Grava o quadro no cofre do Obsidian (Ctrl+S)`}>{tr`Salvar`}</button>}
+        {file && <a className="btn" href={file.url} title={dirty ? tr`Abrir no Obsidian como está no cofre, sem o que falta salvar` : tr`Abrir no Obsidian. Não mude o mesmo quadro nos dois ao mesmo tempo`}>Obsidian ↗</a>}
+        <button className="btn" onClick={close} aria-label={tr`Fechar o quadro`} title={tr`Fechar o quadro`}>✕</button>
+      </div>
+      {(error || failed) && <div className="px-3 pt-2"><ErrorNote>{error || failed}</ErrorNote></div>}
+      {clash && (
+        <div role="alert" className="px-3 py-2 border-b border-line text-xs flex flex-wrap items-center gap-2">
+          <p className="basis-full">{clash === 'gone' ? tr`O arquivo deste quadro não está mais na pasta das notas. O que você vê continua aqui, sem salvar.` : tr`O arquivo deste quadro mudou no cofre desde que foi aberto aqui. Nada foi gravado por cima dele.`}</p>
+          {!locked && <button className="btn btn-primary" disabled={busy} onClick={saveCopy} title={tr`Um arquivo novo, com o que está nesta tela`}>{tr`Salvar como cópia`}</button>}
+          {clash === 'changed' ? <button className="btn" disabled={busy} onClick={() => open(file!.id)} title={tr`O que você desenhou aqui e não salvou se perde`}>{tr`Abrir a versão do cofre`}</button> : <button className="btn" disabled={busy} onClick={leave}>{tr`Fechar sem salvar`}</button>}
+        </div>
+      )}
+      {locked && <p className="px-3 py-2 border-b border-line text-xs">{tr`Este quadro tem elementos que o Excalidraw do Cotejo ainda não conhece (${kinds.join(', ')}). Para não perder nada, aqui ele só pode ser visto. Mude-o no Obsidian.`}</p>}
+      {opened && Drawn ? (
+        <div className="flex-1 min-h-0 relative quadro">
+          <Drawn key={keyOf(opened)} scene={opened.scene} view={opened.view} saved={opened.saved} locked={locked} onReady={receive} onDirty={setDirty} onMark={goTo} onAddress={toAddress} />
+        </div>
+      ) : opened || !list ? (!error && !failed && <Loading />) : <Choose list={list} busy={busy} onOpen={open} onMake={(name) => run(async () => { show(await api.makeBoard({ name })); look().catch(() => {}); })} />}
+      <p role="status" className={note ? 'absolute z-20 bottom-20 left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-2rem)] card shadow-lg px-3 py-1.5 text-xs pointer-events-none' : 'sr-only'}>{note}</p>
+      {leaving && (
+        <Dialog title={tr`Salvar o quadro antes?`} onClose={() => setLeaving(null)}>
+          <p className="mb-4">{tr`“${file?.name}” tem mudanças que não foram salvas.`}</p>
+          <div className="flex flex-wrap gap-2">
+            {!clash && <button data-first className="btn btn-primary" disabled={busy} onClick={async () => { const { then } = leaving; const done = await save(); setLeaving(null); if (done) then(); }}>{tr`Salvar`}</button>}
+            <button className="btn btn-danger" disabled={busy} onClick={() => { const { then } = leaving; setLeaving(null); then(); }}>{tr`Descartar as mudanças`}</button>
+          </div>
+        </Dialog>
+      )}
+    </section>
+  );
+}
+
+const numbers = new WeakMap<Scene, number>();
+let last = 0;
+/** One for each time a drawing is read, and the same when only the name of its file changed. */
+const keyOf = ({ scene }: Opened) => { if (!numbers.has(scene)) numbers.set(scene, ++last); return numbers.get(scene); };
+
+/** To begin a board, or open one of those there are. */
+function Choose({ list, busy, onOpen, onMake }: { list: { folder: string; boards: Listed[] }; busy: boolean; onOpen: (id: number) => void; onMake: (name: string) => void }) {
+  const make = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); onMake(String(new FormData(e.currentTarget).get('name'))); };
+  return (
+    <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-5">
+      <form onSubmit={make}>
+        <label className="label" htmlFor="nome-do-quadro">{tr`Novo quadro`}</label>
+        <div className="flex gap-2">
+          <input id="nome-do-quadro" className="input flex-1 min-w-0" name="name" required maxLength={100} placeholder={tr`Nome`} autoComplete="off" />
+          <button className="btn btn-primary" disabled={busy}>{tr`Criar`}</button>
+        </div>
+        <p className="text-xs text-muted mt-2">{tr`Um desenho do Excalidraw na pasta “${list.folder}” do seu cofre, que o Obsidian também abre. Arraste destaques para ele, e clique em um cartão para a página ir até o trecho.`}</p>
+      </form>
+      {list.boards.length > 0 && (
+        <section>
+          <h3 className="label">{tr`Abrir`}</h3>
+          <ul>
+            {list.boards.map((b) => (
+              <li key={b.id}><button className="row w-full text-left px-2 py-1.5" disabled={busy} onClick={() => onOpen(b.id)}>{b.name}{b.place !== '.' && <span className="text-xs text-muted"> · {b.place}</span>}</button></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p className="text-xs text-muted">{tr`Aqui só abrem os quadros criados no Cotejo. Os seus outros desenhos ficam como estão.`}</p>
+    </div>
+  );
+}

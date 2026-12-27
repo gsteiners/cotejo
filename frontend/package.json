@@ -10,6 +10,7 @@
     "lang": "bun lang.mjs"
   },
   "dependencies": {
+    "@excalidraw/excalidraw": "0.18.1",
     "@fontsource-variable/inter": "^5.3.1",
     "d3": "^7.9.0",
     "prosemirror-commands": "^1.7.3",

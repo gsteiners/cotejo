@@ -2,7 +2,7 @@ import { DragEvent, useEffect, useState } from 'react';
 import { useShared } from '../App';
 import { tr } from '../lang';
 import type { Code } from '../types';
-import { CODE_TYPE } from './drop';
+import { CODE_TYPE, dragLabel } from './drop';
 import { Dot, above, isUnder, topsOf, matches, nameOf } from './shared';
 
 const CLOSED = 'cotejo.codigos.fechados';
@@ -15,15 +15,6 @@ export interface Dragging {
   onStart: (codes: Code[]) => void;
   onEnd: () => void;
   onDrop: (codes: Code[], to: Code | null, join: boolean) => void;
-}
-
-/** With many, the browser would show only the line that was caught. */
-function showMany(e: DragEvent, n: number) {
-  const label = Object.assign(document.createElement('div'), { className: 'card fixed px-3 py-1.5 text-sm', textContent: tr`${n} códigos` });
-  label.style.top = '-100px';
-  document.body.append(label);
-  e.dataTransfer.setDragImage(label, -12, -8);
-  setTimeout(() => label.remove());
 }
 
 /**
@@ -99,7 +90,7 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
         onDragStart={(e) => {
           const codes = on ? all.filter((x) => chosen.includes(x.key)) : [c];
           e.dataTransfer.setData(CODE_TYPE, codes.map((x) => x.path).join('\n')); // for the Reader, in another window
-          if (codes.length > 1) showMany(e, codes.length);
+          if (codes.length > 1) dragLabel(e, tr`${codes.length} códigos`); // the browser would show only the line that was caught
           e.dataTransfer.effectAllowed = 'copyMove';
           (document.activeElement as HTMLElement | null)?.blur(); // a memo is saved when it loses the focus, and must be before its code changes name
           setTimeout(() => dragging.onStart(codes)); // a page that changes at once makes the browser give up dragging

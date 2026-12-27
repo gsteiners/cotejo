@@ -171,7 +171,7 @@ export function PdfPages(props: ViewProps) {
     return there && highlightToCode(there.content, props.marked, at(e, 4)?.range[0][1] ?? null, there.point);
   }, props.onCode);
 
-  const drag = useRef<{ from: Range; x: number; y: number; moved: boolean; edge?: 0 | 1 } | null>(null);
+  const drag = useRef<{ from: Range; x: number; y: number; moved: boolean; edge?: 0 | 1; /** On what can be dragged to the board, which the browser does. */ lift?: boolean } | null>(null);
   /** Tells which note is called where the mouse is. */
   const peek = (there: ReturnType<typeof pointAt>, offset?: number) => {
     const note = there && offset != null && calledAt(there.content, offset);
@@ -238,7 +238,8 @@ export function PdfPages(props: ViewProps) {
     if (e.button) return;
     props.onPeek?.(null);
     if (beginFrame(e)) return;
-    const edge = (e.target as HTMLElement).dataset.edge;
+    const { edge, lift } = (e.target as HTMLElement).dataset;
+    if (lift) return void (drag.current = { from: [[0, 0], [0, 0]], x: e.clientX, y: e.clientY, moved: false, lift: true });
     const word = at(e);
     if (edge && passage) drag.current = { from: passage, x: e.clientX, y: e.clientY, moved: false, edge: Number(edge) as 0 | 1 };
     else if (word) drag.current = { from: word.range, x: e.clientX, y: e.clientY, moved: false };
@@ -262,7 +263,7 @@ export function PdfPages(props: ViewProps) {
       box.current!.style.cursor = onMark ? 'pointer' : word ? (whatIsAt(word.content, word.offset, props.citations) ? 'pointer' : 'text') : '';
       return;
     }
-    if (props.quiet) return;
+    if (props.quiet || d.lift) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
     d.moved = true;
     scrollNear(e);
@@ -302,7 +303,7 @@ export function PdfPages(props: ViewProps) {
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
   ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
@@ -349,6 +350,9 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
         <Cover key={`h${h.id}-${i}`} mark={i ? undefined : h.id} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}`, opacity: pale?.has(h.id) ? 0.45 : 1 } : { background: h.color, opacity: (h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45) * (pale?.has(h.id) ? 0.45 : 1) }} />
       )))}
+      {onLift && showHighlights && !cropping && !selection && content?.highlights.find((h) => h.id === marked)?.boxes?.map((b, i) => (
+        <div key={`l${i}`} data-lift draggable onDragStart={onLift} title={tr`Arraste para o quadro`} className="absolute cursor-grab" style={placed(b as Box, scale)} />
+      ))}
       {here.map((c) => c.id !== selected?.id && cover(passageOf(c), '', { borderBottom: `1.5px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
       {(!marked || resizing) && cover(passage, '', { background: hue, opacity: 0.32 }, 'p')}
       {note && cover(markerOf(note), 'outline-2', { background: COLOURS.marker, opacity: 0.55, outlineColor: COLOURS.marker }, 'm')}

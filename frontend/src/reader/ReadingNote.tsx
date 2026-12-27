@@ -11,6 +11,7 @@ import { announce, useChanges } from '../sync';
 import { ReadingNotes, WorkDetail, zoteroLink } from '../types';
 import { ErrorNote, Loading, useAction } from '../ui';
 import { alike, begin, blank, blockAt, bring, hasMark, isInside, linkAt, pasted, read, schema, setBlock, setLink, write } from './noteSchema';
+import { outward } from './links';
 
 /**
  * The notes of a work in Zotero, and the reading note, the only one that is written here: see `services/reading_notes.py`.
@@ -417,5 +418,6 @@ const isMark = (address: string) => !!markIn(address);
 
 /** Opens any other address: a page in a tab of its own, and what is of another program in it. */
 export function openAddress(address: string) {
+  if (!/^https?:/i.test(address)) outward.at = Date.now();
   Object.assign(document.createElement('a'), { href: address, rel: 'noopener noreferrer', ...(/^https?:/i.test(address) ? { target: '_blank' } : {}) }).click();
 }

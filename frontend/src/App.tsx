@@ -99,6 +99,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).closest?.('.excalidraw')) return; // the board of the Reader has its own
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
         if (windowed) return document.getElementById('procurar-codigo')?.focus();

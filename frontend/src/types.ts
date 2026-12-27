@@ -859,6 +859,13 @@ export interface ObsidianNote {
  */
 export interface ObsidianWritten { note: ObsidianPlace; wrote: boolean; ask: { seen: string; lost: string[] } | null; left: ObsidianPlace[]; kept: ObsidianPlace[]; missing: number }
 
+/** A drawing made here, in the vault. */
+export interface Board extends ObsidianPlace { id: number }
+/** As it is in its file, whose digest is `revision`; `scene` is null when it is still the one that was seen. */
+export interface BoardFile extends Board { revision: string; scene: string | null }
+/** `ask` is why nothing was written: the file is not as it was read, or is not there. */
+export interface BoardSaved { revision: string; ask: '' | 'changed' | 'gone' }
+
 /**
  * The drawings and notes of the vault where the highlights of a work are, and by the key of each highlight, which of the `files` and what
  * goes after `#^` to open them at that place, if anything.

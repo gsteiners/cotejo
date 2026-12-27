@@ -50,6 +50,8 @@ export interface ViewProps {
   onClick: (page: PageContent, offset: number | null, point?: Point) => void;
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onCode?: (highlight: number, paths: string[]) => void;
+  /** The selected highlight is dragged to the board; absent when there is none. */
+  onLift?: (e: React.DragEvent) => void;
   /** The view puts here what tells where it is now, or null while it has nothing to show. */
   here?: React.RefObject<(() => Target | null) | null>;
   /** The mouse draws a rectangle on a page, which is given in its points; only in a PDF. */
@@ -214,7 +216,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -351,7 +353,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   return (
     <div className="relative">
     <div ref={root} className="wrap-anywhere" onMouseUp={up} onMouseDown={(e) => { if (dragged.current) e.preventDefault(); }}
-      onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerLeave={() => onPeek?.(null)} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
+      onDragStart={onLift} onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerLeave={() => onPeek?.(null)} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
       {content.text.split('\n').map((line) => {
         const start = offset;
         const end = start + line.length;
@@ -371,7 +373,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
                 <span key={a}>
                   {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span className={ends.some(([, start]) => start === a) ? 'relative' : undefined}>
-                    <span data-o={a} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
+                    <span data-o={a} draggable={(!!onLift && over.some((l) => l.mark === marked)) || undefined} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
                     {ends.map(([which, start]) => start === a && <Edge key={which} which={which} hue={hue} held={!!resizing} />)}
                   </span>
                 </span>

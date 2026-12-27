@@ -19,7 +19,8 @@ VITE_ORIGINS = {"http://localhost:5173", "http://127.0.0.1:5173"}  # bun run dev
 MAX_BODY_BYTES = 5 * 1024 * 1024  # a BibTeX export of a whole library fits
 MAX_PDF_BYTES = 150 * 1024 * 1024  # whole books and image-heavy PDFs
 MAX_DOCX_BYTES = 60 * 1024 * 1024  # a chapter with its images
-UPLOADS = {"/api/ingest/pdf": MAX_PDF_BYTES, "/api/manuscripts": MAX_DOCX_BYTES}
+MAX_BOARD_BYTES = 100 * 1024 * 1024  # a drawing with the pictures of some hundred crops
+UPLOADS = {"/api/ingest/pdf": MAX_PDF_BYTES, "/api/manuscripts": MAX_DOCX_BYTES, "/api/boards": MAX_BOARD_BYTES}
 
 SECURITY_HEADERS: Dict[str, str] = {
     "x-content-type-options": "nosniff",

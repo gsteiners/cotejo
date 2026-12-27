@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import { DragEvent, ReactNode } from 'react';
 
 /** The pictures of the bar over the page. Those of citing, translating and closing are of the bar of the tablet (`Selection.tsx`), and the others were drawn like them. */
 const PICTURES = {
@@ -11,12 +11,13 @@ const PICTURES = {
   translate: <><path d="M2.5 5.5h11M8 3v2.5M11 5.5c-.8 3.5-4 7-8 8.5M5 8.5c1.2 2.5 3.5 4.5 6 5.5" /><path d="M12 21l4.5-10L21 21M13.6 17.5h5.8" /></>,
   panel: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M14.5 4v16" /></>,
   card: <><rect x="8" y="8" width="13" height="13" rx="1.5" /><path d="M16 4.5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v11a1 1 0 0 0 1 1h.5" /></>,
+  board: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8.5h5v3.5H7zM13 14h4v2.5h-4zM12 10h3v4" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
 } satisfies Record<string, ReactNode>;
 
 /** A button of that bar: a picture, with its name for who does not see it and for who rests the mouse over it. */
-export const Tool = ({ picture, name, main, pressed, disabled, onClick }: { picture: keyof typeof PICTURES; name: string; main?: boolean; pressed?: boolean; disabled?: boolean; onClick: () => void }) => (
-  <button className={`w-9 h-8 grid place-items-center rounded disabled:opacity-50 ${main ? 'bg-[#1d5fb8] text-white hover:bg-[#2370cd]' : 'hover:bg-raised aria-pressed:bg-line'}`} aria-label={name} title={name} aria-pressed={pressed} disabled={disabled} onClick={onClick}>
+export const Tool = ({ picture, name, main, pressed, disabled, onClick, onLift }: { picture: keyof typeof PICTURES; name: string; main?: boolean; pressed?: boolean; disabled?: boolean; onClick: () => void; /** It may also be dragged. */ onLift?: (e: DragEvent) => void }) => (
+  <button className={`w-9 h-8 grid place-items-center rounded disabled:opacity-50 ${main ? 'bg-[#1d5fb8] text-white hover:bg-[#2370cd]' : 'hover:bg-raised aria-pressed:bg-line'}`} aria-label={name} title={name} aria-pressed={pressed} disabled={disabled} onClick={onClick} draggable={!!onLift} onDragStart={onLift}>
     <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{PICTURES[picture]}</svg>
   </button>
 );

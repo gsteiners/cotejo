@@ -269,6 +269,13 @@ CREATE TABLE IF NOT EXISTS obsidian_left_out (
     zotero_key TEXT PRIMARY KEY
 );
 
+-- The drawings made here in the user's vault, the only ones that are opened here: see services/boards.py.
+CREATE TABLE IF NOT EXISTS boards (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    file TEXT NOT NULL UNIQUE COLLATE NOCASE, -- where it was the last time
+    elements_json TEXT NOT NULL DEFAULT '[]' -- the ids of what is drawn in it, by which it is found under another name
+);
+
 -- Every change the user made to a highlight, to undo it.
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

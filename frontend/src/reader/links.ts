@@ -8,6 +8,10 @@ export interface MarkLink { highlight: string; file: string; page: number }
 
 export const markLink = (l: MarkLink) => `${location.origin}/${href('leitor', null, { destaque: l.highlight, arquivo: l.file, p: l.page || null })}`;
 
+/** When an address of another program was last opened: the browser asks then whether the page may be left, though it stays. */
+export const outward = { at: 0 };
+addEventListener('click', (e) => { const a = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]'); if (a && !/^https?:$/.test(a.protocol)) outward.at = Date.now(); }, true);
+
 /** What the address asks for; `here`, not to be given to another Reader. */
 export function linkIn(params: URLSearchParams): (MarkLink & { here: boolean }) | null {
   const highlight = params.get('destaque');

@@ -4,7 +4,7 @@ import { MarkLink, markLink } from '../reader/links';
 import { Area, zoteroLink } from '../types';
 
 /**
- * Highlights as cards to be pasted in Excalidraw, in the text it copies itself. A card is two boxes in a group: the passage, whose
+ * Highlights as cards for Excalidraw: to be put in a board of ours (`board/`) or, in the text it copies itself, to be pasted. A card is two boxes in a group: the passage, whose
  * link opens the highlight here, and the reference with the codes, whose link opens it in Zotero and works without this program. That of
  * a crop has its picture over the first box, with the same link, and the comment under it.
  */
@@ -66,7 +66,9 @@ const LETTERS = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (n) => LETTERS[n % LETTERS.length]).join('');
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
 
-type Element = Record<string, unknown> & { height: number };
+export type Element = Record<string, unknown> & { height: number };
+/** What goes in a drawing, from its corner at 0, 0; the pictures by their ids. */
+export interface Drawn { elements: Element[]; files: Record<string, { mimeType: 'image/jpeg'; id: string; dataURL: string; created: number }> }
 const element = (type: string, more: Record<string, unknown> & { height: number }): Element => ({
   id: newId(), type, angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, opacity: 100,
   groupIds: [], frameId: null, roundness: null, seed: seed(), version: 1, versionNonce: seed(), isDeleted: false, boundElements: null, updated: Date.now(), link: null, locked: false, ...more,
@@ -117,7 +119,7 @@ function card(c: Card, title: string, x: number, y: number, picture?: Picture): 
 }
 
 /** The groups side by side, each under its title when there is more than one. */
-export function draw(groups: CardGroup[], titleOf: (c: Card) => string, pictures = new Map<number, Picture>()): string {
+export function draw(groups: CardGroup[], titleOf: (c: Card) => string, pictures = new Map<number, Picture>()): Drawn {
   const elements: Element[] = [];
   let x = 0;
   for (const g of groups) {
@@ -137,9 +139,11 @@ export function draw(groups: CardGroup[], titleOf: (c: Card) => string, pictures
     }
     x += WIDTH + GROUPS;
   }
-  const files = Object.fromEntries([...pictures.values()].map(({ id, dataURL }) => [id, { mimeType: 'image/jpeg', id, dataURL, created: Date.now() }]));
-  return JSON.stringify({ type: 'excalidraw/clipboard', elements, files });
+  const files = Object.fromEntries([...pictures.values()].map(({ id, dataURL }) => [id, { mimeType: 'image/jpeg' as const, id, dataURL, created: Date.now() }]));
+  return { elements, files };
 }
+/** The text Excalidraw copies, by which it knows what is pasted. */
+export const asCopied = (drawn: Drawn) => JSON.stringify({ type: 'excalidraw/clipboard', ...drawn });
 
 export const byWork = (works: CardWork[]): CardGroup[] => works.map((w) => ({ title: `${w.title}\n${[w.author, w.year || ''].filter(Boolean).join(', ')}`, cards: w.items }));
 

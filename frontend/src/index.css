@@ -60,3 +60,6 @@
   .prose ol { @apply list-decimal pl-5; }
   .prose a { @apply text-accent; }
 }
+
+/* The board: what of Excalidraw has no use here. */
+.quadro .sidebar-trigger__label-element { display: none !important; }

@@ -3,6 +3,15 @@ import { DragEvent, useState } from 'react';
 /** What a drag from the tree carries: the names of the codes, one in each line, also to another window of the program. */
 export const CODE_TYPE = 'application/x-cotejo-code';
 
+/** What is seen under the mouse while something is dragged, in place of a picture of the element. */
+export function dragLabel(e: DragEvent, text: string) {
+  const label = Object.assign(document.createElement('div'), { className: 'card fixed max-w-64 truncate px-3 py-1.5 text-sm', textContent: text });
+  label.style.top = '-100px';
+  document.body.append(label);
+  e.dataTransfer.setDragImage(label, -12, -8);
+  setTimeout(() => label.remove());
+}
+
 /**
  * Takes the codes dragged from the window of codes. Gives what it is over, as `under` finds it, and what to put in the element that receives it.
  * The browser says which codes they are only when they are dropped, so what it is over cannot depend on that. Without `onDrop` nothing is taken.

@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useMemo, useRef, useState } from 'react';
+import { DragEvent, ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { CodeChoice } from '../codes/CodeChoice';
@@ -64,7 +64,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onObsidian, children }: {
+export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onBoard, onLift, onObsidian, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -93,6 +93,9 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
   /** With some highlights, to make one of them; without, to see the suggestions. */
   onJoin: (ids?: number[]) => void;
   onCards: (ids: number[]) => void;
+  /** Puts them in the board beside the page, or begins to drag them there; absent when there is none. */
+  onBoard?: (ids: number[]) => void;
+  onLift?: (e: DragEvent, ids: number[]) => void;
   /** To the note of the work in Obsidian; not there without a folder for the notes. */
   onObsidian?: (ids: number[]) => void;
   children: ReactNode;
@@ -171,6 +174,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
             <>
               <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
               {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
+              {onBoard && <button className="btn" disabled={busy} onClick={() => onBoard(chosen.map((h) => h.id))} title={tr`Como cartões, no quadro ao lado (tecla Q). Também dá para arrastar os marcados até o lugar`}>{tr`Pôr no quadro`}</button>}
               <button className="btn" onClick={() => onCards(chosen.map((h) => h.id))} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Cartões…`}</button>
               {onObsidian && <button className="btn" onClick={() => onObsidian(chosen.map((h) => h.id))} title={tr`Leva os marcados para a nota desta obra no Obsidian`}>Obsidian…</button>}
               <button className="btn" disabled={busy} onClick={() => onEssential(chosen.map((h) => h.id))} title={tr`Marca como essenciais ou, se todos já são, tira a marca (tecla S)`}>{chosen.every((h) => h.tags.some(isEssential)) ? tr`★ Tirar de essenciais` : tr`☆ Essenciais`}</button>
@@ -198,7 +202,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
             <label className="pl-3 pt-3 pr-1">
               <input type="checkbox" className="block" disabled={!!h.embedded} checked={picked.has(h.id)} aria-label={tr`Marcar`} title={tr`Shift marca até aqui`} onChange={(e) => toggle(i, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
             </label>
-            <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }}>
+            <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }} onDragStart={onLift && ((e) => onLift(e, picked.has(h.id) ? chosen.map((x) => x.id) : [h.id]))}>
               <span className="block border-l-4 pl-2.5" style={{ borderColor: h.color || 'var(--color-line)' }}>
                 <span className="flex gap-2 text-xs text-muted">
                   <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`, drawn.has(h.zotero_key) && tr`em esquema`].filter(Boolean).join(' · ')}</span>
