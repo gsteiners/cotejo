@@ -361,9 +361,10 @@ class Library:
     def notes(self, item: Item, also: Iterable[str] = ()) -> List[Dict[str, Any]]:
         """The notes under an item, the oldest first, and those with these keys wherever they are. None is from the trash."""
         return [
-            {"key": r["key"], "item": r["item"] or "", "title": r["title"] or "", "modified": r["dateModified"], "html": r["note"] or ""}
+            {"key": r["key"], "item": r["item"] or "", "title": r["title"] or "", "added": r["dateAdded"], "modified": r["dateModified"], "html": r["note"] or "", "tags": json.loads(r["tags"])}
             for r in self.conn.execute(
-                """SELECT i.key, p.key AS item, n.title, i.dateModified, n.note FROM itemNotes n JOIN items i USING (itemID) JOIN libraries l USING (libraryID) LEFT JOIN items p ON p.itemID = n.parentItemID
+                """SELECT i.key, p.key AS item, n.title, i.dateAdded, i.dateModified, n.note,
+                          (SELECT json_group_array(t.name) FROM itemTags JOIN tags t USING (tagID) WHERE itemTags.itemID = i.itemID) AS tags FROM itemNotes n JOIN items i USING (itemID) JOIN libraries l USING (libraryID) LEFT JOIN items p ON p.itemID = n.parentItemID
                    WHERE l.type = 'user' AND (n.parentItemID = ? OR i.key IN (SELECT value FROM json_each(?))) AND i.itemID NOT IN (SELECT itemID FROM deletedItems) ORDER BY i.itemID""",
                 (item.item_id, json.dumps(list(also))),
             )

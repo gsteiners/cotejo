@@ -265,6 +265,7 @@ export function NotesPanel({ note, onFollow }: { note: Note; onFollow: (address:
         <section className="p-3 shrink-0">
           <h3 className="font-semibold">{tr`Notas feitas no Zotero`}</h3>
           <p className="text-xs text-muted mb-2">{tr`Só para ler. Para mudá-las, abra-as no Zotero.`}</p>
+          {others.some((n) => n.reading) && <p className="border border-line rounded px-3 py-2 my-2">{tr`Esta obra tem mais de uma nota de leitura. Vale a primeira que foi criada, e as outras ficam só para ler. Junte-as no Zotero, se quiser.`}</p>}
           {others.map((n) => (
             <details key={n.key} open={others.length === 1 && !mine && !writing} className="border-t border-line py-1.5">
               <summary className="text-sm">{n.title || tr`Nota sem título`} <span className="text-xs text-muted">{dayOf(n.modified)}</span></summary>

@@ -107,6 +107,66 @@ class TestReadingNote(HighlightCase):
         self.settle()
         self.assertEqual(self.api.writes, writes, "nothing new was said")
 
+    def tags(self, key):
+        return [t["tag"] for t in self.there(key)["tags"]]
+
+    def test_the_tag_goes_with_a_new_note_and_to_those_of_before_it(self):
+        note = self.sent()
+        self.assertEqual(self.tags(note["key"]), ["_cotejo-nota"])
+        self.assertEqual(self.tags("OLDNOTE1"), [])
+        self.api.change(note["key"], tags=["lida"])  # as one of before the tag
+        with db.db_session() as conn:
+            conn.execute("UPDATE reading_notes SET tagged = 0")
+        self.assertEqual(self.queue()["notes"], {"waiting": 0, "stuck": []}, "it is not a matter for the user")
+        text, writes = self.there(note["key"])["note"], self.api.writes
+        self.settle()
+        self.assertEqual((sorted(self.tags(note["key"])), self.there(note["key"])["note"]), (["_cotejo-nota", "lida"], text))
+        self.settle()
+        self.assertEqual(self.api.writes, writes + 1, "once")
+        # Taken off there, it is left so until the text changes.
+        self.api.change(note["key"], tags=[])
+        now = self.notes()["mine"]
+        self.settle()
+        self.assertEqual((now["key"], self.tags(note["key"])), (note["key"], []))
+        self.save("<p>dois</p>", now)
+        self.settle()
+        self.assertEqual(self.tags(note["key"]), ["_cotejo-nota"])
+
+    def test_the_tag_waits_for_nothing_when_the_note_is_in_the_trash(self):
+        note = self.sent()
+        self.api.change(note["key"], tags=[], deleted=1)
+        with db.db_session() as conn:
+            conn.execute("UPDATE reading_notes SET tagged = 0")
+        self.settle()
+        with db.db_session() as conn:
+            self.assertEqual(reading_notes.waiting(conn, now=False), [])
+        self.assertEqual(self.tags(note["key"]), [])
+
+    def test_a_note_begun_in_the_tablet_is_written_here_too(self):
+        self.z.note("TABLET01", '<div data-schema-version="9"><p>no aparelho</p></div>', tags=["_cotejo-nota"], parent=self.book)
+        found = self.notes()
+        self.assertEqual((found["mine"]["key"], found["mine"]["html"], found["mine"]["there"]), ("TABLET01", "<p>no aparelho</p>", True))
+        self.assertEqual([(n["key"], n["reading"]) for n in found["others"]], [("OLDNOTE1", False)])
+        self.open()
+        self.save("<p>no aparelho e aqui</p>", found["mine"])
+        self.settle()
+        self.assertIn("e aqui", self.there("TABLET01")["note"])
+        self.assertEqual((self.tags("TABLET01"), self.there("TABLET01")["parentItem"]), (["_cotejo-nota"], "BOOK0001"))
+
+    def test_of_two_the_first_made_counts_and_none_is_lost(self):
+        zotero_write.URL = "http://127.0.0.1:9"
+        here = self.save("<p>daqui</p>")
+        self.z.note("TABLET01", "<p>do aparelho</p>", tags=["_cotejo-nota"], parent=self.book)
+        self.z.write("UPDATE items SET dateAdded = '2026-10-01 10:00:00' WHERE key = 'TABLET01'")
+        found = self.notes()
+        self.assertEqual(found["mine"]["key"], here["key"], "what is being written stays until it is in Zotero")
+        self.assertEqual([(n["key"], n["reading"]) for n in found["others"]], [("OLDNOTE1", False), ("TABLET01", True)])
+        self.open()
+        found = self.notes()
+        self.assertEqual(found["mine"]["key"], "TABLET01")
+        self.assertEqual({(n["key"], n["reading"]) for n in found["others"]}, {("OLDNOTE1", False), (here["key"], True)})
+        self.assertIn("daqui", self.there(here["key"])["note"])
+
     def test_a_note_that_was_not_made_here_is_not_changed(self):
         self.save("<p>x</p>", {"key": "OLDNOTE1", "revision": 0}, status=400)
         self.save("<p>x</p><img src='x'>", status=400)

@@ -543,7 +543,7 @@ export interface ReadingNotes {
   error: string;
   mine: MyNote | null;
   /** Those made in Zotero, only to be seen. `modified` is in UTC. */
-  others: { key: string; title: string; modified: string; html: string }[];
+  others: { key: string; title: string; modified: string; html: string; /** Another reading note of the work, as each device may have begun one. */ reading: boolean }[];
 }
 
 export interface Outbox {

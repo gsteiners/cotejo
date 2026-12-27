@@ -2551,6 +2551,7 @@ export const EN: Record<string, string> = {
   'Escrever a nota de leitura': 'Write the reading note',
   'Ela fica no Zotero, junto da obra, e pode ser aberta e continuada lá. Os trechos destacados vêm para ela com a referência e um link.': 'It is kept in Zotero, with the work, and can be opened and continued there. Highlighted passages come to it with their reference and a link.',
   'Notas feitas no Zotero': 'Notes made in Zotero',
+  'Esta obra tem mais de uma nota de leitura. Vale a primeira que foi criada, e as outras ficam só para ler. Junte-as no Zotero, se quiser.': 'This work has more than one reading note. The first that was made counts, and the others are only to be read. Join them in Zotero, if you like.',
   'Só para ler. Para mudá-las, abra-as no Zotero.': 'Only to be read. To change them, open them in Zotero.',
   'Nota sem título': 'Untitled note',
   'Vazia': 'Empty',

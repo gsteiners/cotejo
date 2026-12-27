@@ -1,7 +1,12 @@
 """The notes of a work that are kept in Zotero, and the reading note, which is written here beside the book.
 
-All of them are read in Zotero when they are to be shown. Only a note made here can be changed here, and it is known by its key, in
+All of them are read in Zotero when they are to be shown. Only the reading note can be changed here, and it is known by its key, in
 `reading_notes`; the others are only seen. So the table must never have the key of a note the user made in Zotero.
+
+The reading note may also be begun in the tablet. In Zotero it has the tag `TAG`, which the ones made here take with them and those of before
+the tag get by themselves (`to_send`), once: if the user takes it off there, it goes back only with the next change of the text. A note that
+arrives with it is taken in (`_look`). Two may turn up, one of each device, or of two items that became one: the first made counts, the other
+is only seen, and the page says so (`reading`). `src/notes.ts` of the tablet has the same rules, and a change to one goes to both.
 
 A change waits in the row, `waiting`, until `zotero_write.py` sends it, some time after the user stops writing (`PAUSE`), as each one sent
 is a version for Zotero to synchronise. `base` is the note as Zotero last had it, and `mine` as it is here. `meet` compares both with what
@@ -22,6 +27,7 @@ from typing import Any, Dict, List, Optional
 from app.db import insert_row
 from app.services import highlights, note_html, zotero
 
+TAG = "_cotejo-nota"
 PAUSE = 8.0  # seconds without writing before a note is sent
 LONGEST = 240_000  # letters: zotero.org does not synchronise a note of more than 250 thousand
 
@@ -55,8 +61,8 @@ def _get(conn: sqlite3.Connection, key: str) -> Optional[sqlite3.Row]:
 
 
 def _of_item(conn: sqlite3.Connection, item_key: str) -> Optional[sqlite3.Row]:
-    """The reading note of a work. Two items of Zotero that became one may have left two: the first is it, and the other is only seen."""
-    return conn.execute("SELECT * FROM reading_notes WHERE item_key = ? AND gone = 0 ORDER BY rowid LIMIT 1", (item_key,)).fetchone()
+    """The reading note of a work: what was written here and waits, or the first made of those that Zotero has."""
+    return conn.execute("SELECT * FROM reading_notes WHERE item_key = ? AND gone = 0 ORDER BY waiting DESC, added = '', added, zotero_key LIMIT 1", (item_key,)).fetchone()
 
 
 def _item_key(conn: sqlite3.Connection, work_id: int) -> str:
@@ -83,7 +89,7 @@ def of_work(conn: sqlite3.Connection, work_id: int, settings: Dict[str, str]) ->
                 _look(conn, item_key, found)
                 mine = _of_item(conn, item_key)
                 others = [
-                    {**{k: n[k] for k in ("key", "title", "modified")}, "html": note_html.clean(n["html"], show=True).html}
+                    {**{k: n[k] for k in ("key", "title", "modified")}, "html": note_html.clean(n["html"], show=True).html, "reading": TAG in n["tags"]}
                     for n in found if n["item"] == item_key and (not mine or n["key"] != mine["zotero_key"])
                 ]
     row = _of_item(conn, item_key) if item_key else None
@@ -91,12 +97,17 @@ def of_work(conn: sqlite3.Connection, work_id: int, settings: Dict[str, str]) ->
 
 
 def _look(conn: sqlite3.Connection, item_key: str, found: List[Dict[str, Any]]) -> None:
-    """Takes what the notes made here have become in Zotero, where one may also have been put under another item."""
+    """Takes what the notes made here have become in Zotero, where one may also have been put under another item, and those begun in the tablet."""
+    conn.executemany(
+        "INSERT OR IGNORE INTO reading_notes (zotero_key, item_key, base, mine, revision) VALUES (?, ?, ?, ?, 1)",
+        [(n["key"], item_key, n["html"], n["html"]) for n in found if n["item"] == item_key and TAG in n["tags"]],
+    )
     there = {n["key"]: n["html"] for n in found}
     keys = json.dumps(list(there))
     for row in conn.execute("SELECT * FROM reading_notes WHERE item_key = ? OR zotero_key IN (SELECT value FROM json_each(?))", (item_key, keys)).fetchall():
         meet(conn, row, there.get(row["zotero_key"]))
     conn.executemany("UPDATE reading_notes SET item_key = ? WHERE zotero_key = ?", [(n["item"], n["key"]) for n in found if n["item"]])
+    conn.executemany("UPDATE reading_notes SET added = ?, tagged = MAX(tagged, ?) WHERE zotero_key = ?", [(n["added"], TAG in n["tags"], n["key"]) for n in found])
 
 
 # --------------------------------------------------------------------------- what the user does
@@ -193,38 +204,51 @@ def meet(conn: sqlite3.Connection, row: sqlite3.Row, theirs: Optional[str]) -> b
 
 
 WAITS = "waiting = 1 AND theirs_json = '' AND problem = ''"
+UNTAGGED = "waiting = 0 AND tagged = 0 AND gone = 0 AND base IS NOT NULL"
 
 
 def waiting(conn: sqlite3.Connection, now: bool = True) -> List[sqlite3.Row]:
-    """What is to be sent: with `now`, only the notes in which nobody has written for a while."""
+    """What is to be sent, the notes that only lack the tag too: with `now`, only those in which nobody has written for a while."""
     until = time.time() - PAUSE if now else float("inf")
-    return conn.execute(f"SELECT * FROM reading_notes WHERE {WAITS} AND changed_at <= ? ORDER BY rowid LIMIT 50", (until,)).fetchall()
+    return conn.execute(f"SELECT * FROM reading_notes WHERE ({WAITS} OR {UNTAGGED}) AND changed_at <= ? ORDER BY waiting DESC, rowid LIMIT 50", (until,)).fetchall()
 
 
 def to_send(conn: sqlite3.Connection, key: str, there: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """What to ask of Zotero for a note, over what it has now; None when there is nothing to ask."""
     _begin(conn)
     row = _get(conn, key)
-    if not row or not row["waiting"] or not meet(conn, row, None if not there or there.get("deleted") else there.get("note") or ""):
+    if not row:
         return None
-    _set(conn, key, sent=row["mine"])
-    new = {} if there else {"itemType": "note", "parentItem": row["item_key"]}
-    return {"key": key, "version": there["version"] if there else 0, "note": note_html.wrapped(row["mine"]), **new}
+    tags = (there or {}).get("tags", [])
+    has = any(t["tag"] == TAG for t in tags)
+    tagged = {} if has else {"tags": [*tags, {"tag": TAG}]}
+    goes = meet(conn, row, None if not there or there.get("deleted") else there.get("note") or "")
+    if has:
+        _set(conn, key, tagged=1)
+    if goes:
+        _set(conn, key, sent=row["mine"])
+        new = {} if there else {"itemType": "note", "parentItem": row["item_key"]}
+        return {"key": key, "version": there["version"] if there else 0, "note": note_html.wrapped(row["mine"]), **tagged, **new}
+    # Of a note with nothing to send, only the tag, and the text is left alone.
+    now = _get(conn, key)
+    if there and not there.get("deleted") and tagged and not now["waiting"] and not now["tagged"]:
+        return {"key": key, "version": there["version"], **tagged}
+    return None
 
 
-def arrived(conn: sqlite3.Connection, key: str) -> None:
+def arrived(conn: sqlite3.Connection, body: Dict[str, Any]) -> None:
     """Zotero has what was sent. The user may have gone on writing meanwhile."""
     _begin(conn)
-    if row := _get(conn, key):
-        _set(conn, key, base=row["sent"], sent="", waiting=row["mine"] != row["sent"])
+    if row := _get(conn, body["key"]):
+        _set(conn, body["key"], tagged=1, **({"base": row["sent"], "sent": "", "waiting": row["mine"] != row["sent"]} if "note" in body else {}))
 
 
-def refused(conn: sqlite3.Connection, key: str, problem: str) -> None:
-    _set(conn, key, problem=problem, sent="")
+def refused(conn: sqlite3.Connection, body: Dict[str, Any], problem: str) -> None:
+    _set(conn, body["key"], **({"problem": problem, "sent": ""} if "note" in body else {"tagged": -1}))  # the tag alone is not a matter for the user
 
 
 def try_again(conn: sqlite3.Connection) -> None:
-    conn.execute("UPDATE reading_notes SET problem = ''")
+    conn.execute("UPDATE reading_notes SET problem = '', tagged = MAX(tagged, 0)")
 
 
 def queue(conn: sqlite3.Connection) -> Dict[str, Any]:
@@ -233,4 +257,4 @@ def queue(conn: sqlite3.Connection) -> Dict[str, Any]:
         """SELECT n.zotero_key AS key, n.problem, w.id AS work_id, COALESCE(w.title, '') AS title FROM reading_notes n LEFT JOIN works w ON w.zotero_key = n.item_key AND w.zotero_key != ''
            WHERE n.waiting = 1 AND (n.theirs_json != '' OR n.problem != '') ORDER BY title COLLATE NOCASE"""
     ).fetchall()
-    return {"waiting": len(waiting(conn, now=False)), "stuck": [dict(r) for r in stuck]}
+    return {"waiting": sum(n["waiting"] for n in waiting(conn, now=False)), "stuck": [dict(r) for r in stuck]}

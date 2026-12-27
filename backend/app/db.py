@@ -277,7 +277,7 @@ CREATE TABLE IF NOT EXISTS reading_notes (
     revision INTEGER DEFAULT 0, -- changes with `mine`
     waiting INTEGER DEFAULT 0, -- Zotero does not have it as it is here
     gone INTEGER DEFAULT 0, -- it was deleted in Zotero
-    changed_at REAL DEFAULT 0
+    changed_at REAL DEFAULT 0 -- a migration adds `tagged`, whether it has in Zotero the tag of the reading note (-1, Zotero refused it), and `added`, when it was made there
 );
 CREATE INDEX IF NOT EXISTS idx_reading_notes_item ON reading_notes(item_key);
 
@@ -770,6 +770,12 @@ def _m16_when_a_highlight_was_kept(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE highlight_reviews ADD COLUMN kept_at TEXT DEFAULT ''")
 
 
+def _m17_reading_notes_have_a_tag(conn: sqlite3.Connection) -> None:
+    """The reading note is known in Zotero by a tag, also by the tablet. Those that are there already get it."""
+    conn.execute("ALTER TABLE reading_notes ADD COLUMN tagged INTEGER DEFAULT 0")
+    conn.execute("ALTER TABLE reading_notes ADD COLUMN added TEXT DEFAULT ''")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -787,6 +793,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m14_what_was_sent,
     _m15_captions_are_no_place_for_notes,
     _m16_when_a_highlight_was_kept,
+    _m17_reading_notes_have_a_tag,
 ]
 
 

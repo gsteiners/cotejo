@@ -6,6 +6,8 @@ are the same when they are equal once cleaned.
 
 The editor (`frontend/src/reader/noteSchema.ts`) knows what `clean` lets through without `show`, and only that. A note with more than it,
 as a picture, a table or a citation made in Zotero, is not `whole`, and is only to be seen: changing it here would lose that.
+
+`src/noteHtml.ts` of the tablet is this file over again: a change to one goes to the other, and `tests/note-html.test.ts` there compares both.
 """
 
 import re

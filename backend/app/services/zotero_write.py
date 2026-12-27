@@ -355,12 +355,12 @@ def _send_notes(client: httpx.Client, headers: Dict[str, str], waiting: List[sql
     with db_session() as conn:
         for n, body in enumerate(bodies):
             if str(n) in result.get("successful", {}) or str(n) in result.get("unchanged", {}):
-                reading_notes.arrived(conn, body["key"])
+                reading_notes.arrived(conn, body)
             else:
                 failed = result.get("failed", {}).get(str(n), {})
                 if failed.get("code") == 412:  # it changed this very moment, so it is compared again
                     continue
-                reading_notes.refused(conn, body["key"], str(failed.get("message") or "O Zotero recusou esta mudança.")[:300])
+                reading_notes.refused(conn, body, str(failed.get("message") or "O Zotero recusou esta mudança.")[:300])
             dealt += 1
     return dealt
 
