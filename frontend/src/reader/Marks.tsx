@@ -62,7 +62,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, children }: {
+export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onObsidian, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -89,6 +89,8 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   /** With some highlights, to make one of them; without, to see the suggestions. */
   onJoin: (ids?: number[]) => void;
   onCards: (ids: number[]) => void;
+  /** To the note of the work in Obsidian; not there without a folder for the notes. */
+  onObsidian?: (ids: number[]) => void;
   children: ReactNode;
 }) {
   const { codes } = useShared();
@@ -158,6 +160,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
               <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
               {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
               <button className="btn" onClick={() => onCards(chosen.map((h) => h.id))} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Cartões…`}</button>
+              {onObsidian && <button className="btn" onClick={() => onObsidian(chosen.map((h) => h.id))} title={tr`Leva os marcados para a nota desta obra no Obsidian`}>Obsidian…</button>}
               <button className="btn" disabled={busy} onClick={() => onEssential(chosen.map((h) => h.id))} title={tr`Marca como essenciais ou, se todos já são, tira a marca (tecla S)`}>{chosen.every((h) => h.tags.some(isEssential)) ? tr`★ Tirar de essenciais` : tr`☆ Essenciais`}</button>
               {chosen.some((h) => h.review === 'todo') && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'todo').map((h) => h.id), true)} title={tr`Os destaques antigos continuam valendo, como estão (tecla M)`}>{tr`Manter assim`}</button>}
               {chosen.some((h) => h.review === 'new' || h.kept) && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'new' || h.kept).map((h) => h.id), false)} title={tr`Põe estes destaques entre os antigos, para rever`}>{tr`Pôr a rever`}</button>}
@@ -171,6 +174,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
               {narrowed && free(marks).length > 0 && <button className="btn" disabled={busy} onClick={() => onCode(free(marks))} title={tr`Aplica um código a todos os que passam no filtro`}>{tr`Codificar todos (${free(marks).length})`}</button>}
               {narrowed && free(marks).length > 0 && <button className="btn" onClick={() => onPicked(new Set(free(marks)))} title={tr`Marca todos os que passam no filtro, para agir em todos de uma vez`}>{tr`Marcar todos`}</button>}
               <button className="btn" onClick={() => onJoin()} title={tr`Destaques partidos em vários, da mesma cor e um logo depois do outro`}>{tr`Juntar pedaços…`}</button>
+              {onObsidian && <button className="btn" onClick={() => onObsidian([])} title={tr`Uma nota no seu cofre, com os destaques que você escolher`}>{tr`Nota no Obsidian…`}</button>}
             </>
           )}
         </div>

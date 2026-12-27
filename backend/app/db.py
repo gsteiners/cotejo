@@ -264,6 +264,11 @@ CREATE TABLE IF NOT EXISTS reading_notes (
 );
 CREATE INDEX IF NOT EXISTS idx_reading_notes_item ON reading_notes(item_key);
 
+-- Highlights that would go in the note of Obsidian by themselves, and the user did not want there: see services/obsidian.py.
+CREATE TABLE IF NOT EXISTS obsidian_left_out (
+    zotero_key TEXT PRIMARY KEY
+);
+
 -- Every change the user made to a highlight, to undo it.
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

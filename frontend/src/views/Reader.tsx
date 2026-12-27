@@ -2,6 +2,7 @@ import { CSSProperties, ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { api } from '../api';
 import { useShared } from '../App';
 import { CardsDialog, copyCard } from '../cards/CopyCards';
+import { ObsidianDialog } from './ObsidianNote';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { find, isEssential, keysOf } from '../codes/shared';
@@ -136,7 +137,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 }) {
   const highlights = all.items;
   const { params } = useRoute();
-  const { refresh, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes } = useShared();
+  const { refresh, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, obsidian } = useShared();
   const isDoubtful = useMemo(() => doubtsOf(work.ai), [work.ai]);
   const suggestions = useMemo(() => new Map(work.ai.suggestions.filter((s) => s.event_id).map((s) => [s.event_id, s])), [work.ai]);
   const missing = useMemo(() => work.ai.suggestions.filter((s) => s.kind === 'add'), [work.ai]);
@@ -567,6 +568,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   };
   /** The highlights to copy as cards, when there are many. */
   const [carding, setCarding] = useState<number[] | null>(null);
+  /** The note in Obsidian is being chosen, with these besides what it would have. */
+  const [noting, setNoting] = useState<number[] | null>(null);
   const cardOf = (id: number) => run(async () => {
     setCopied(await copyCard(id));
     clearTimeout(saying.current);
@@ -1090,7 +1093,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))}>
+                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
@@ -1115,6 +1118,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
       {deleting && <DeleteDialog marks={highlights.filter((h) => deleting.includes(h.id))} busy={busy} error={error} onDelete={deleteMany} onClose={() => setDeleting(null)} />}
       {carding && <CardsDialog ids={carding} asked={only.codes} onClose={() => setCarding(null)} />}
+      {noting && <ObsidianDialog work={work.id} extra={noting} onClose={() => setNoting(null)} />}
 
       {closing && checking && (
         <ClosingDialog checking={checking} unchecked={work.citations.filter((c) => !c.review).length - checking.closing.pending.length} busy={busy} error={error} onClose={() => setClosing(false)} onClosed={setClosed}

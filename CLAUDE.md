@@ -29,6 +29,7 @@ cd frontend; bun run lang                             # every text of the interf
 - The Zotero library is the user's. Read only: never write to `zotero.sqlite`, and never move, change or delete a file there. The program changes only two things in Zotero, on the user's action and by asking Zotero itself (`zotero_write.py`): highlights with their codes, and the reading notes made here. The notes the user made there are only shown.
 - Zotero answers at port 23119. A copy of the program started to try things needs `COTEJO_ZOTERO_URL` pointing elsewhere, or it could write in the real library.
 - The works, the dissertation and the notes stay on the user's computer. The only outside requests are the OpenAlex import and, for who chose DeepL as the translator, the passage to translate with the text around it: each only when the user asks for it. A copy of the program started to try things needs `COTEJO_DEEPL_URL` pointing elsewhere, or it could spend the user's characters.
+- The Obsidian vault is the user's too. The program writes there only on their click, in the folder of the setting `obsidian_dir`, in a note only what is between its marks, and of the pictures only those of crops that it made and nobody changed (`obsidian.py`). It deletes nothing there. A copy of the program started to try things needs `COTEJO_OBSIDIAN_DIR`, a folder of an invented vault or empty, or it could write in the real one.
 
 ## Languages
 
@@ -137,6 +138,15 @@ cd frontend; bun run lang                             # every text of the interf
 - The reading queue is `documents.status`, worked by one background thread in `services/documents.py`. It resumes when the program opens, and takes first the works that are only to be read, which are quick.
 - `zotero_collections` lists the collections that synchronising follows; `zotero_ignored`, the items the user deleted here.
 - The tests build a small fake library in `tests/test_zotero.py`, and the PDFs and EPUB they read in `tests/files.py` (`footnoted_pdf` makes one with notes at the foot). The folders come from the settings or from Zotero's `prefs.js`.
+
+### Obsidian
+
+- `services/obsidian.py` makes the note of a work from the highlights the user chooses; its docstring has the steps. The first mark in the note has the key of the work, by which the note is found, and the digest of what was written, by which we know that somebody changed it: then nothing is written until the user has seen what would be lost. Writing twice must change nothing, so nothing that varies by itself, as a date, may go between the marks. A change to what is written there makes every note change at its next update.
+- `usual` is what goes in when nobody chose: the essential highlights and those with a code or a comment, without the old ones still to go over and the `embedded`. The usual ones the user took out are in `obsidian_left_out`.
+- The picture of a crop is `KEY.jpg` in the folder `recortes` beside the notes (`_crops`). A comment of the JPEG has the digest of its rectangle and that of the picture, by which we know whether to draw it again and whether it is still ours. It is written before the note, so that the note never points to what is not there.
+- The name of a new note is never that of another in the vault, or links that exist would change where they go.
+- `services/markdown.py` writes text as Markdown and turns the HTML of a note into it. It has no database.
+- `views/ObsidianNote.tsx` is its window, opened in the library and in the list of highlights. The buttons show only when `obsidian`, in `/api/bootstrap`, is true.
 
 ### MAXQDA
 

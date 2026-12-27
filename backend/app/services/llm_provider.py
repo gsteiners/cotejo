@@ -31,6 +31,7 @@ DEFAULTS = {
     "openalex_email": "",
     "zotero_dir": "",  # empty: the folders written in Zotero's own preferences
     "zotero_attachments": "",
+    "obsidian_dir": "",  # where the notes of the works go, in a vault of Obsidian: see `obsidian.py`
 }
 TIMEOUT_SECONDS = 180
 

@@ -268,8 +268,13 @@ def sort_key(runs: Sequence[Run]) -> str:
     return re.sub(r"[^\w\s]", "", strip_accents(plain(runs))).lower()
 
 
+def main_people(r: Record) -> List[Person]:
+    """Those a work is known by."""
+    return r.of("author", "cartographer", "presenter", "director", "contributor") or r.of("editor")
+
+
 def _who(r: Record) -> str:
-    people = r.of("author", "cartographer", "presenter", "director", "contributor") or r.of("editor")
+    people = main_people(r)
     if not people:
         return f"{' '.join(_split_title(r.title)[0].split()[:3])} […]"
     return "; ".join(p.surname for p in people) if len(people) <= 3 else f"{people[0].surname} et al."

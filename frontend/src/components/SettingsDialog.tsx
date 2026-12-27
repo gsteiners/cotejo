@@ -137,6 +137,11 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <span className="label">{tr`Pasta dos anexos vinculados do Zotero`}</span>
             <input className="field" name="zotero_attachments" defaultValue={data.zotero_attachments} placeholder={tr`Em branco, uso a que está nas preferências do Zotero`} />
           </label>
+          <label className="block">
+            <span className="label">{tr`Pasta das notas no Obsidian (opcional)`}</span>
+            <input className="field" name="obsidian_dir" defaultValue={data.obsidian_dir} placeholder={tr`C:\\Users\\...\\Cofre\\Leituras`} />
+          </label>
+          <p className="text-muted text-xs">{tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. Nada é escrito no cofre sem você pedir.`}</p>
           <ErrorNote>{error}</ErrorNote>
           <button className="btn btn-primary" disabled={busy}>{tr`Salvar`}</button>
         </form>

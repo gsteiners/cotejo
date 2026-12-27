@@ -370,6 +370,28 @@ ENGLISH: Dict[str, str] = {
     "O Zotero não me deixou ler os códigos (erro {}).": "Zotero did not let me read the codes (error {}).",
     "O envio ao Zotero falhou: {}": "Sending to Zotero failed: {*}",
 
+    # Obsidian; the last ones are written in the note
+    "Não encontrei a pasta das notas do Obsidian. Copie o endereço dela no Explorador de Arquivos.": "I could not find the folder of the Obsidian notes. Copy its address in File Explorer.",
+    "Esta pasta não está em um cofre do Obsidian. Escolha uma que esteja dentro do cofre.": "This folder is not in an Obsidian vault. Choose one that is inside the vault.",
+    "Escolha nas Configurações a pasta das notas do Obsidian.": "Choose the folder of the Obsidian notes in the Settings.",
+    "Não consegui ler a nota “{}”.": "I could not read the note “{}”.",
+    "As marcas do Cotejo na nota “{}” estão incompletas ou repetidas. Desfaça a mudança no Obsidian, ou apague as que restam para eu criar outra nota.":
+        "Cotejo's marks in the note “{}” are incomplete or repeated. Undo the change in Obsidian, or delete those that are left for me to make another note.",
+    "A nota reúne os destaques do Zotero, e esta obra não veio de lá.": "The note gathers the highlights of Zotero, and this work did not come from there.",
+    "“{}” mudou no cofre neste instante. Tente de novo.": "“{}” has just changed in the vault. Try again.",
+    "Não consegui ler a imagem “{}”.": "I could not read the picture “{}”.",
+    "Não consegui gravar “{}”. Veja se a pasta existe e se outro programa não está usando o arquivo.": "I could not write “{}”. Check that the folder exists and that no other program is using the file.",
+    "Os destaques desta obra mudaram enquanto você escolhia. Abra esta janela de novo.": "The highlights of this work changed while you were choosing. Open this window again.",
+    "o Cotejo escreve de novo tudo daqui até a outra marca. Escreva antes ou depois delas.": "Cotejo writes again all there is from here to the other mark. Write before or after them.",
+    "daqui para baixo, o texto é seu.": "from here down, the text is yours.",
+    "Recorte da página": "Crop of the page",
+    "Códigos: ": "Codes: ",
+    "Abrir no Cotejo": "Open in Cotejo",
+    "Abrir no Zotero": "Open in Zotero",
+    "Mostrar no Zotero": "Show in Zotero",
+    "Nota de leitura": "Reading note",
+    "Destaques": "Highlights",
+
     # MAXQDA
     "trecho novo": "new passage", "trechos novos": "new passages",
     "trecho a menos": "passage fewer", "trechos a menos": "passages fewer",

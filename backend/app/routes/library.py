@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import language
 from app.db import db_session, resolve_upload
-from app.services import ai_review, answers, corrections, documents, finder, highlights, maps
+from app.services import ai_review, answers, corrections, documents, finder, highlights, maps, obsidian
 from app.services.citation_engine import get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
@@ -51,7 +51,7 @@ def _get_work(conn: sqlite3.Connection, work_id: int) -> sqlite3.Row:
 
 @router.get("/bootstrap")
 def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[str, Any]:
-    """What every screen needs: the language, totals, those of the collection in focus, the authors, the collections, the reading sets, and whether AI is on."""
+    """What every screen needs: the language, totals, those of the collection in focus, the authors, the collections, the reading sets, whether AI is on, and whether there is a folder for the notes in Obsidian."""
     with db_session() as conn:
         def count(sql: str, *params: Any) -> int:
             return conn.execute(f"SELECT COUNT(*) FROM {sql}", params).fetchone()[0]
@@ -85,6 +85,7 @@ def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[s
             ],
             "bundles": _bundles(conn),
             "ai": ai_enabled(get_settings(conn)),
+            "obsidian": bool(obsidian.chosen(conn)),
         }
 
 

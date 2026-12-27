@@ -7,7 +7,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from app import language
 from app.db import db_session, init_db
 from app.language import say
-from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, reader, tablet, thesis, universe, vocabulary, zotero
+from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, reader, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
 from app.services import ai_queue, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
@@ -37,7 +37,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Cotejo", lifespan=lifespan, docs_url=None, redoc_url=None, default_response_class=language.Answer)
 app.add_middleware(LocalOnlyMiddleware)
 
-for module in (library, reader, codes, ingest, zotero, maps, thesis, dissertation, maxqda, tablet, universe, currents, vocabulary, hypotheses, ask, ai):
+for module in (library, reader, codes, ingest, zotero, maps, thesis, dissertation, maxqda, obsidian, tablet, universe, currents, vocabulary, hypotheses, ask, ai):
     app.include_router(module.router)
 
 

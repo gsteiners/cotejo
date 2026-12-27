@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 from app import language
 from app.db import db_session
 from app.security import MAX_PDF_BYTES
-from app.services import ai_queue, ollama
+from app.services import ai_queue, obsidian, ollama
 from app.services.ingestor import harvest_from_openalex, ingest_bibtex_entries, ingest_uploaded_pdf
 from app.services.llm_provider import DEFAULTS, check_ollama_url, get_settings, wake_apart
 
@@ -39,6 +39,7 @@ class Settings(BaseModel):
     openalex_email: Optional[str] = None
     zotero_dir: Optional[str] = None
     zotero_attachments: Optional[str] = None
+    obsidian_dir: Optional[str] = None
 
 
 @router.post("/ingest/pdf")
@@ -103,6 +104,8 @@ def save_settings(req: Settings) -> Dict[str, str]:
             raise ValueError("Não há um zotero.sqlite na pasta de dados do Zotero que você informou.")
         if (folder := changes.get("zotero_attachments", "").strip()) and not Path(folder).is_dir():
             raise ValueError("A pasta dos anexos vinculados do Zotero não existe.")
+        if changes.get("obsidian_dir"):
+            changes["obsidian_dir"] = obsidian.check(changes["obsidian_dir"])
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     with db_session() as conn:

@@ -573,6 +573,8 @@ export interface Bootstrap {
   authors: Author[];
   bundles: Bundle[];
   ai: boolean;
+  /** Whether there is a folder for the notes in Obsidian. */
+  obsidian?: boolean;
 }
 
 export interface Memo {
@@ -814,7 +816,48 @@ export interface Settings {
   openalex_email: string;
   zotero_dir: string;
   zotero_attachments: string;
+  /** Where the notes of the works go, in a vault of Obsidian; empty when there is none. */
+  obsidian_dir: string;
 }
+
+export interface ObsidianMark {
+  id: number;
+  zotero_key: string;
+  text: string;
+  comment: string;
+  color: string;
+  codes: string[];
+  /** The page to cite, as it is to be shown. */
+  page: string;
+  essential: boolean;
+  embedded: boolean;
+  review: Highlight['review'];
+  area: Area | null;
+  /** It is in the note. */
+  there: boolean;
+  /** It goes in the note when nobody says otherwise, as it is essential or has a code or a comment. */
+  usual: boolean;
+  /** What to begin with: those that are there, and the usual ones the user did not leave out before. */
+  chosen: boolean;
+}
+export interface ObsidianPlace { name: string; place: string; url: string }
+export interface ObsidianNote {
+  note: ObsidianPlace | null;
+  folder: string;
+  /** Other notes with the marks of this work. */
+  others: string[];
+  /** Passages in the note whose highlights no longer exist. */
+  gone: number;
+  reading_note: boolean;
+  with_note: boolean;
+  marks: ObsidianMark[];
+}
+/**
+ * `ask` is what stopped it: what would be lost of what was changed between the marks. Of the pictures of the crops, `left` are those that are
+ * not in the note any more and were not deleted, `kept` those the user changed, which are not written again, and `missing` how many could
+ * not be drawn.
+ */
+export interface ObsidianWritten { note: ObsidianPlace; wrote: boolean; ask: { seen: string; lost: string[] } | null; left: ObsidianPlace[]; kept: ObsidianPlace[]; missing: number }
 
 /** With one or a few words comes the translation of their sentence too. */
 export interface Translation { text: string; translation: string; sentence: string; source: string; target: string; engine: string }

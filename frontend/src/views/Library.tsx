@@ -9,6 +9,7 @@ import { dayOf } from '../reader/Closing';
 import { Closed, FoundPlace, OldHighlights, WORK_TYPES, WorkFile, yearLabel, zoteroLink } from '../types';
 import { Dialog, ErrorNote, Loading, Tabs, download, fileName, useAction, useData } from '../ui';
 import { Chosen } from './Chosen';
+import { ObsidianDialog } from './ObsidianNote';
 import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
@@ -251,9 +252,9 @@ function BundleBar({ id, name, onDeleted }: { id: number; name: string; onDelete
 }
 
 function WorkPanel({ id, closed, old, tablet, turn, onChange }: { id: number; closed?: Closed; old?: OldHighlights['works'][number]; tablet: Tablet; turn: number; onChange: () => Promise<void> }) {
-  const { bundles, counts, reading, watchReading, watchReview } = useShared();
+  const { bundles, counts, obsidian, reading, watchReading, watchReview } = useShared();
   const { data: w, error: loadError, reload } = useData(() => api.work(id), [id, counts.citations, reading?.read, turn]);
-  const [confirming, setConfirming] = useState<'delete' | 'reread' | null>(null);
+  const [confirming, setConfirming] = useState<'delete' | 'reread' | 'obsidian' | null>(null);
   const { busy, error, run } = useAction();
   if (!w) return <Loading error={loadError} />;
   const after = async () => { await Promise.all([onChange(), reload()]); };
@@ -275,6 +276,7 @@ function WorkPanel({ id, closed, old, tablet, turn, onChange }: { id: number; cl
       <div className="flex flex-wrap gap-2">
         {w.documents.length > 0 && <a className="btn btn-primary" href={href('leitor', w.id)}>{tr`Abrir no Leitor`}</a>}
         {w.zotero_key && <a className="btn" href={`zotero://select/library/items/${w.zotero_key}`}>{tr`Mostrar no Zotero`}</a>}
+        {obsidian && w.zotero_key && <button className="btn" onClick={() => setConfirming('obsidian')} title={tr`Uma nota no seu cofre, com os destaques que você escolher`}>{tr`Nota no Obsidian…`}</button>}
         {w.cites > 0 && w.people[0]?.id && <a className="btn" href={href('mapas', 'citados', { a: w.people[0].id })}>{tr`Ver no mapa`}</a>}
         <button className="btn" disabled={busy} onClick={() => run(async () => { await api.star(w.id); await after(); })}>{w.starred ? tr`★ Favorita` : tr`☆ Favoritar`}</button>
       </div>
@@ -325,6 +327,7 @@ function WorkPanel({ id, closed, old, tablet, turn, onChange }: { id: number; cl
         {mainPdf?.found && <button className="btn" onClick={() => setConfirming('reread')}>{w.reading_only ? tr`Ler as citações` : tr`Reler as citações`}</button>}
         <button className="btn btn-danger" onClick={() => setConfirming('delete')}>{tr`Excluir do acervo`}</button>
       </div>
+      {confirming === 'obsidian' && <ObsidianDialog work={w.id} onClose={() => setConfirming(null)} />}
       {confirming === 'reread' && (
         <Dialog title={w.reading_only ? tr`Ler as citações?` : tr`Reler as citações?`} onClose={() => setConfirming(null)}>
           <p>{w.reading_only ? tr`O programa procura as notas e as citações no arquivo, e a obra passa a contar nos mapas. Um livro inteiro pode levar alguns minutos.` : tr`As ${w.cites} citações atuais são substituídas pelas de uma nova leitura do arquivo. As que você confirmou ou corrigiu no Leitor ficam como estão, e os trechos usados em hipóteses também.`}</p>
