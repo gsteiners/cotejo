@@ -170,44 +170,56 @@ def read_epub(file: Path) -> Dict[str, Any]:
         raise ValueError("Não consegui ler este EPUB: está danificado ou protegido.") from e
 
 
-def _read(z: zipfile.ZipFile) -> Dict[str, Any]:
-    def text_of(name: str) -> str:
-        if z.getinfo(name).file_size > MAX_FILE:
-            raise ValueError("Não consegui ler este EPUB: um dos arquivos dele é grande demais.")
-        raw = z.read(name)
-        try:
-            return raw.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            return raw.decode("cp1252", "replace")
+def text_of(z: zipfile.ZipFile, name: str) -> str:
+    if z.getinfo(name).file_size > MAX_FILE:
+        raise ValueError("Não consegui ler este EPUB: um dos arquivos dele é grande demais.")
+    raw = z.read(name)
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
 
-    def xml(name: str) -> ElementTree.Element:
-        z.getinfo(name)
-        # A lone & is a common mistake in these files, and it is not worth refusing the book for it.
-        return ElementTree.fromstring(re.sub(rb"&(?!#?\w+;)", b"&amp;", z.read(name)))
 
-    if "META-INF/encryption.xml" in z.namelist() and b"xmlenc#aes" in z.read("META-INF/encryption.xml"):
-        raise ValueError("Não consegui ler este EPUB: está protegido (DRM).")
-    opf_name = next(e.attrib["full-path"] for e in xml("META-INF/container.xml").iter() if e.tag.endswith("rootfile"))
-    opf = xml(opf_name)
+def _xml(z: zipfile.ZipFile, name: str) -> ElementTree.Element:
+    z.getinfo(name)
+    # A lone & is a common mistake in these files, and it is not worth refusing the book for it.
+    return ElementTree.fromstring(re.sub(rb"&(?!#?\w+;)", b"&amp;", z.read(name)))
+
+
+def _package(z: zipfile.ZipFile) -> Tuple[Dict[str, Tuple[str, str, str]], List[str]]:
+    """The files of the book by their ids, each with its properties and its type, and the ones that are its pages, in order."""
+    opf_name = next(e.attrib["full-path"] for e in _xml(z, "META-INF/container.xml").iter() if e.tag.endswith("rootfile"))
+    opf = _xml(z, opf_name)
     base = posixpath.dirname(opf_name)
     manifest = {
         e.attrib["id"]: (posixpath.normpath(posixpath.join(base, unquote(e.attrib["href"]))), e.attrib.get("properties", ""), e.attrib.get("media-type", ""))
         for e in opf.iter()
         if e.tag.endswith("}item")
     }
+    return manifest, [manifest[e.attrib["idref"]][0] for e in opf.iter() if e.tag.endswith("}itemref") and e.attrib.get("idref") in manifest]
+
+
+def spine_of(z: zipfile.ZipFile) -> List[str]:
+    """The files that are the pages of the book, in order."""
+    return _package(z)[1]
+
+
+def _read(z: zipfile.ZipFile) -> Dict[str, Any]:
+    if "META-INF/encryption.xml" in z.namelist() and b"xmlenc#aes" in z.read("META-INF/encryption.xml"):
+        raise ValueError("Não consegui ler este EPUB: está protegido (DRM).")
+    manifest, spine = _package(z)
     names = set(z.namelist())
-    spine = [manifest[e.attrib["idref"]][0] for e in opf.iter() if e.tag.endswith("}itemref") and e.attrib.get("idref") in manifest]
     readers: List[_Reader] = []
     for num, name in enumerate(spine, 1):  # every one counts, as Zotero refers to them by their order
         r = _Reader(num, name)
-        r.feed(text_of(name) if name in names else "")
+        r.feed(text_of(z, name) if name in names else "")
         r.close()
         readers.append(r)
     if not any(r.text for r in readers):
         raise ValueError("Não consegui ler este EPUB: não há texto nele.")
 
     by_name = {r.name: r for r in readers}
-    outline = _outline(manifest, names, text_of, xml, by_name)
+    outline = _outline(z, manifest, names, by_name)
     notes = _notes(readers, by_name)
     for n in notes:
         (page, start), (_, end) = n.marker
@@ -257,7 +269,7 @@ def page_of_cfi(position: str) -> int:
     return int(found[1]) // 2 if found else 0
 
 
-def _outline(manifest: Any, names: Any, text_of: Any, xml: Any, by_name: Dict[str, _Reader]) -> List[Tuple[int, str, int, int]]:
+def _outline(z: zipfile.ZipFile, manifest: Any, names: Any, by_name: Dict[str, _Reader]) -> List[Tuple[int, str, int, int]]:
     """(level, title, page, offset) from the navigation file of EPUB 3 or, failing that, the NCX of EPUB 2."""
     found: List[Tuple[int, str, int, int]] = []
 
@@ -270,7 +282,7 @@ def _outline(manifest: Any, names: Any, text_of: Any, xml: Any, by_name: Dict[st
 
     for name, properties, _ in manifest.values():
         if "nav" in properties.split() and name in names:
-            nav = re.search(r"<nav\b[^>]*(?:epub:type|role)\s*=\s*[\"'](?:doc-)?toc[\"'].*?</nav>", text_of(name), re.S)
+            nav = re.search(r"<nav\b[^>]*(?:epub:type|role)\s*=\s*[\"'](?:doc-)?toc[\"'].*?</nav>", text_of(z, name), re.S)
             level = 0
             for m in re.finditer(r"<(/?)ol\b|<a\b[^>]*href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a>", nav[0] if nav else "", re.S):
                 if m[2] is None:
@@ -290,7 +302,7 @@ def _outline(manifest: Any, names: Any, text_of: Any, xml: Any, by_name: Dict[st
                             add(level, title, name, href)
                             walk(e, level + 1)
 
-                for e in xml(name):
+                for e in _xml(z, name):
                     if e.tag.endswith("}navMap"):
                         walk(e, 1)
     return sorted(found, key=lambda o: (o[2], o[3]))

@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, excerpts, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, epub_pictures, excerpts, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -108,7 +108,7 @@ def _note(row: sqlite3.Row) -> Dict[str, Any]:
 @router.get("/documents/{document_id}/pages/{num}")
 def get_page(document_id: int, num: int) -> Dict[str, Any]:
     """
-    The text of a page and where each word is, or how it is formatted in an EPUB; the user's highlights on it;
+    The text of a page and where each word is, or how it is formatted in an EPUB, and its pictures; the user's highlights on it;
     and the notes that are on it or are called from it.
     """
     _open(document_id)
@@ -138,6 +138,7 @@ def get_page(document_id: int, num: int) -> Dict[str, Any]:
         "text": page.text,
         "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in page.words],
         "format": page.format or None,
+        "pictures": epub_pictures.pictures(file, num, page.text) if file else [],
         "body": [page.body_start, page.body_end],
         "holes": page.holes,
         "notes": notes,
@@ -154,6 +155,18 @@ def get_page_image(document_id: int, num: int, width: int = 1000) -> Response:
     with db_session() as conn:
         file = _pdf(conn, _document(conn, document_id))
     return Response(_or_refuse(lambda: pdf.draw_page(file, num, max(100, width))), media_type="image/jpeg")
+
+
+@router.get("/documents/{document_id}/picture")
+def get_picture(document_id: int, name: str) -> Response:
+    """A picture of an EPUB, by the name of its file in it. One that is a drawing (SVG) may have scripts, which must not run as ours if it is opened alone."""
+    with db_session() as conn:
+        doc = _document(conn, document_id)
+        file = resolve_document(conn, doc)
+    if doc["format"] != "epub" or not file:
+        raise HTTPException(status_code=404, detail="O arquivo não está no caminho indicado." if not file else "Este arquivo não é um EPUB.")
+    data, kind = _or_refuse(lambda: epub_pictures.picture(file, name))
+    return Response(data, media_type=kind, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
 
 
 @router.get("/documents/{document_id}/search")

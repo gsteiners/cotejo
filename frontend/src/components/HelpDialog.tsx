@@ -43,6 +43,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       [tr`Ctrl + roda do mouse`, tr`O mesmo, no ponto em que está o mouse`],
       ['Ctrl + 0', tr`Volta a 100%`],
       [tr`Mouse parado`, tr`No número de uma nota, mostra o texto dela e o que ela cita. O clique vai até a nota`],
+      [tr`Clique`, tr`Em uma figura de EPUB, mostra só ela, em tela cheia. Ali, + e -, ou Ctrl e a roda do mouse, mudam o tamanho, e arrastar a move`],
       ['I', tr`Recorta uma área de uma página de PDF: um mapa, uma tabela, uma gravura. Arraste para desenhar o retângulo, e Esc desiste`],
       [tr`Dois cliques`, tr`Na linha entre dois painéis, voltam ao tamanho padrão`],
     ],

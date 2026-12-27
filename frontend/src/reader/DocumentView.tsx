@@ -1,10 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
-import type { Box, Citation, DocumentInfo, Note, PageContent, PageInfo } from '../types';
+import type { Box, Citation, DocumentInfo, Figure, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { Comments, CommentsShown, Spot } from './Comments';
+import { Enlarged, FigureBox } from './Figures';
 import { PdfPages, Target } from './PdfPages';
 import type { Called } from './Peek';
 import { COLOURS, Point, Range, before, calledAt, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
@@ -76,6 +77,7 @@ function Chapter(props: ViewProps) {
   const [num, setNum] = useState(target?.place[0] || doc.pages[0].page_num);
   const content = usePage(doc.id, num, version);
   const box = useRef<HTMLDivElement>(null);
+  const [enlarged, setEnlarged] = useState<Figure | null>(null);
   useEffect(() => { if (target && doc.pages[target.place[0] - 1]) setNum(target.place[0]); }, [target]);
   useEffect(() => { onPageChange(num); }, [num]);
   const went = useRef<unknown[]>([]);
@@ -142,7 +144,8 @@ function Chapter(props: ViewProps) {
     timer.current = window.setTimeout(() => {
       if (!box.current) return;
       const { top, bottom } = box.current.getBoundingClientRect();
-      const span = [...box.current.querySelectorAll<HTMLElement>('[data-o]')].find((s) => s.getBoundingClientRect().bottom > (top + bottom) / 2);
+      const spans = [...box.current.querySelectorAll<HTMLElement>('[data-o]')];
+      const span = spans.find((s) => s.getBoundingClientRect().bottom > (top + bottom) / 2) ?? spans.at(-1); // after the text there may be pictures
       if (span) leaveAt(doc.id, num, Number(span.dataset.o));
     }, 400);
   };
@@ -151,15 +154,16 @@ function Chapter(props: ViewProps) {
     const next = doc.pages[num - 1 + by];
     return <button className="btn" disabled={!next} onClick={() => setNum(next.page_num)} title={next && nameOf(doc, next)}>{by < 0 ? tr`Capítulo anterior` : tr`Próximo capítulo`}</button>;
   };
-  return (
-    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label={tr`Texto`} onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }} style={THEMES[look.theme].text}>
+  return (<>
+    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label={tr`Texto`} onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }} style={{ ...THEMES[look.theme].text, containerType: 'size' }}>
       <div className="mx-auto px-6 py-6" style={{ fontSize: `${17 * zoom}px`, maxWidth: `${WIDTHS[look.width].rem * zoom}rem` }}>
         <div className="flex justify-between mb-6">{step(-1)}{step(1)}</div>
-        {content?.page_num === num ? <Text {...props} content={content} box={box} /> : <Loading />}
+        {content?.page_num === num ? <Text {...props} content={content} box={box} onFigure={setEnlarged} /> : <Loading />}
         <div className="flex justify-between mt-8">{step(-1)}{step(1)}</div>
       </div>
     </div>
-  );
+    {enlarged && <Enlarged doc={doc.id} figure={enlarged} onClose={() => { setEnlarged(null); box.current?.focus({ preventScroll: true }); }} />}
+  </>);
 }
 
 interface Layer { start: number; end: number; mark?: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean }
@@ -186,9 +190,10 @@ function lineAt(root: HTMLElement, offset: number) {
   return letter.getClientRects()[0] ?? null;
 }
 
-/** The offset of the first letter of the line at a height of the screen or, between two lines, of the next one. */
+/** The offset of the first letter of the line at a height of the screen or, between two lines, of the next one. After all the text, where there may be pictures, it is the last letter. */
 function letterAt(root: HTMLElement, y: number) {
-  const span = [...root.querySelectorAll<HTMLElement>('[data-o]')].find((s) => s.getBoundingClientRect().bottom > y);
+  const spans = [...root.querySelectorAll<HTMLElement>('[data-o]')];
+  const span = spans.find((s) => s.getBoundingClientRect().bottom > y) ?? spans.at(-1);
   const node = span?.firstChild;
   if (!node) return null;
   const upTo = document.createRange();
@@ -216,7 +221,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null> }) {
+function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null>; onFigure: (figure: Figure) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -288,10 +293,12 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
     if (!s?.rangeCount || s.isCollapsed || !root.current!.contains(s.anchorNode) || !root.current!.contains(s.focusNode)) return null;
     const range = s.getRangeAt(0);
     const place = (node: Node, offset: number) => {
-      if (node.nodeType === Node.TEXT_NODE) return Number(node.parentElement!.closest<HTMLElement>('[data-o]')!.dataset.o) + offset;
-      const next = node.childNodes[offset] ?? node;
-      const span = (next instanceof HTMLElement && (next.matches('[data-o]') ? next : next.querySelector<HTMLElement>('[data-o]'))) || null;
-      return span ? Number(span.dataset.o) : content.text.length;
+      const inside = node.nodeType === Node.TEXT_NODE && node.parentElement!.closest<HTMLElement>('[data-o]');
+      if (inside) return Number(inside.dataset.o) + offset;
+      const point = document.createRange(); // beside a picture, or between two paragraphs: it is where the text goes on
+      point.setStart(node, offset);
+      const next = [...root.current!.querySelectorAll<HTMLElement>('[data-o]')].find((s) => point.comparePoint(s, 0) >= 0);
+      return next ? Number(next.dataset.o) : content.text.length;
     };
     let a = place(range.startContainer, range.startOffset);
     let b = place(range.endContainer, range.endOffset);
@@ -349,6 +356,8 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   };
 
   const kindAt = (start: number, end: number) => content.format!.marks.find(([a, b, kind]) => (kind === 'h' || kind === 'quote') && a <= start && end <= b)?.[2];
+  const figure = (f: Figure) => <FigureBox key={`f${content.pictures!.indexOf(f)}`} doc={doc.id} figure={f} light={!!light} onOpen={() => onFigure(f)} />;
+  const large = content.pictures?.filter((f) => !f.inline) ?? [];
   let offset = 0;
   return (
     <div className="relative">
@@ -360,17 +369,21 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
         offset = end + 1;
         const on = layers.filter((l) => l.start < end && l.end > start);
         const breaks = content.format!.breaks.filter(([o]) => o >= start && o < end);
-        const cuts = [...new Set([start, end, ...on.flatMap((l) => [l.start, l.end]), ...breaks.map(([o]) => o), ...ends.flatMap(([, a, b]) => [a, b])].filter((c) => c >= start && c <= end))].sort((a, b) => a - b);
+        const inside = content.pictures?.filter((f) => f.inline && f.at >= start && f.at <= end) ?? [];
+        const cuts = [...new Set([start, end, ...on.flatMap((l) => [l.start, l.end]), ...breaks.map(([o]) => o), ...inside.map((f) => f.at), ...ends.flatMap(([, a, b]) => [a, b])].filter((c) => c >= start && c <= end))].sort((a, b) => a - b);
         const kind = kindAt(start, end);
         const Tag = kind === 'h' ? 'h2' : 'p';
         return (
-          <Tag key={start} data-block className={kind === 'h' ? 'text-[1.25em] font-semibold mt-6 mb-3' : `mb-3 ${kind === 'quote' ? 'ml-6 text-[0.95em]' : ''}`}>
+          <Fragment key={start}>
+          {large.filter((f) => f.at === start && start < content.text.length).map(figure)}
+          <Tag data-block className={kind === 'h' ? 'text-[1.25em] font-semibold mt-6 mb-3' : `mb-3 ${kind === 'quote' ? 'ml-6 text-[0.95em]' : ''}`}>
             {cuts.slice(0, -1).map((a, i) => {
               const over = on.filter((l) => l.start <= a && l.end >= cuts[i + 1]);
               const begins = over.flatMap((l) => (l.mark && l.start === a ? [l.mark] : [])).join(' ');
               const label = breaks.find(([o]) => o === a)?.[1];
               return (
                 <span key={a}>
+                  {inside.filter((f) => f.at === a).map(figure)}
                   {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span className={ends.some(([, start]) => start === a) ? 'relative' : undefined}>
                     <span data-o={a} draggable={(!!onLift && over.some((l) => l.mark === marked)) || undefined} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
@@ -379,9 +392,12 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
                 </span>
               );
             })}
+            {inside.filter((f) => f.at === end).map(figure)}
           </Tag>
+          </Fragment>
         );
       })}
+      {large.filter((f) => f.at >= content.text.length).map(figure)}
     </div>
     {comments && <Comments spots={spots.all} width={spots.width} height={spots.height} room={spots.room} scroller={box} on={comments} marked={marked} />}
     </div>

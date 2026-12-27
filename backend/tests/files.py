@@ -2,7 +2,7 @@
 
 import io
 import zipfile
-from typing import Dict, List, Sequence
+from typing import Dict, List, Optional, Sequence
 
 import pymupdf
 
@@ -77,7 +77,8 @@ def scanned(pdf: bytes, raised: float = 6) -> bytes:
     return doc.tobytes()
 
 
-def epub(chapters: Dict[str, str], toc: Sequence[Sequence[str]] = ()) -> bytes:
+def epub(chapters: Dict[str, str], toc: Sequence[Sequence[str]] = (), more: Optional[Dict[str, bytes]] = None, head: str = "") -> bytes:
+    """`more` has other files, by their names beside the chapters, and `head` goes in the head of every chapter."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w") as z:
         z.writestr("mimetype", "application/epub+zip")
@@ -88,7 +89,9 @@ def epub(chapters: Dict[str, str], toc: Sequence[Sequence[str]] = ()) -> bytes:
         entries = "".join(f'<li><a href="{href}">{title}</a></li>' for title, href in toc)
         z.writestr("O/nav.xhtml", f'<html xmlns:epub="x"><body><nav epub:type="toc"><ol>{entries}</ol></nav></body></html>')
         for n, body in chapters.items():
-            z.writestr(f"O/{n}.xhtml", f'<html xmlns:epub="x"><head><title>x</title></head><body>{body}</body></html>')
+            z.writestr(f"O/{n}.xhtml", f'<html xmlns:epub="x"><head><title>x</title>{head}</head><body>{body}</body></html>')
+        for name, data in (more or {}).items():
+            z.writestr(f"O/{name}", data)
     return out.getvalue()
 
 

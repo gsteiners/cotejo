@@ -225,6 +225,20 @@ export type Box = [x0: number, y0: number, x1: number, y1: number];
 /** A box from the bottom of the page, as Zotero keeps it. */
 export type Area = Box;
 
+/** A picture of an EPUB. */
+export interface Figure {
+  /** The paragraph it comes before, by its offset in the text of the page, or its place in the line when it is `inline`. */
+  at: number;
+  inline: boolean;
+  /** In pixels, 16 to an `em`. */
+  width: number;
+  height: number;
+  /** What the book says that it is, or nothing. */
+  alt: string;
+  /** Its file inside the book. */
+  name: string;
+}
+
 export interface PageContent {
   page_num: number;
   text: string;
@@ -232,6 +246,8 @@ export interface PageContent {
   words: [start: number, end: number, ...box: Box][];
   /** In an EPUB, how the text is formatted. */
   format: { title: string; marks: [start: number, end: number, kind: string][]; breaks: [offset: number, label: string][] } | null;
+  /** Those of an EPUB, in their order. */
+  pictures?: Figure[];
   /** The text without the running head and foot, and the notes that are taken out of it. */
   body?: [start: number, end: number];
   holes?: [start: number, end: number][];

@@ -119,6 +119,8 @@ export const api = {
   chooseHighlight: (key: string, side: 'mine' | 'theirs') => call<Outbox>(`/api/highlight-queue/${key}/choose`, 'POST', { side }),
   giveUpHighlight: (key: string) => call<Outbox>(`/api/highlight-queue/${key}`, 'DELETE'),
   note: (id: number) => call<Note>(`/api/notes/${id}`),
+  /** A picture of an EPUB. */
+  figure: (id: number, name: string) => `/api/documents/${id}/picture?${new URLSearchParams({ name })}`,
   pageImage: (id: number, page: number, width: number) => `/api/documents/${id}/pages/${page}/image?width=${width}`,
   suggestions: (work: number, q: string) => call<Suggestion[]>(`/api/works/${work}/suggestions?${query({ q })}`),
   confirmCitation: (id: number) => call<Correction>(`/api/citations/${id}/confirm`, 'POST'),

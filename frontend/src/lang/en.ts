@@ -1044,6 +1044,16 @@ export const EN: Record<string, string> = {
   'Texto': 'Text',
   'Começo da página impressa': 'Beginning of the printed page',
 
+  // reader/Figures.tsx
+  'Figura': 'Picture',
+  'Ampliar a figura': 'Enlarge the picture',
+  'Não consegui mostrar esta figura.': 'I could not show this picture.',
+  'Diminuir a figura (−, ou Ctrl e a roda do mouse)': 'Make the picture smaller (−, or Ctrl and the mouse wheel)',
+  'Mostrar a figura toda (0)': 'Show the whole picture (0)',
+  'Inteira': 'Whole',
+  'Aumentar a figura (+, ou Ctrl e a roda do mouse)': 'Make the picture larger (+, or Ctrl and the mouse wheel)',
+  'Fechar a figura': 'Close the picture',
+
   // reader/Held.tsx
   'Citações neste destaque ({0})': 'Citations in this highlight ({0})',
   'Notas neste destaque': 'Notes in this highlight',
@@ -1086,6 +1096,7 @@ export const EN: Record<string, string> = {
   'O recorte é pequeno demais. Desenhe um retângulo maior.': 'The crop is too small. Draw a larger rectangle.',
   'Só dá para recortar páginas de PDF.': 'Only pages of a PDF can be cropped.',
   'Um recorte só vai para a nota de leitura quando tem um comentário.': 'A crop only goes to the reading note when it has a comment.',
+  'Em uma figura de EPUB, mostra só ela, em tela cheia. Ali, + e -, ou Ctrl e a roda do mouse, mudam o tamanho, e arrastar a move': 'On a picture of an EPUB, shows it alone, on the whole screen. There, + and -, or Ctrl and the mouse wheel, change its size, and dragging moves it',
   'Recorta uma área de uma página de PDF: um mapa, uma tabela, uma gravura. Arraste para desenhar o retângulo, e Esc desiste': 'Crops an area of a page of a PDF: a map, a table, an engraving. Drag to draw the rectangle, and Esc gives up',
   '{0} × {1} pontos': '{0} × {1} points',
   'Para colar no Excalidraw, com links para voltar ao trecho': 'To paste in Excalidraw, with links back to the passage',
