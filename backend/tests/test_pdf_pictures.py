@@ -1,12 +1,15 @@
 """The figures of a PDF, found by their captions, over invented pages."""
 
 import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import pymupdf
 
 from app import db
-from app.services import pdf_pictures
+from app.services import documents, pdf_pictures, reviewing, tablet
 from app.services.pdf import read_pdf
 from tests import files
 from tests.test_api import client
@@ -205,6 +208,99 @@ class TestFigures(ReaderCase):
         say(table, 400, area={"page": 99, "box": [50, 215, 300, 330]})
         say(table, 400, caption=[5, 3], area={"page": 5, "box": [50, 215, 300, 330]})
         say("c999999", 400, area={"page": 5, "box": [50, 215, 300, 330]})
+
+
+class TestDrawnInTheTablet(ReaderCase):
+    """What the tablet writes in `figures`, beside its requests."""
+
+    def setUp(self):
+        super().setUp()
+        change = mock.patch.object(tablet, "KNOWN", Path(tempfile.mkdtemp(dir=db.DATA_DIR)) / "tablet.json")
+        change.start()
+        self.addCleanup(change.stop)
+        self.read_again(book())
+        with db.db_session() as conn:
+            self.about = {"title": "O palco", "attachment": "", "size": documents.size_of(conn.execute("SELECT * FROM documents WHERE id = ?", (self.doc,)).fetchone())}
+
+    def cite(self, num, words):
+        text = self.text(num)
+        cited = {"document_id": self.doc, "cited_kind": "archive", "cited_author_name": "Museu do Teatro", "cited_title": "O palco"}
+        where = {"start": [num, text.index(words)], "end": [num, text.index(words) + len(words)]}
+        return f"c{self.call('POST', f'/api/works/{self.id}/citations', {**cited, **where})['changed'][0]['id']}"
+
+    def text(self, num):
+        return self.call("GET", f"/api/documents/{self.doc}/pages/{num}")["text"]
+
+    def shown(self, item):
+        found = self.call("POST", "/api/figures", {"ids": [item]}).get(item)
+        return found and [(f["page"], f["box"], f["automatic"]) for f in found["figures"]]
+
+    def said(self, num, words, areas, at, **more):
+        start = self.text(num).index(words)
+        return {"about": self.about, "caption": [[num, start], [num, start + len(words)]], "text": words, "areas": areas and [{"page": p, "box": b} for p, b in areas], "at": f"2099-01-01T{at}:00.000Z", **more}
+
+    def say(self, *figures, status=200):
+        return self.call("POST", "/api/tablet/requests", {"format": 1, "at": "2099-01-02T00:00:00Z", "requests": [], "figures": figures}, status)
+
+    def take(self):
+        done = self.call("POST", "/api/tablet/requests/apply")
+        return done["framed"], done["unplaced"]
+
+    def waits(self):
+        now = self.call("GET", "/api/tablet")
+        return now["figures"], now["figures_nowhere"]
+
+    def test_of_the_two_sides_the_last_one_counts(self):
+        item, words = self.cite(1, CAPTION), CAPTION + "\nAcervo da Sociedade Dramatica."
+        first = self.shown(item)
+        self.assertEqual(self.say(self.said(1, words, [(1, [10, 10, 9999, 90]), (2, [20, 20, 80, 80])], "10:00"))["figures"], 1)
+        self.assertEqual((self.shown(item), self.waits()), (first, (1, 0)), "bringing it changes nothing")
+        self.assertEqual((self.take(), self.waits()), ((1, 0), (0, 0)))
+        self.assertEqual(self.shown(item), [(1, [10, 10, 420, 90], True), (2, [20, 20, 80, 80], True)])
+
+        caption = [1, self.text(1).index(CAPTION)]
+        with mock.patch.object(reviewing, "moment", return_value="2099-01-01T11:00:00.000Z"):
+            self.call("PUT", "/api/figures", {"id": item, "caption": caption, "area": {"page": 1, "box": [50, 50, 100, 100]}})
+        # The tablet says it all again, until a package tells it that it was heard.
+        self.say(self.said(1, words, [(1, [10, 10, 90, 90])], "10:00"))
+        self.assertEqual((self.take(), self.shown(item)[0][1]), ((0, 0), [50, 50, 100, 100]))
+        self.say(self.said(1, words, [], "12:00"))
+        self.assertEqual((self.take(), self.shown(item)), ((1, 0), []))
+        self.say(self.said(1, words, None, "13:00"))
+        self.assertEqual((self.take(), self.shown(item)), ((1, 0), first))
+        # The clock of this computer is behind that of the tablet, and what is done here now is still the last word.
+        self.call("PUT", "/api/figures", {"id": item, "caption": caption, "area": {"page": 1, "box": [50, 50, 100, 100]}})
+        self.assertEqual((self.take(), self.shown(item)[0][1]), ((0, 0), [50, 50, 100, 100]))
+
+    def test_a_passage_that_is_no_caption(self):
+        words = "Tabela 1. Atores da companhia"
+        item = self.cite(5, words)
+        self.say(self.said(5, words, [(5, [50, 215, 300, 330])], "10:00", alone=True))
+        self.assertEqual((self.take(), self.shown(item)), ((1, 0), [(5, [50, 215, 300, 330], False)]))
+        self.say(self.said(5, words, [], "11:00", alone=True))
+        self.assertEqual((self.take(), self.shown(item), self.waits()), ((1, 0), None, (0, 0)))
+
+    def test_one_on_its_side_is_read_as_its_caption(self):
+        item = self.cite(4, "Os teatros da cidade")
+        found = self.call("POST", "/api/figures", {"ids": [item]})[item]["figures"][0]
+        self.say(self.said(4, self.text(4)[slice(*found["caption"])], [(4, [80, 100, 300, 300])], "10:00"))
+        self.take()
+        self.assertEqual(self.call("POST", "/api/figures", {"ids": [item]})[item]["figures"][0]["turn"], found["turn"])
+
+    def test_it_is_put_where_its_caption_is_now(self):
+        words = "Tabela 1. Atores da companhia"
+        item, moved = self.cite(5, words), self.said(5, words, [(5, [50, 215, 300, 330])], "10:00", alone=True)
+        moved["caption"] = [[n, at - 7] for n, at in moved["caption"]]
+        gone = {**self.said(5, words, [(5, [50, 215, 300, 330])], "10:01"), "text": "Tabela 9. Outra coisa"}
+        away = {**moved, "about": {**self.about, "attachment": "ELSEWHER"}}
+        self.assertEqual(self.say(moved, gone, away)["figures_nowhere"], 1)
+        self.assertEqual((self.waits(), self.take(), self.waits()), ((2, 1), (1, 1), (0, 1)))
+        self.assertEqual(self.shown(item), [(5, [50, 215, 300, 330], False)])
+
+    def test_one_that_is_not_as_it_should_is_refused(self):
+        good = self.said(1, CAPTION, [(1, [10, 10, 90, 90])], "10:00")
+        for bad in ({"at": "ontem"}, {"areas": [{"page": 1, "box": [1, 2, 3]}]}, {"text": ""}):
+            self.say({**good, **bad}, status=400)
 
 
 if __name__ == "__main__":

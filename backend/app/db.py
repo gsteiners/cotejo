@@ -254,6 +254,21 @@ CREATE TABLE IF NOT EXISTS figure_areas (
 
 CREATE INDEX IF NOT EXISTS idx_figure_areas ON figure_areas(document_id, start_page);
 
+-- When the user last said where the figure of a caption is, here or in the tablet, of which the last word counts. It is apart from figure_areas, as
+-- going back to the figure that the program finds leaves nothing there.
+CREATE TABLE IF NOT EXISTS figure_dates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    start_page INTEGER NOT NULL, -- the caption, as in figure_areas
+    start_pos INTEGER NOT NULL,
+    end_page INTEGER NOT NULL,
+    end_pos INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    at TEXT NOT NULL -- in UTC, as the tablet writes it
+);
+
+CREATE INDEX IF NOT EXISTS idx_figure_dates ON figure_dates(document_id, start_page);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

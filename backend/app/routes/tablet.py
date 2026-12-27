@@ -71,8 +71,9 @@ def bring_requests(said: Dict[str, Any]) -> Dict[str, Any]:
 def apply_requests() -> Dict[str, Any]:
     with db_session() as conn:
         kept = highlights.review_as_said(conn, tablet.asked().get("kept", ()))
+        framed = tablet_requests.frame(conn, tablet.asked())
         applied = tablet_requests.apply(conn, tablet.asked())
-    return {**get_requests(), "applied": applied, "reviewed": kept}
+    return {**get_requests(), "applied": applied, "reviewed": kept, **framed}
 
 
 @router.post("/requests/{request_id}/choose")

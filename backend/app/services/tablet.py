@@ -144,7 +144,7 @@ def status(conn: sqlite3.Connection) -> Row:
     return {
         "tool": TOOL.is_file(), "looked_at": known["looked_at"], "told_at": _local(known["tablet"]["at"]) if known["tablet"] else "",
         "works": works, "used": sum(b["bytes"] for b in known["koofr"]), "progress": progress(),
-        "asked": tablet_requests.waiting(conn, asked()), "kept": len(reviewing.news(conn, asked().get("kept", ()))),
+        "asked": tablet_requests.waiting(conn, asked()), "kept": len(reviewing.news(conn, asked().get("kept", ()))), **tablet_requests.framed(conn, asked()),
     }
 
 

@@ -10,6 +10,9 @@ finds go from one page to the next, through the caption of a figure that has not
 In a PDF the user may say where the figure is, draw one that was not found, as a table or one whose caption has no label, or take it off (`change`).
 That is kept in `figure_areas`, by the place of the caption and not by the highlight, so the highlight and the citation of one caption have the same
 figure. Without a caption that the program knows, it is the passage that stands for one, and then the figure is only of what is mostly that passage.
+
+The same may be said in the tablet (`take`), which says it by the caption, as the ids of citations change. Of the two sides the last word counts, so
+`figure_dates` has when each caption was last spoken of.
 """
 
 import json
@@ -18,7 +21,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from app.services import epub_pictures, held, highlights, pdf_pictures
+from app.services import epub_pictures, held, highlights, pdf_pictures, reviewing
 from app.services.documents import resolve_document
 from app.services.epub import page_of_cfi
 from app.services.epub_pictures import LABELLED
@@ -123,13 +126,62 @@ def change(
         drawn = [d for d, a in zip(drawn, mine) if part and a["id"] != part]
     if not drawn and labelled and not automatic:
         drawn = [(start[0], "", 0)]
+    _keep(conn, doc["id"], start, end, labelled, mine, drawn, reviewing.moment())
+    return of(conn, [item])
+
+
+def said_at(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, text: str) -> str:
+    """When something was last said of the figure of a caption, which the tablet has here with this text; empty if nothing was."""
+    place = _located(conn, document_id, start, end, text) or (start, end)
+    return max((d["at"] for d in dates(conn, document_id) if d["text"] == text and _span(d) == place), default="")
+
+
+def take(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, text: str, alone: bool, areas: Optional[Sequence[Tuple[int, Sequence[float]]]], at: str) -> bool:
+    """
+    What was said in the tablet of the figure of a caption, in the place of what there is: its areas, none if it was taken off, or None for the one that
+    the program finds. `alone` is of a passage that is no caption to it. False is that it has no place here, as in another file; it is noted all the same,
+    for the tablet to forget it.
+    """
+    place, drawn = _located(conn, document_id, start, end, text), []
+    try:
+        if place:
+            drawn = [(num, json.dumps(box), turn) for num, box, turn in (_drawing(conn, document_id, *place, area) for area in areas or ())]
+    except ValueError:
+        place = None
+    if not place:
+        _date(conn, document_id, start, end, text, at)
+        return False
+    mine = [a for a in _areas(conn, document_id, [place[0][0]]) if _span(a) == place]
+    labelled = mine[0]["labelled"] if mine else int(not alone)
+    if areas is not None and not drawn and labelled:
+        drawn = [(place[0][0], "", 0)]
+    _keep(conn, document_id, *place, labelled, mine, drawn, at)
+    return True
+
+
+def _keep(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, labelled: int, mine: Sequence[Dict[str, Any]], drawn: Sequence[Tuple[int, str, int]], at: str) -> None:
+    """Puts what is said now of a caption in the place of what was (`mine`)."""
     conn.executemany("DELETE FROM figure_areas WHERE id = ?", [(a["id"],) for a in mine])
-    text = _text(conn, doc["id"], start, end)
+    text = _text(conn, document_id, start, end)
     conn.executemany(
         "INSERT INTO figure_areas (document_id, start_page, start_pos, end_page, end_pos, text, labelled, page_num, box_json, turn) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        [(doc["id"], *start, *end, text, labelled, *d) for d in drawn],
+        [(document_id, *start, *end, text, labelled, *d) for d in drawn],
     )
-    return of(conn, [item])
+    _date(conn, document_id, start, end, text, at)
+
+
+def _date(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, text: str, at: str) -> None:
+    known = [d for d in dates(conn, document_id) if d["text"] == text and _span(d) == (start, end)]
+    conn.executemany("DELETE FROM figure_dates WHERE id = ?", [(d["id"],) for d in known])
+    # Never earlier than what is known, as the clock of the tablet may be ahead: it would take its own word for the last one.
+    conn.execute(
+        "INSERT INTO figure_dates (document_id, start_page, start_pos, end_page, end_pos, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (document_id, *start, *end, text, max([at, *(d["at"] for d in known)])),
+    )
+
+
+def _span(row: Dict[str, Any]) -> Tuple[Position, Position]:
+    return (row["start_page"], row["start_pos"]), (row["end_page"], row["end_pos"])
 
 
 def _drawing(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, area: Tuple[int, Sequence[float]]) -> Tuple[int, List[float], int]:
@@ -166,19 +218,34 @@ def _text(conn: sqlite3.Connection, document_id: int, start: Position, end: Posi
 
 
 def _areas(conn: sqlite3.Connection, document_id: int, near: Iterable[int]) -> List[Dict[str, Any]]:
-    """What the user said of the figures with a caption in these pages, each where its caption is now: a new file in the place of the old one may have it a little off."""
-    found = []
+    """What the user said of the figures with a caption in these pages, each where its caption is now."""
     rows = conn.execute("SELECT * FROM figure_areas WHERE document_id = ? AND start_page IN (SELECT value FROM json_each(?)) ORDER BY id", (document_id, json.dumps(sorted(near)))).fetchall()
-    for row in rows:
-        area, start, end = dict(row), (row["start_page"], row["start_pos"]), (row["end_page"], row["end_pos"])
-        if _text(conn, document_id, start, end) != area["text"]:
-            page = next(iter(load_pages(conn, document_id, start[0], start[0])), None)
-            at = page.text.find(area["text"]) if page and start[0] == end[0] else -1
-            if at < 0:
-                continue
-            area.update(start_pos=at, end_pos=at + len(area["text"]))
-        found.append(area)
+    return [area for area, placed in _moved(conn, document_id, rows) if placed]
+
+
+def dates(conn: sqlite3.Connection, document_id: int) -> List[Dict[str, Any]]:
+    """The captions of a file of whose figures the user said something, and when. One that is not in the text any more is where it was."""
+    return [d for d, _ in _moved(conn, document_id, conn.execute("SELECT * FROM figure_dates WHERE document_id = ? ORDER BY id", (document_id,)).fetchall())]
+
+
+def _moved(conn: sqlite3.Connection, document_id: int, rows: Sequence[sqlite3.Row]) -> List[Tuple[Dict[str, Any], bool]]:
+    """Each of these rows with the place of its caption now, and whether it has one."""
+    found = []
+    for row in map(dict, rows):
+        place = _located(conn, document_id, *_span(row), row["text"])
+        if place:
+            row.update(start_pos=place[0][1], end_pos=place[1][1])
+        found.append((row, bool(place)))
     return found
+
+
+def _located(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, text: str) -> Optional[Tuple[Position, Position]]:
+    """Where a caption is now: a new file in the place of the old one may have it a little off."""
+    if _text(conn, document_id, start, end) == text:
+        return start, end
+    page = next(iter(load_pages(conn, document_id, start[0], start[0])), None)
+    at = page.text.find(text) if page and start[0] == end[0] else -1
+    return ((start[0], at), (start[0], at + len(text))) if at >= 0 else None
 
 
 def _common(pages: Dict[int, Page], start: Position, end: Position, first: Position, last: Position) -> int:

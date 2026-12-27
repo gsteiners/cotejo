@@ -15,7 +15,8 @@ change is a new request, and the one before it is taken back: here the citation 
 cannot be undone, and the user chooses between the two.
 
 The file also has, in `kept`, the old highlights that the user said there to leave as they are, or no longer. That is only a mark: it asks nothing,
-and goes to `highlights.review_as_said` with the rest.
+and goes to `highlights.review_as_said` with the rest. And it has, in `figures`, where the user drew the figures there, by their captions: the last
+word counts, there or here (`figures.take`), and nothing is asked either.
 
 `tablet_requests` has those that were dealt with. They go in the next package of the work, and the tablet forgets them (`pack/bundle.py`
 of the reader). One that the user took back there after sending it comes as `withdrawn`: what it did here is undone.
@@ -27,9 +28,9 @@ from datetime import datetime
 from difflib import SequenceMatcher
 from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
-from app.services import corrections, reviewing
+from app.services import corrections, figures, reviewing
 from app.services.documents import size_of
 
 Row = Dict[str, Any]
@@ -95,12 +96,31 @@ class Request(BaseModel):
     withdrawn: bool = False
 
 
+MOMENT = r"^\d{4}-\d\d-\d\dT[\d:.]+Z$"
+
+
 class Kept(BaseModel):
     """Whether an old highlight stays as it is, by its key in Zotero."""
 
     key: str = Field(pattern=r"^[A-Z0-9]{8}$")
     kept: bool
-    at: str = Field(pattern=r"^\d{4}-\d\d-\d\dT[\d:.]+Z$")
+    at: str = Field(pattern=MOMENT)
+
+
+class Area(BaseModel):
+    page: int = Field(ge=1)
+    box: Tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat]
+
+
+class Framed(BaseModel):
+    """Where the figure of a caption is in a PDF: in no area if it was taken off, and None is where the program finds it."""
+
+    about: About
+    caption: Tuple[Tuple[int, int], Tuple[int, int]]
+    text: str = Field(min_length=1, max_length=corrections.MAX_PASSAGE)
+    alone: bool = False  # it is a passage that is no caption to the program
+    areas: Optional[List[Area]] = Field(max_length=100)
+    at: str = Field(pattern=MOMENT)
 
 
 def _whole(r: Request) -> bool:
@@ -119,11 +139,12 @@ def understood(said: Any) -> Row:
             raise ValueError
         requests = [Request.model_validate(r) for r in said["requests"]]
         kept = [Kept.model_validate(k) for k in said.get("kept") or []]
+        framed = [Framed.model_validate(f) for f in said.get("figures") or []]
         if not all(map(_whole, requests)):
             raise ValueError
     except (ValidationError, ValueError):
         raise ValueError("As correções do tablet são de outra versão do leitor. Atualize-o, ou o Cotejo.") from None
-    return {"at": str(said.get("at", "")), "requests": [r.model_dump() for r in requests], "kept": [k.model_dump() for k in kept]}
+    return {"at": str(said.get("at", "")), "requests": [r.model_dump() for r in requests], "kept": [k.model_dump() for k in kept], "figures": [f.model_dump() for f in framed]}
 
 
 # --------------------------------------------------------------------------- finding what a request is about
@@ -290,14 +311,19 @@ class _Plan:
 
 
 def _works(conn: sqlite3.Connection) -> List[Row]:
-    return [{"work_id": d["work_id"], "zotero_key": d["zotero_key"], "size": size_of(d)} for d in conn.execute("SELECT * FROM documents WHERE is_main = 1 AND format IN ('pdf', 'epub')")]
+    return [{"work_id": d["work_id"], "document_id": d["id"], "format": d["format"], "zotero_key": d["zotero_key"], "size": size_of(d)} for d in conn.execute("SELECT * FROM documents WHERE is_main = 1 AND format IN ('pdf', 'epub')")]
+
+
+def _file_of(works: Sequence[Row], about: About) -> Optional[Row]:
+    """The main file of a work, by its key in Zotero or, if it did not come from there, by its size."""
+    if about.attachment:
+        return next((w for w in works if w["zotero_key"] == about.attachment), None)
+    return next((w for w in works if not w["zotero_key"] and w["size"] == about.size), None)
 
 
 def _work_of(works: Sequence[Row], about: About) -> Optional[int]:
-    """The work whose file it is, by its key in Zotero or, if it did not come from there, by its size."""
-    if about.attachment:
-        return next((w["work_id"] for w in works if w["zotero_key"] == about.attachment), None)
-    return next((w["work_id"] for w in works if not w["zotero_key"] and w["size"] == about.size), None)
+    file = _file_of(works, about)
+    return file["work_id"] if file else None
 
 
 def _kept(conn: sqlite3.Connection) -> Dict[str, Row]:
@@ -373,6 +399,34 @@ def _take_back(conn: sqlite3.Connection, request: Request, edit_id: int) -> None
         corrections.resize_as(conn, was["id"], (was["start_page"], was["start_pos"]), (was["end_page"], was["end_pos"]), was["quote_passage"])
 
 
+def _framed(conn: sqlite3.Connection, said: Row) -> List[Tuple[Framed, Optional[int]]]:
+    """What was said there of the figures later than anything said here, in that order, each with its file, or none if it is not here."""
+    asked = sorted((Framed.model_validate(f) for f in said.get("figures", ())), key=lambda f: f.at)
+    works, found = _works(conn) if asked else [], []
+    for f in asked:
+        file = _file_of(works, f.about)
+        if not file:
+            found.append((f, None))
+        elif file["format"] == "pdf" and f.at > figures.said_at(conn, file["document_id"], *f.caption, f.text):
+            found.append((f, file["document_id"]))
+    return found
+
+
+def framed(conn: sqlite3.Connection, said: Row) -> Dict[str, int]:
+    """How many figures were adjusted there that are not so here yet, and how many are of files that are not here."""
+    all_ = _framed(conn, said)
+    return {"figures": sum(bool(d) for _, d in all_), "figures_nowhere": sum(not d for _, d in all_)}
+
+
+def frame(conn: sqlite3.Connection, said: Row) -> Dict[str, int]:
+    """Has the figures here as they were left there. Gives how many, and how many have a caption that is not in the text any more."""
+    done = [
+        figures.take(conn, document_id, *f.caption, f.text, f.alone, None if f.areas is None else [(a.page, a.box) for a in f.areas], f.at)
+        for f, document_id in _framed(conn, said) if document_id
+    ]
+    return {"framed": sum(done), "unplaced": len(done) - sum(done)}
+
+
 SHOWN = 5
 
 
@@ -380,7 +434,7 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
     """
     `items` are the requests to deal with, each `ready` to be carried out, to `undo` as the user took it back, to `choose` as the citation is not
     as it was, or of a work that is `nowhere` here. `done` are the last ones carried out and still in force, and `kept` how many old highlights
-    have something said of them there that is not known here.
+    have something said of them there that is not known here, as `figures` has of the figures.
     """
     items = []
     for request, work_id, state, plan, problem in _pending(conn, said["requests"]):
@@ -410,7 +464,7 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
             **{k: r[k] for k in ("id", "at", "edit_id", "work_id", "book")}, "what": r["action"], "count": len(before) or 1,
             "event_id": after[0]["id"] if after else None, "was": _row((before or after)[0]), "now": _row(after[0]) if after else None,
         })
-    return {"at": said["at"], "items": items, "done": done, "kept": len(reviewing.news(conn, said.get("kept", ())))}
+    return {"at": said["at"], "items": items, "done": done, "kept": len(reviewing.news(conn, said.get("kept", ()))), **framed(conn, said)}
 
 
 def waiting(conn: sqlite3.Connection, said: Row) -> int:

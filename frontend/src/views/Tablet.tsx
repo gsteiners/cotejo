@@ -3,6 +3,7 @@ import { useShared } from '../App';
 import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { times } from '../maps/shared';
+import { figuresChanged } from '../reader/Captioned';
 import { href } from '../route';
 import { announce } from '../sync';
 import type { Tablet as Found, TabletAction, TabletState, TabletWork } from '../types';
@@ -45,15 +46,16 @@ export function useTablet(quiet = false) {
     setCame('');
     looked = Date.now();
     let now = await api.lookTablet();
-    let [applied, reviewed] = [0, 0];
-    if (now.asked || now.kept) {
-      ({ applied = 0, reviewed = 0 } = await api.applyTabletRequests());
+    let [applied, reviewed, framed, unplaced] = [0, 0, 0, 0];
+    if (now.asked || now.kept || now.figures) {
+      ({ applied = 0, reviewed = 0, framed = 0, unplaced = 0 } = await api.applyTabletRequests());
       now = await api.tablet();
       if (applied) announce({ what: 'citations' });
       if (reviewed) announce({ what: 'marks' });
+      if (framed) figuresChanged();
     }
     set(now);
-    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && !reviewed && tr`O tablet não tinha correções novas.`, reviewed && `${times(reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`].filter(Boolean).join(' '));
+    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && !reviewed && !framed && !unplaced && tr`O tablet não tinha correções novas.`, reviewed && `${times(reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, ...figuresSaid(framed, unplaced), now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`].filter(Boolean).join(' '));
     if (applied) await refresh();
     if (now.works.some((w) => w.sent_at)) set({ ...now, progress: await api.startTablet('update', []) });
   });
@@ -66,6 +68,12 @@ export function useTablet(quiet = false) {
   const start = (action: TabletAction, works: number[] = []) => doing.run(async () => { const progress = await api.startTablet(action, works); if (data) set({ ...data, progress }); });
   return { data, error, running, reload, sync, came, looking: asking.busy, failed: asking.error, start, busy: doing.busy || running, problem: doing.error || (!running && data?.progress.error) || (quiet ? '' : asking.error) };
 }
+
+/** What became of the figures adjusted there, in words. */
+export const figuresSaid = (framed = 0, unplaced = 0) => [
+  framed && `${times(framed, tr`figura ajustada no tablet`, tr`figuras ajustadas no tablet`)}.`,
+  unplaced && tr`${times(unplaced, tr`figura ajustada no tablet ficou de fora`, tr`figuras ajustadas no tablet ficaram de fora`)}: a legenda não está mais no texto do livro.`,
+];
 
 /** The button that brings what was corrected in the tablet, for the screens that are not of the tablet. */
 export function TabletSync({ tablet }: { tablet: Tablet }) {
