@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { IconButton } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { AiSuggestion, BareNote, Citation, Cited, pageLabel } from '../types';
@@ -40,7 +41,7 @@ export function Held({ work, citations, bare, suggestions, same, busy, onConfirm
                 {!c.review && suggestions.has(c.id) && <p className="text-muted">{tr`A IA leu outra coisa aqui.`} <a className="link" href={href('leitor', work, { c: c.id })}>{tr`Ver`}</a></p>}
                 <p className="flex flex-wrap items-center gap-1.5">
                   {c.review ? <span className="text-muted mr-1">{tr`Conferida`}</span> : <button className="btn btn-primary" disabled={busy} onClick={() => onConfirm(c)}>{tr`Confirmar`}</button>}
-                  <button className="btn" disabled={busy} onClick={() => setEditing(`c${c.id}`)}>{tr`Corrigir`}</button>
+                  <IconButton picture="pencil" name={tr`Corrigir`} disabled={busy} onClick={() => setEditing(`c${c.id}`)} />
                   <button className="btn btn-danger" disabled={busy} onClick={() => onReject(c)}>{tr`Não é citação`}</button>
                 </p>
               </>

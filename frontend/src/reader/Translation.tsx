@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { CloseButton } from '../icons';
 import { LANG, tr } from '../lang';
 import { LANGUAGES, Translation as Translated } from '../types';
 import { ErrorNote, useData } from '../ui';
@@ -98,7 +99,7 @@ export function Translation({ doc, range, view, onClose }: { doc: number; range:
           {!target && <option value="" />}
           {Object.entries(LANGUAGES).map(([k, name]) => <option key={k} value={k}>{name}</option>)}
         </select>
-        <button className="btn" onClick={onClose} aria-label={tr`Fechar a tradução`} title={tr`Fechar (Esc)`}>×</button>
+        <CloseButton name={tr`Fechar a tradução (Esc)`} onClick={onClose} />
       </div>
       <div aria-live="polite" className="overflow-y-auto max-h-[40vh]">
         {loading ? <p className="text-muted">{tr`Traduzindo…`}{slow && <span className="block text-xs mt-1">{tr`Com o Ollama, a primeira vez demora mais, enquanto o modelo abre.`}</span>}</p>

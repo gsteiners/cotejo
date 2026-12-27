@@ -5,6 +5,7 @@ import { Command, EditorState, Transaction } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { Refused, api } from '../api';
 import { useShared } from '../App';
+import { Picture, named } from '../icons';
 import { LOCALE, tr } from '../lang';
 import { href } from '../route';
 import { announce, useChanges } from '../sync';
@@ -368,7 +369,7 @@ function Editor({ note, onFollow }: { note: Note; onFollow: (address: string) =>
   };
   const button = (name: string, picture: ReactNode, pressed: boolean, onClick: () => void) => (
     // The editor must not lose what is selected in it.
-    <button className="btn min-w-7 px-1.5" aria-label={name} title={name} aria-pressed={pressed} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{picture}</button>
+    <button className="btn btn-icon" {...named(name)} aria-pressed={pressed} onMouseDown={(e) => e.preventDefault()} onClick={onClick}>{picture}</button>
   );
   const block = blockAt(state);
   return (
@@ -384,10 +385,10 @@ function Editor({ note, onFollow }: { note: Note; onFollow: (address: string) =>
           </select>
           {button(tr`Negrito (Ctrl+B)`, <b>{tr`N##negrito`}</b>, hasMark(state, 'strong'), () => run(toggleMark(schema.marks.strong)))}
           {button(tr`Itálico (Ctrl+I)`, <i className="font-serif">I</i>, hasMark(state, 'em'), () => run(toggleMark(schema.marks.em)))}
-          {button(tr`Lista`, '•', isInside(state, 'bullet_list'), () => list('bullet_list'))}
+          {button(tr`Lista`, <Picture name="list" />, isInside(state, 'bullet_list'), () => list('bullet_list'))}
           {button(tr`Lista numerada`, '1.', isInside(state, 'ordered_list'), () => list('ordered_list'))}
           {button(tr`Citação em bloco`, '❝', isInside(state, 'blockquote'), () => run(isInside(state, 'blockquote') ? lift : wrapIn(schema.nodes.blockquote)))}
-          {button(tr`Link`, tr`Link`, link != null || hasMark(state, 'link'), () => (link == null ? openLink() : closeLink()))}
+          {button(tr`Link`, <Picture name="link" />, link != null || hasMark(state, 'link'), () => (link == null ? openLink() : closeLink()))}
         </div>
         {link != null && (
           <form className="flex gap-1.5 mt-2" onSubmit={(e) => { e.preventDefault(); keepLink(); }}>

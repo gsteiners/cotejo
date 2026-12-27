@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { Row } from '../csv';
+import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { Marks } from '../maps/Heat';
 import { GREY, PALETTE } from '../maps/Network';
@@ -207,7 +208,7 @@ function OneWork({ work: w, data, chapter }: { work: SupportWork; data: Rests; c
   const places = w.places.filter((p) => !chapter || p.chapter === chapter);
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{named(w, 200)}</h2>
       <p className="text-muted text-xs mt-1">{[w.place !== 'source' && w.author, times(places.length), !chapter && w.quotes > 0 && tr`${w.quotes} entre aspas`, PLACES[w.place]].filter(Boolean).join(' · ')}{w.work_id && <> · <a className="link" href={href('leitor', w.work_id)}>{tr`abrir`}</a></>}</p>
       <ByChapter places={places} chapters={data.chapters} />
@@ -221,7 +222,7 @@ function OneGroup({ id, label, data, count, chapter, color }: { id: string; labe
   const left = data.unused.find((g) => g.key === id);
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title flex items-center gap-2"><span className="w-3 h-3 rounded-sm shrink-0" style={{ background: color }} />{label}</h2>
       <p className="text-muted text-xs mt-1">{tr`${times(used.reduce((n, w) => n + count(w), 0))} de ${times(used.length, id === 'fontes' ? tr`fonte` : tr`obra`, id === 'fontes' ? tr`fontes` : tr`obras`)}${chapter ? tr`, neste capítulo` : ''}`}</p>
       <ul className="mt-3 text-xs">{used.map((w) => <li key={w.key} className="border-t border-line"><button className="row flex w-full gap-3 text-left py-1.5 px-1 rounded-none" onClick={() => choose(`o\n${w.key}`)}><span className="flex-1">{w.place !== 'source' && w.author && <span className="text-muted">{surname(w.author.split(';')[0])}, </span>}{named(w, 100)}</span><span className="tabular-nums">{count(w)}</span></button></li>)}</ul>

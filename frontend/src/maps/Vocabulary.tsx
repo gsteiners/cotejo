@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { listed, Row } from '../csv';
+import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
 import { href } from '../route';
 import { MapWork, pageLabel, Tried, Vocabulary as Counted, VocabularyBy, VocabularyEntry, VocabularyKind, yearLabel } from '../types';
@@ -104,7 +105,7 @@ function Table({ data, relative, onEdit }: { data: Shown; relative: boolean; onE
     where={column && (by === 'work' ? null : column.label)} total={column ? value(row, column).n : rows.find((r) => r.entry === row)!.total} onEdit={() => onEdit(row)} />
     : column ? (
       <>
-        <button className="btn float-right ml-2" onClick={() => at.choose(null)}>{tr`Fechar`}</button>
+        <CloseButton className="float-right ml-2" onClick={() => at.choose(null)} />
         <h2 className="title">{cut(column.label, 160)}</h2>
         <p className="text-muted text-xs mt-1 mb-3">{tr`${number(column.words)} palavras contadas`}</p>
         {rows.map(({ entry }) => ({ entry, ...value(entry, column) })).filter((x) => x.n).sort((a, b) => b.n - a.n).map(({ entry, n, rate }) => (
@@ -150,7 +151,7 @@ function OfEntry({ entry, works, where, total, notes, onEdit }: { entry: Vocabul
   const sorted = [...works].sort((a, b) => entry.counts[b.id] - entry.counts[a.id]);
   return (
     <>
-      <div className="float-right ml-2 flex gap-2"><button className="btn" onClick={onEdit}>{tr`Editar`}</button><button className="btn" onClick={() => choose(null)}>{tr`Fechar`}</button></div>
+      <div className="float-right ml-2 flex gap-2"><button className="btn" onClick={onEdit}>{tr`Editar`}</button><CloseButton onClick={() => choose(null)} /></div>
       <h2 className="title">{entry.name}</h2>
       <p className="text-muted text-xs mt-1">{found(total)}{works.length === 1 ? '' : tr` em ${times(works.length, tr`obra`, tr`obras`)}`}{where && <> · {where}</>}</p>
       {works.length !== 1 && (

@@ -1,6 +1,7 @@
 import { DependencyList, ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { CloseButton, Picture, PictureName, named } from './icons';
 import { tr } from './lang';
 import { STANCES } from './types';
 
@@ -70,7 +71,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
       <div className="p-5">
         <div className="flex items-center mb-4">
           <h2 className="title flex-1">{title}</h2>
-          <button className="btn" onClick={() => ref.current!.close()}>{tr`Fechar`}</button>
+          <CloseButton onClick={() => ref.current!.close()} />
         </div>
         {children}
       </div>
@@ -78,7 +79,17 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   );
 }
 
-export function Tabs<T extends string>({ value, options, onChange }: { value: T; options: Record<T, string>; onChange: (v: T) => void }) {
+/** With `pictures`, where there is little room: only the tab that is open is written, and the others are a picture and how many there are. */
+export function Tabs<T extends string>({ value, options, pictures, onChange }: { value: T; options: Record<T, string>; pictures?: Record<T, [PictureName, count?: number]>; onChange: (v: T) => void }) {
+  if (pictures) return (
+    <div role="tablist" className="flex gap-0.5">
+      {(Object.keys(options) as T[]).map((k) => (
+        <button key={k} role="tab" aria-selected={k === value} className={`tab flex items-center gap-1 px-1.5 text-xs tabular-nums ${k === value ? 'min-w-0' : 'shrink-0'}`} {...named(pictures[k][1] == null ? options[k] : `${options[k]} (${pictures[k][1]})`)} onClick={() => onChange(k)}>
+          <Picture name={pictures[k][0]} />{k === value && <span className="truncate">{options[k]}</span>}{pictures[k][1]}
+        </button>
+      ))}
+    </div>
+  );
   return (
     <div role="tablist" className="flex flex-wrap gap-1">
       {(Object.keys(options) as T[]).map((k) => (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { CloseButton, IconButton } from '../icons';
 import { tr } from '../lang';
 import { go, useRoute } from '../route';
 import type { FoundHit } from '../types';
@@ -37,10 +38,10 @@ export function Trail({ trail, page, onClose }: { trail: Trailed; page: number; 
     <div className="flex flex-wrap items-center gap-2 px-3 py-1.5 border-b border-line text-xs" role="group" aria-label={tr`Trechos da busca`}>
       <a className="link" href={trail.back}>{tr`← Voltar à busca`}</a>
       <span className="text-muted truncate max-w-72">“{trail.asked.q}”</span>
-      <button className="btn py-0.5" disabled={!hits.length} onClick={() => step(-1)} title="Shift+F3">{tr`Anterior`}</button>
+      <IconButton picture="up" name={tr`Trecho anterior (Shift+F3)`} disabled={!hits.length} onClick={() => step(-1)} />
       <span className="tabular-nums" role="status">{!data ? tr`Buscando…` : here >= 0 ? tr`Trecho ${here + 1} de ${hits.length}` : hits.length === 1 ? tr`1 trecho` : tr`${hits.length} trechos`}</span>
-      <button className="btn py-0.5" disabled={!hits.length} onClick={() => step(1)} title="F3">{tr`Próximo`}</button>
-      <button className="btn py-0.5 ml-auto" onClick={() => { forgetTrail(); onClose(); }} aria-label={tr`Fechar os trechos da busca`} title={tr`Fechar`}>✕</button>
+      <IconButton picture="down" name={tr`Próximo trecho (F3)`} disabled={!hits.length} onClick={() => step(1)} />
+      <CloseButton name={tr`Fechar os trechos da busca`} className="ml-auto" onClick={() => { forgetTrail(); onClose(); }} />
     </div>
   );
 }

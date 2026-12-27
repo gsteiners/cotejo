@@ -4,6 +4,7 @@ import { useShared } from '../App';
 import { CodeChoice } from '../codes/CodeChoice';
 import { useCodeDrop } from '../codes/drop';
 import { Chip, above, find, hasCodes, isCode, isEssential, keyOf, keysOf, pathOf } from '../codes/shared';
+import { IconButton, Picture } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
@@ -145,7 +146,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
                 {(standing.inside > 0 || filter.review === 'inside') && <option value="inside">{tr`Dentro do PDF (${standing.inside})`}</option>}
               </select>
             )}
-            {(essential > 0 || filter.essential) && <button className="btn" aria-pressed={filter.essential} onClick={() => onFilter({ ...filter, essential: !filter.essential })}>{tr`★ Só essenciais (${essential})`}</button>}
+            {(essential > 0 || filter.essential) && <IconButton picture="star" full={filter.essential} name={tr`Só essenciais (${essential})`} pressed={filter.essential} onClick={() => onFilter({ ...filter, essential: !filter.essential })}>{essential}</IconButton>}
           </div>
         )}
         {(inDrawings > 0 || filter.drawn) && (
@@ -172,25 +173,25 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
         <div className="flex flex-wrap gap-1.5 items-center">
           {chosen.length ? (
             <>
-              <button className="btn btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}>{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
-              {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <button className="btn" disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))}>{tr`Juntar`}</button>}
-              {onBoard && <button className="btn" disabled={busy} onClick={() => onBoard(chosen.map((h) => h.id))} title={tr`Como cartões, no quadro ao lado (tecla Q). Também dá para arrastar os marcados até o lugar`}>{tr`Pôr no quadro`}</button>}
-              <button className="btn" onClick={() => onCards(chosen.map((h) => h.id))} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Cartões…`}</button>
-              {onObsidian && <button className="btn" onClick={() => onObsidian(chosen.map((h) => h.id))} title={tr`Leva os marcados para a nota desta obra no Obsidian`}>Obsidian…</button>}
-              <button className="btn" disabled={busy} onClick={() => onEssential(chosen.map((h) => h.id))} title={tr`Marca como essenciais ou, se todos já são, tira a marca (tecla S)`}>{chosen.every((h) => h.tags.some(isEssential)) ? tr`★ Tirar de essenciais` : tr`☆ Essenciais`}</button>
-              {chosen.some((h) => h.review === 'todo') && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'todo').map((h) => h.id), true)} title={tr`Os destaques antigos continuam valendo, como estão (tecla M)`}>{tr`Manter assim`}</button>}
-              {chosen.some((h) => h.review === 'new' || h.kept) && <button className="btn" disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'new' || h.kept).map((h) => h.id), false)} title={tr`Põe estes destaques entre os antigos, para rever`}>{tr`Pôr a rever`}</button>}
-              <button className="btn btn-danger" disabled={busy} onClick={() => onDelete(chosen.map((h) => h.id))} title={tr`Vão para a lixeira do Zotero (tecla X)`}>{tr`Excluir…`}</button>
-              <button className="btn" onClick={() => onPicked(new Set())}>{tr`Desmarcar`}</button>
+              <button className="btn btn-icon btn-primary" disabled={busy} onClick={() => onCode(chosen.map((h) => h.id))} title={tr`Tecla E`}><Picture name="code" />{tr`Codificar ${chosen.length === 1 ? tr`o marcado` : tr`os ${chosen.length} marcados`}`}</button>
+              {chosen.length > 1 && chosen.every((h) => h.document_id === chosen[0].document_id) && <IconButton picture="join" name={tr`Juntar`} hint={tr`Os marcados viram um destaque só`} disabled={busy} onClick={() => onJoin(chosen.map((h) => h.id))} />}
+              {onBoard && <IconButton picture="board" name={tr`Pôr no quadro`} hint={tr`Como cartões, no quadro ao lado (tecla Q). Também dá para arrastar os marcados até o lugar`} disabled={busy} onClick={() => onBoard(chosen.map((h) => h.id))} />}
+              <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`} onClick={() => onCards(chosen.map((h) => h.id))} />
+              {onObsidian && <IconButton picture="obsidian" name={tr`Nota no Obsidian…`} hint={tr`Leva os marcados para a nota desta obra no Obsidian`} onClick={() => onObsidian(chosen.map((h) => h.id))} />}
+              <IconButton picture="star" full={chosen.every((h) => h.tags.some(isEssential))} name={chosen.every((h) => h.tags.some(isEssential)) ? tr`Tirar de essenciais` : tr`Marcar como essenciais`} hint={tr`Marca como essenciais ou, se todos já são, tira a marca (tecla S)`} disabled={busy} onClick={() => onEssential(chosen.map((h) => h.id))} />
+              {chosen.some((h) => h.review === 'todo') && <IconButton picture="keep" name={tr`Manter assim`} hint={tr`Os destaques antigos continuam valendo, como estão (tecla M)`} disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'todo').map((h) => h.id), true)} />}
+              {chosen.some((h) => h.review === 'new' || h.kept) && <IconButton picture="later" name={tr`Pôr a rever`} hint={tr`Põe estes destaques entre os antigos, para rever`} disabled={busy} onClick={() => onKeep(chosen.filter((h) => h.review === 'new' || h.kept).map((h) => h.id), false)} />}
+              <IconButton picture="trash" className="btn-danger" name={tr`Excluir…`} hint={tr`Vão para a lixeira do Zotero (tecla X)`} disabled={busy} onClick={() => onDelete(chosen.map((h) => h.id))} />
+              <IconButton picture="close" name={tr`Desmarcar`} className="ml-auto" onClick={() => onPicked(new Set())} />
             </>
           ) : (
             <>
               {standing.todo > 0 && <button className="btn btn-primary" onClick={onReview} title={tr`Um destaque antigo de cada vez, a partir desta página, para dizer o que fica`}>{tr`Rever em sequência (${standing.todo})`}</button>}
               <button className={`btn ${standing.todo ? '' : 'btn-primary'}`} disabled={!waiting} onClick={onSequence} title={tr`Um destaque sem código de cada vez, a partir desta página`}>{tr`Codificar em sequência ${waiting ? `(${waiting})` : ''}`}</button>
               {narrowed && free(marks).length > 0 && <button className="btn" disabled={busy} onClick={() => onCode(free(marks))} title={tr`Aplica um código a todos os que passam no filtro`}>{tr`Codificar todos (${free(marks).length})`}</button>}
-              {narrowed && free(marks).length > 0 && <button className="btn" onClick={() => onPicked(new Set(free(marks)))} title={tr`Marca todos os que passam no filtro, para agir em todos de uma vez`}>{tr`Marcar todos`}</button>}
-              <button className="btn" onClick={() => onJoin()} title={tr`Destaques partidos em vários, da mesma cor e um logo depois do outro`}>{tr`Juntar pedaços…`}</button>
-              {onObsidian && <button className="btn" onClick={() => onObsidian([])} title={tr`Uma nota no seu cofre, com os destaques que você escolher`}>{tr`Nota no Obsidian…`}</button>}
+              {narrowed && free(marks).length > 0 && <IconButton picture="all" name={tr`Marcar todos`} hint={tr`Marca todos os que passam no filtro, para agir em todos de uma vez`} onClick={() => onPicked(new Set(free(marks)))} />}
+              <IconButton picture="join" name={tr`Juntar pedaços…`} hint={tr`Destaques partidos em vários, da mesma cor e um logo depois do outro`} onClick={() => onJoin()} />
+              {onObsidian && <IconButton picture="obsidian" name={tr`Nota no Obsidian…`} hint={tr`Uma nota no seu cofre, com os destaques que você escolher`} onClick={() => onObsidian([])} />}
             </>
           )}
         </div>

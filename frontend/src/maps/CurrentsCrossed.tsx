@@ -1,5 +1,6 @@
 import { api } from '../api';
 import { Row } from '../csv';
+import { CloseButton } from '../icons';
 import { tr, trn } from '../lang';
 import { href } from '../route';
 import { CurrentNode, CurrentsCrossed as Crossed, yearLabel } from '../types';
@@ -126,7 +127,7 @@ function Between({ a, b }: { a: number; b: number }) {
 function OneWork({ work, data, onPick, onClose }: { work: Work; data: Crossed; onPick: (rest: string) => void; onClose: () => void }) {
   return (
     <>
-      <button className="btn float-right ml-2" onClick={onClose}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={onClose} />
       <h2 className="title">{cut(work.title, 200)}</h2>
       <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')} · <a className="link" href={href('biblioteca', work.id)}>{tr`ficha`}</a></p>
       {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>{tr`Ler onde cita as duas juntas (${times(work.near.places, tr`lugar`, tr`lugares`)})`}</button>}

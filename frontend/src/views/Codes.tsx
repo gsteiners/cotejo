@@ -10,6 +10,7 @@ import { Query, add, combine, isCrossed, toggle, wantedIn } from '../codes/query
 import { Chip, CodeColors, Combine, Path, above, find, isUnder, listOf, nameOf } from '../codes/shared';
 import { Tree } from '../codes/Tree';
 import { HighlightsButton } from '../components/Evidence';
+import { IconButton } from '../icons';
 import { tr } from '../lang';
 import { Filters, OutsideOption, codeParams, scopeKey, times, useMap, useScope } from '../maps/shared';
 import { href } from '../route';
@@ -127,8 +128,8 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
         {windowed && <AimBanner {...aim} />}
         <div className="flex gap-1.5 mb-2">
           <button className="btn btn-primary" onClick={() => setCreating('')}>{tr`Novo código`}</button>
-          <button className="btn min-w-0 truncate" disabled={!undo || busy} title={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed ? tr`Desfazer nos códigos` : tr`Desfazer`}</button>
-          {!windowed && <button className="btn ml-auto" onClick={() => openCodesWindow(Object.fromEntries(params))} title={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`}>{tr`Janela separada`}</button>}
+          <IconButton picture="undo" className="min-w-0" name={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} disabled={!undo || busy} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed && <span className="truncate">{tr`Desfazer nos códigos`}</span>}</IconButton>
+          {!windowed && <IconButton picture="codesWindow" className="ml-auto" name={tr`Janela separada`} hint={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`} onClick={() => openCodesWindow(Object.fromEntries(params))} />}
         </div>
         {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
         {focus && tree.codes.length > 0 && <p className="text-xs text-muted mt-2">{tr`A árvore e os números dela são de todo o acervo. Os trechos seguem o foco, ${focus.name}.`}</p>}
@@ -391,7 +392,7 @@ function Tally({ data, name, asked }: { data: CodedPassages; name: string; asked
       <div className="flex items-center gap-3">
         <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}${cards.length < data.total && tr`; aparecem ${cards.length}`}`}</p>
         <HighlightsButton ids={ids.map((i) => Number(i.slice(1)))} origin={name.slice(0, 600)} />
-        <button className="btn" disabled={!cards.length} onClick={() => setCarding(true)} title={tr`Para colar no Excalidraw, com links para voltar aos trechos`}>{tr`Cartões…`}</button>
+        <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Para colar no Excalidraw, com links para voltar aos trechos`} disabled={!cards.length} onClick={() => setCarding(true)} />
         <button className="btn" disabled={busy || !ids.length} title={tr`Os trechos com a referência ABNT, a página, seu comentário e o que cada um cita, num documento do Word`} onClick={() => run(async () => saveFile(`${fileName(name)}.docx`, await api.exportExcerpts(name.slice(0, 300), ids, true)))}>{busy ? tr`Montando…` : tr`Baixar .docx`}</button>
       </div>
       <ErrorNote>{error}</ErrorNote>

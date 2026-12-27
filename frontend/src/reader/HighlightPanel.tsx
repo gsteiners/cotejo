@@ -1,9 +1,11 @@
 import { DragEvent, ReactNode, useEffect, useRef, useState } from 'react';
 import { Chip, find, isCode, isEssential, keyOf, pathOf } from '../codes/shared';
+import { IconButton, IconLink, Picture } from '../icons';
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
 import { ErrorNote } from '../ui';
 import { CropPicture } from './CropPicture';
+import { PanelBar } from './PanelBar';
 
 export const placeLabel = (h: Highlight, file: WorkFile) =>
   h.page_label ? `p. ${h.page_label}` : file.format === 'pdf' && h.page_num ? tr`p. ${h.page_num} do PDF` : file.format.toUpperCase();
@@ -67,12 +69,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" onClick={onList} title={tr`Voltar à lista (Esc)`}>{tr`Lista`}</button>
-        <span className="text-xs text-muted flex-1 text-center tabular-nums">{position}</span>
-        <button className="btn" onClick={() => onStep(-1)} title={tr`Destaque anterior (K)`} aria-label={tr`Destaque anterior`}>↑</button>
-        <button className="btn" onClick={() => onStep(1)} title={tr`Próximo destaque (J)`} aria-label={tr`Próximo destaque`}>↓</button>
-      </div>
+      <PanelBar position={position} previous={tr`Destaque anterior (K)`} next={tr`Próximo destaque (J)`} onList={onList} onStep={onStep} />
       {left !== undefined && (
         <p className="text-xs px-3 py-2 border-b border-line bg-raised/50">
           {left === 1 ? tr`Revisão: falta 1 nesta obra.` : tr`Revisão: faltam ${left} nesta obra.`} <span className="text-muted">{tr`E codifica, S é essencial, M mantém assim, X exclui e J passa adiante. G junta com o seguinte, e C comenta sem sair daqui.`}</span>
@@ -88,22 +85,22 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         ) : (
           <div className="flex flex-wrap items-center gap-3">
             <Colors value={h.color} onPick={(color) => color !== h.color && onChange({ color })} />
-            {onText(h) && <button className="btn" onClick={() => onChange({ kind: h.kind === 'underline' ? 'highlight' : 'underline' })}>{h.kind === 'underline' ? tr`Trocar por destaque` : tr`Trocar por sublinhado`}</button>}
+            {onText(h) && <IconButton picture={h.kind === 'underline' ? 'marker' : 'underline'} name={h.kind === 'underline' ? tr`Trocar por destaque` : tr`Trocar por sublinhado`} onClick={() => onChange({ kind: h.kind === 'underline' ? 'highlight' : 'underline' })} />}
           </div>
         )}
         <div>
           <p className="label">{tr`Códigos`}</p>
           <div className="flex flex-wrap gap-1.5 items-center">
             {h.tags.filter(isCode).map((t) => <Chip key={t} path={pathOf(t)} code={find(codes, keyOf(t))} onRemove={locked ? undefined : () => onUncode(keyOf(t))} />)}
-            {!locked && <button className="btn btn-primary" disabled={busy} onClick={onCode} title={tr`Tecla E`}>{tr`Codificar`}</button>}
-            {!locked && last && !h.tags.some((t) => isCode(t) && pathOf(t) === last) && <button className="btn max-w-full truncate" disabled={busy} onClick={onRepeat} title={tr`Aplicar de novo ${last} (tecla R)`}>{tr`Repetir ${last}`}</button>}
+            {!locked && <button className="btn btn-icon btn-primary" disabled={busy} onClick={onCode} title={tr`Tecla E`}><Picture name="code" />{tr`Codificar`}</button>}
+            {!locked && last && !h.tags.some((t) => isCode(t) && pathOf(t) === last) && <IconButton picture="again" className="max-w-full" name={tr`Aplicar de novo ${last} (tecla R)`} disabled={busy} onClick={onRepeat}><span className="truncate">{last}</span></IconButton>}
           </div>
         </div>
         {!locked && (
           <div className="flex flex-wrap gap-1.5">
-            <button className="btn" aria-pressed={essential} disabled={busy} onClick={onEssential} title={essential ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial, com uma etiqueta que também aparece no Zotero (tecla S)`}>{essential ? tr`★ Essencial` : tr`☆ Essencial`}</button>
-            {h.review === 'todo' && <button className="btn" disabled={busy} onClick={() => onReview(true)} title={tr`O destaque antigo continua valendo, como está (tecla M)`}>{tr`Manter assim`}</button>}
-            {(h.review === 'new' || !!h.kept) && <button className="btn" disabled={busy} onClick={() => onReview(false)} title={tr`Põe este destaque entre os antigos, para rever`}>{tr`Pôr a rever`}</button>}
+            <IconButton picture="star" full={essential} name={essential ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial (tecla S)`} hint={tr`É uma etiqueta que também aparece no Zotero`} pressed={essential} disabled={busy} onClick={onEssential} />
+            {h.review === 'todo' && <IconButton picture="keep" name={tr`Manter assim`} hint={tr`O destaque antigo continua valendo, como está (tecla M)`} disabled={busy} onClick={() => onReview(true)} />}
+            {(h.review === 'new' || !!h.kept) && <IconButton picture="later" name={tr`Pôr a rever`} hint={tr`Põe este destaque entre os antigos, para rever`} disabled={busy} onClick={() => onReview(false)} />}
           </div>
         )}
         {children}
@@ -115,15 +112,15 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         </div>
         {h.tags.some((t) => !isCode(t) && !isEssential(t)) && <div><p className="label">{tr`Outras etiquetas`}</p><p className="text-xs">{h.tags.filter((t) => !isCode(t) && !isEssential(t)).join(' · ')}</p></div>}
         <div className="flex flex-wrap gap-1.5">
-          <button className="btn" onClick={onShow}>{tr`Ver na página`}</button>
-          {(h.text || h.comment) && <button className="btn" disabled={busy} onClick={onNote} title={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
-          {h.text && <button className="btn" onClick={onCopy}>{tr`Copiar com referência`}</button>}
-          {onBoard && <button className="btn" draggable onDragStart={onLift} onClick={onBoard} title={tr`Como cartão, no quadro ao lado (tecla Q). Também dá para arrastar este botão até o lugar`}>{tr`Pôr no quadro`}</button>}
-          {(h.text || h.comment || h.area) && <button className="btn" onClick={onCopyCard} title={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`}>{tr`Copiar como cartão`}</button>}
-          <button className="btn" onClick={onCopyLink} title={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`}>{tr`Copiar link`}</button>
-          {!locked && onJoinNext && <button className="btn" disabled={busy} onClick={onJoinNext} title={tr`Tecla G`}>{tr`Juntar com o seguinte…`}</button>}
-          <a className="btn" href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })}>{tr`Abrir no Zotero`}</a>
-          {!locked && <button className="btn btn-danger" disabled={busy} onClick={onDelete} title={tr`Vai para a lixeira do Zotero (tecla X)`}>{tr`Excluir`}</button>}
+          <IconButton picture="show" name={tr`Ver na página`} onClick={onShow} />
+          {(h.text || h.comment) && <IconButton picture="note" name={tr`Levar para a nota`} hint={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`} disabled={busy} onClick={onNote} />}
+          {h.text && <IconButton picture="reference" name={tr`Copiar com referência`} onClick={onCopy} />}
+          {onBoard && <IconButton picture="board" name={tr`Pôr no quadro`} hint={tr`Como cartão, no quadro ao lado (tecla Q). Também dá para arrastar este botão até o lugar`} draggable onDragStart={onLift} onClick={onBoard} />}
+          {(h.text || h.comment || h.area) && <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`} onClick={onCopyCard} />}
+          <IconButton picture="link" name={tr`Copiar link`} hint={tr`Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo`} onClick={onCopyLink} />
+          {!locked && onJoinNext && <IconButton picture="join" name={tr`Juntar com o seguinte…`} hint={tr`Tecla G`} disabled={busy} onClick={onJoinNext} />}
+          <IconLink picture="zotero" name={tr`Abrir no Zotero`} href={zoteroLink(file, { page: file.format === 'pdf' ? h.page_num : 0, annotation: h.zotero_key })} />
+          {!locked && <IconButton picture="trash" className="btn-danger ml-auto" name={tr`Excluir`} hint={tr`Vai para a lixeira do Zotero (tecla X)`} disabled={busy} onClick={onDelete} />}
         </div>
         {!locked && onText(h) && <p className="text-xs text-muted">{tr`Para mudar o trecho, arraste as pontas dele na página ou marque outro.`}</p>}
         {!locked && h.area && <p className="text-xs text-muted">{tr`Para mudar o recorte, arraste as bordas dele na página.`}</p>}

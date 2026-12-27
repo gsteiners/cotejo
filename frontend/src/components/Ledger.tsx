@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { api } from '../api';
+import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { isLimited, scopeKey } from '../maps/shared';
@@ -27,7 +28,7 @@ export function Ledger({ sourceId, target, limit, onClose }: Props) {
 
   return (
     <aside className="fixed top-0 right-0 bottom-0 z-20 w-[min(520px,100vw)] bg-card border-l border-line shadow-2xl overflow-y-auto p-5">
-      <button className="btn float-right" onClick={onClose}>{tr`Fechar`}</button>
+      <CloseButton className="float-right" onClick={onClose} />
       {!data ? <Loading error={error} /> : (
         <>
           <h2 className="title">{tr`${data.source.name} cita ${data.target_name}`}</h2>

@@ -8,6 +8,7 @@ import { ObsidianDialog } from './ObsidianNote';
 import { CodePicker } from '../codes/CodePicker';
 import { openCodesWindow } from '../codes/popout';
 import { find, isEssential, keysOf } from '../codes/shared';
+import { CloseButton, IconButton, Picture, named } from '../icons';
 import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
 import { Arrival } from '../reader/Arrival';
@@ -906,10 +907,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   return (
     <div className="h-full flex flex-col">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" aria-pressed={aside} onClick={() => toggle('aside')}>{tr`Sumário`}</button>
+        <IconButton picture="contents" name={tr`Sumário`} hint={tr`Os capítulos, a busca no texto e os filtros das citações`} pressed={aside} onClick={() => toggle('aside')} />
         {picker}
         {files.length > 1 && (
-          <select className="input max-w-52" aria-label={tr`Arquivo`} value={file?.id} onChange={(e) => go('leitor', work.id, { d: e.target.value })}>
+          <select className="input max-w-36" aria-label={tr`Arquivo`} value={file?.id} onChange={(e) => go('leitor', work.id, { d: e.target.value })}>
             {files.map((d) => <option key={d.id} value={d.id}>{d.name}{d.is_main ? tr` (o das citações)` : ''}</option>)}
           </select>
         )}
@@ -917,23 +918,25 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         {shown && <Steps work={work.id} />}
         {shown && (
           <span className="inline-flex">
-            <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label={tr`Diminuir`} title={tr`Diminuir (Ctrl+−, ou Ctrl e a roda do mouse)`}>−</button>
-            <button className="btn rounded-none border-x-0 w-14 px-0 tabular-nums" onClick={() => zoom.to(1)} title={tr`Voltar a 100% (Ctrl+0)`}>{Math.round(zoom.zoom * 100)}%</button>
-            <button className="btn rounded-l-none" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label={tr`Aumentar`} title={tr`Aumentar (Ctrl++, ou Ctrl e a roda do mouse)`}>+</button>
+            <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} {...named(tr`Diminuir (Ctrl+−, ou Ctrl e a roda do mouse)`)}>−</button>
+            <button className="btn rounded-none border-x-0 w-14 px-0 tabular-nums" onClick={() => zoom.to(1)} data-tip={tr`Voltar a 100% (Ctrl+0)`}>{Math.round(zoom.zoom * 100)}%</button>
+            <button className="btn rounded-l-none" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} {...named(tr`Aumentar (Ctrl++, ou Ctrl e a roda do mouse)`)}>+</button>
           </span>
         )}
-        {shown?.format === 'pdf' && <button className="btn" aria-pressed={zoom.fit} onClick={zoom.toggleFit} title={tr`A página ocupa toda a coluna, e acompanha quando ela muda de largura`}>{tr`Ajustar à largura`}</button>}
+        {shown?.format === 'pdf' && <IconButton picture="fit" name={tr`Ajustar à largura`} hint={tr`A página ocupa toda a coluna, e acompanha quando ela muda de largura`} pressed={zoom.fit} onClick={zoom.toggleFit} />}
         {shown && <Appearance look={look} onLook={setLook} epub={shown.format === 'epub'} focus={focus} onFocus={toggleFocus} />}
-        {shown && commented && <button className="btn" aria-pressed={showComments} onClick={toggleComments} title={showComments ? tr`Esconder os comentários que estão ao lado da página` : tr`Mostrar seus comentários ao lado da página ou, sem espaço, uma marca na margem`}>{tr`Comentários`}</button>}
-        {shown && !cannotCrop && <button className="btn" aria-pressed={cropping} onClick={toggleCropping} title={tr`Guardar uma área da página como imagem: um mapa, uma tabela, uma gravura (tecla I)`}>{tr`Recortar`}</button>}
+        {shown && commented && <IconButton picture="comments" name={tr`Comentários`} hint={showComments ? tr`Esconder os comentários que estão ao lado da página` : tr`Mostrar seus comentários ao lado da página ou, sem espaço, uma marca na margem`} pressed={showComments} onClick={toggleComments} />}
+        {shown && !cannotCrop && <IconButton picture="crop" name={tr`Recortar`} hint={tr`Guardar uma área da página como imagem: um mapa, uma tabela, uma gravura (tecla I)`} pressed={cropping} onClick={toggleCropping} />}
         {(shown || board.shown) && <DivisionButtons value={division} onChange={divide} />}
-        {obsidian && <button className="btn" aria-pressed={board.shown} onClick={() => { if (board.shown && second) setSecond(null); else board.toggle(); }} title={tr`Um desenho do Excalidraw ao lado da página, guardado no seu cofre do Obsidian`}>{tr`Quadro`}</button>}
-        <button className="btn" disabled={!undoLabel || busy} onClick={undo} title={undoLabel ? tr`Desfazer ${undoLabel} (Ctrl+Z)` : tr`Nada para desfazer`}>{tr`Desfazer`}</button>
+        {obsidian && <IconButton picture="board" name={tr`Quadro`} hint={tr`Um desenho do Excalidraw ao lado da página, guardado no seu cofre do Obsidian`} pressed={board.shown} onClick={() => { if (board.shown && second) setSecond(null); else board.toggle(); }} />}
+        <IconButton picture="undo" name={undoLabel ? tr`Desfazer ${undoLabel} (Ctrl+Z)` : tr`Nada para desfazer`} disabled={!undoLabel || busy} onClick={undo} />
+        <div className="flex flex-wrap items-center gap-2 ml-auto">
         {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title={tr`Uma de cada vez, só as citações que caem nos seus destaques`}>{tr`Conferir nos destaques ${toCheck || ''}`}</button>}
         <button className={`btn ${inMarks.marked.size ? '' : 'btn-primary'}`} disabled={!doubtful} onClick={() => startReview('doubtful')} title={tr`Uma de cada vez, só as citações em que o programa tem dúvida`}>{tr`Conferir dúvidas ${doubtful || ''}`}</button>
-        {checking && highlights.length > 0 && <button className="btn" onClick={() => setClosing(true)} title={checking.closing.reopened && tr`Reabriu: ${checking.closing.reopened}`}>{!checking.closing.closed_at ? tr`Fechar a obra` : checking.closing.reopened ? tr`Obra reaberta` : tr`✓ Obra fechada`}</button>}
-        <button className="btn" onClick={() => openCodesWindow()} title={tr`A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página`}>{tr`Códigos em janela`}</button>
-        <button className="btn" aria-pressed={panel} onClick={() => toggle('panel')} title={panel ? tr`Esconder as citações e os destaques, para só ler` : tr`Mostrar as citações e os destaques`}>{tr`Painel`}</button>
+        {checking && highlights.length > 0 && <IconButton picture="done" name={!checking.closing.closed_at ? tr`Fechar a obra` : checking.closing.reopened ? tr`Obra reaberta` : tr`Obra fechada`} hint={checking.closing.reopened ? tr`Reabriu: ${checking.closing.reopened}` : checking.closing.closed_at ? undefined : tr`O que falta codificar e conferir para dar esta obra por terminada`} onClick={() => setClosing(true)}>{!!checking.closing.closed_at && (checking.closing.reopened ? tr`Obra reaberta` : tr`Obra fechada`)}</IconButton>}
+        <IconButton picture="codesWindow" name={tr`Códigos em janela`} hint={tr`A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página`} onClick={() => openCodesWindow()} />
+        <IconButton picture="panel" name={tr`Painel`} hint={panel ? tr`Esconder as citações e os destaques, para só ler` : tr`Mostrar as citações e os destaques`} pressed={panel} onClick={() => toggle('panel')} />
+        </div>
       </div>
 
       {trail && <Trail trail={trail} page={page} onClose={() => setTrail(null)} />}
@@ -1016,7 +1019,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         {panel && <Splitter side="right" width={widths.right} second={division} onChange={setWidth} />}
         {panel && <aside className="flex flex-col min-h-0 min-w-0 max-lg:h-[70vh]">
           {selection && shown && (
-            <Selected doc={shown.id} version={version} range={selection}>
+            <Selected doc={shown.id} version={version} range={selection} onClose={creating ? undefined : () => setSelection(null)}>
               {creating ? (
                 <CitedForm work={work.id} onCancel={() => setCreating(false)} onSave={({ everywhere: _, ...cited }) =>
                   api.createCitation(work.id, { ...cited, document_id: shown.id, start: selection[0], end: selection[1] }).then((r) => { correct(() => Promise.resolve(r), () => { setTab('citations'); select(r.changed[0], 'stay'); }); })} />
@@ -1025,22 +1028,23 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                 {shown.in_zotero ? (
                   <div className="flex flex-wrap items-center gap-2 mb-3">
                     <Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />
-                    <button className="btn" disabled={busy} onClick={() => highlight('underline')} title={tr`Com a última cor usada (tecla U)`}>{tr`Sublinhar`}</button>
-                    <button className="btn btn-primary" disabled={busy} onClick={() => setCoding('selection')} title={tr`Destaca com a última cor usada e aplica um código (tecla E)`}>{tr`Codificar`}</button>
-                    <button className="btn" disabled={busy} onClick={comment} title={tr`Destaca com a última cor usada e escreve o comentário (tecla C)`}>{tr`Comentar`}</button>
+                    <IconButton picture="underline" name={tr`Sublinhar`} hint={tr`Com a última cor usada (tecla U)`} disabled={busy} onClick={() => highlight('underline')} />
                   </div>
                 ) : <p className="text-xs text-muted mb-3">{tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.`}</p>}
                 <div className="flex flex-wrap gap-1.5">
-                  <button className="btn" disabled={busy} onClick={() => copyWithReference(selection)} title={tr`Ctrl+C copia só o texto`}>{tr`Copiar com referência`}</button>
-                  {shown.in_zotero && (board.ready ? <button className="btn" disabled={busy} onClick={toCards} title={tr`Destaca com a última cor usada e põe o cartão no quadro ao lado (tecla Q)`}>{tr`Pôr no quadro`}</button>
-                    : <button className="btn" disabled={busy} onClick={toCards} title={tr`Destaca com a última cor usada e copia para colar no Excalidraw (tecla Q)`}>{tr`Copiar como cartão`}</button>)}
-                  {shown.in_zotero && <button className="btn" disabled={busy} onClick={toNote} title={tr`Destaca com a última cor usada e leva o trecho, com a referência e um link, para onde está o cursor da nota de leitura (tecla N)`}>{tr`Levar para a nota`}</button>}
-                  <button className="btn" aria-pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} title={tr`Traduzir o trecho (tecla T)`}>{tr`Traduzir`}</button>
+                  {shown.in_zotero && <>
+                    <button className="btn btn-icon btn-primary" disabled={busy} onClick={() => setCoding('selection')} title={tr`Destaca com a última cor usada e aplica um código (tecla E)`}><Picture name="code" />{tr`Codificar`}</button>
+                    <IconButton picture="comment" name={tr`Comentar`} hint={tr`Destaca com a última cor usada e escreve o comentário (tecla C)`} disabled={busy} onClick={comment} />
+                  </>}
+                  <IconButton picture="reference" name={tr`Copiar com referência`} hint={tr`Ctrl+C copia só o texto`} disabled={busy} onClick={() => copyWithReference(selection)} />
+                  {shown.in_zotero && (board.ready ? <IconButton picture="board" name={tr`Pôr no quadro`} hint={tr`Destaca com a última cor usada e põe o cartão no quadro ao lado (tecla Q)`} disabled={busy} onClick={toCards} />
+                    : <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Destaca com a última cor usada e copia para colar no Excalidraw (tecla Q)`} disabled={busy} onClick={toCards} />)}
+                  {shown.in_zotero && <IconButton picture="note" name={tr`Levar para a nota`} hint={tr`Destaca com a última cor usada e leva o trecho, com a referência e um link, para onde está o cursor da nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />}
+                  <IconButton picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} />
+                  <IconButton picture="cite" name={tr`Nova citação`} hint={tr`Diz que obra é citada neste trecho`} onClick={() => setCreating(true)} />
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
-                  <button className="btn" onClick={() => setCreating(true)}>{tr`Nova citação`}</button>
                   {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>{tr`Usar como trecho desta citação`}</button>}
                   {splitAt && <button className="btn" disabled={busy} onClick={() => split(splitAt)}>{tr`Dividir a partir daqui`}</button>}
-                  <button className="btn" onClick={() => setSelection(null)}>{tr`Cancelar`}</button>
                 </div>
                 </>
               )}
@@ -1095,7 +1099,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                 </div>
               )}
               <div className="px-3 py-2 border-b border-line">
-                <Tabs value={tab} onChange={setTab} options={{ citations: tr`Citações (${citations.length})`, ...(missing.length || tab === 'missing' ? { missing: tr`Só a IA viu (${missing.length})` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: tr`Sem citação (${bare.length})` } : {}), highlights: tr`Meus destaques (${marks.length})`, notes: tr`Notas` } as Record<typeof tab, string>} />
+                <Tabs value={tab} onChange={setTab} pictures={{ citations: ['quotes', citations.length], missing: ['spark', missing.length], bare: ['bare', bare.length], highlights: ['marker', marks.length], notes: ['note'] }}
+                  options={{ citations: tr`Citações`, ...(missing.length || tab === 'missing' ? { missing: tr`Só a IA viu` } : {}), ...(checking?.notes.length || tab === 'bare' ? { bare: tr`Notas sem citação` } : {}), highlights: tr`Meus destaques`, notes: tr`Notas` } as Record<typeof tab, string>} />
               </div>
               {tab === 'notes' ? <NotesPanel note={readingNote} onFollow={follow} /> : tab === 'missing' ? (
                 <div className="overflow-y-auto flex-1">
@@ -1171,8 +1176,8 @@ function Steps({ work }: { work: number }) {
   const [to, on] = [placeOf(back), placeOf(ahead)];
   return (
     <span className="inline-flex" role="group" aria-label={tr`Voltar e avançar`}>
-      <button className="btn rounded-r-none w-28 truncate text-left" disabled={!back} onClick={() => history.back()} title={to ? tr`Voltar ao ponto de onde você saiu: ${to} (Alt+←)` : tr`Voltar à tela anterior (Alt+←)`}>← {to}</button>
-      <button className="btn rounded-l-none border-l-0" disabled={!ahead} onClick={() => history.forward()} aria-label={tr`Avançar`} title={on ? tr`Avançar de novo: ${on} (Alt+→)` : tr`Avançar (Alt+→)`}>→</button>
+      <IconButton picture="back" className="rounded-r-none" name={to ? tr`Voltar ao ponto de onde você saiu: ${to} (Alt+←)` : tr`Voltar à tela anterior (Alt+←)`} disabled={!back} onClick={() => history.back()} />
+      <IconButton picture="ahead" className="rounded-l-none border-l-0" name={on ? tr`Avançar de novo: ${on} (Alt+→)` : tr`Avançar (Alt+→)`} disabled={!ahead} onClick={() => history.forward()} />
     </span>
   );
 }
@@ -1200,10 +1205,11 @@ const pagesOf = (doc: number, range: Range, version: number) =>
   Array.from({ length: range[1][0] - range[0][0] + 1 }, (_, i) => pageNow(doc, range[0][0] + i, version)).filter((p) => !!p);
 
 /** What the user has just marked on the page. */
-function Selected({ doc, version, range, children }: { doc: number; version: number; range: Range; children: ReactNode }) {
+function Selected({ doc, version, range, onClose, children }: { doc: number; version: number; range: Range; onClose?: () => void; children: ReactNode }) {
   const contents = pagesOf(doc, range, version);
   return (
     <div className="p-3 border-b border-line bg-raised/50 overflow-y-auto max-h-full">
+      {onClose && <CloseButton name={tr`Cancelar (Esc)`} className="float-right ml-2" onClick={onClose} />}
       <p className="text-xs text-muted mb-1">{tr`Trecho marcado`}</p>
       <p className="quote line-clamp-4 mb-3">{plainText(contents, range)}</p>
       {children}

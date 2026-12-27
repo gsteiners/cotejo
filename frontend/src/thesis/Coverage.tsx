@@ -1,6 +1,7 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
 import { Row } from '../csv';
+import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { BLUE, Checked, cut, ExportCsv, Filters, LINE, Passages, scopeKey, times, useEscape, useMap, useScope, WithPanel } from '../maps/shared';
 import { href } from '../route';
@@ -115,7 +116,7 @@ function Bar({ author }: { author: CoveredAuthor }) {
 function OneAuthor({ author, onPick, onClose }: { author: CoveredAuthor; onPick: (key: string) => void; onClose: () => void }) {
   return (
     <>
-      <button className="btn float-right ml-2" onClick={onClose}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={onClose} />
       <h2 className="title">{author.name}</h2>
       <p className="text-muted text-xs mt-1">{tr`${times(author.citations)} em ${times(author.works, tr`obra`, tr`obras`)}`}{share(author) != null && <> {tr`· você tem ${percent(share(author))}`}</>}</p>
       {WHERE.map((p) => {

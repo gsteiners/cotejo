@@ -1,3 +1,4 @@
+import { Picture, PictureName } from '../icons';
 import { tr } from '../lang';
 import { Area } from '../route';
 import { Dialog } from '../ui';
@@ -159,6 +160,40 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
   },
 ];
 
+/** What the pictures of the buttons are, in the words that the buttons themselves say. A new one in these screens must be written here too. */
+const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[] = [
+  {
+    title: tr`Barra do Leitor`,
+    areas: ['leitor'],
+    items: [
+      ['contents', tr`Sumário`], ['back', tr`Voltar`], ['fit', tr`Ajustar à largura`], ['comments', tr`Comentários`], ['crop', tr`Recortar`], ['board', tr`Quadro`], ['undo', tr`Desfazer`],
+      ['done', tr`Fechar a obra`], ['codesWindow', tr`Códigos em janela`], ['panel', tr`Painel`],
+    ],
+  },
+  {
+    title: tr`Abas do Painel`,
+    areas: ['leitor'],
+    items: [['quotes', tr`Citações`], ['spark', tr`Só a IA viu`], ['bare', tr`Notas sem citação`], ['marker', tr`Meus destaques`], ['note', tr`Notas`]],
+  },
+  {
+    title: tr`Trechos e destaques`,
+    areas: ['leitor'],
+    items: [
+      ['code', tr`Codificar`], ['underline', tr`Sublinhar`], ['comment', tr`Comentar`], ['star', tr`Marcar como essencial`], ['keep', tr`Manter assim`], ['later', tr`Pôr a rever`], ['again', tr`Repetir o último código`],
+      ['note', tr`Levar para a nota`], ['reference', tr`Copiar com referência`], ['card', tr`Copiar como cartão`], ['board', tr`Pôr no quadro`], ['link', tr`Copiar link`], ['translate', tr`Traduzir`], ['cite', tr`Nova citação`],
+      ['show', tr`Ver na página`], ['join', tr`Juntar`], ['all', tr`Marcar todos`], ['zotero', tr`Abrir no Zotero`], ['obsidian', tr`Nota no Obsidian…`], ['trash', tr`Excluir`],
+    ],
+  },
+  {
+    title: tr`Citações`,
+    areas: ['leitor'],
+    items: [['pencil', tr`Corrigir`], ['split', tr`Dividir`], ['join', tr`Juntar`], ['map', tr`Ver no mapa`], ['book', tr`Ver a obra citada`], ['beside', tr`Abrir obra na divisão`]],
+  },
+  { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
+  { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
+  { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
+];
+
 const Keys = ({ keys }: { keys: string }) => (
   <>
     {keys.split(/( \| )/).map((one, i) => (i % 2 ? <span key={i} className="text-muted"> / </span> : (
@@ -169,7 +204,7 @@ const Keys = ({ keys }: { keys: string }) => (
   </>
 );
 
-/** The shortcuts of the program; those of the screen that is open come first. */
+/** What the pictures of this screen are, and the shortcuts of the program; those of the screen that is open come first. */
 export function HelpDialog({ area, onClose }: { area: Area; onClose: () => void }) {
   const here = SHORTCUTS.filter((g) => g.areas?.includes(area)).concat(SHORTCUTS.filter((g) => !g.areas));
   const others = SHORTCUTS.filter((g) => !here.includes(g));
@@ -191,10 +226,20 @@ export function HelpDialog({ area, onClose }: { area: Area; onClose: () => void 
     </div>
   );
   return (
-    <Dialog title={tr`Atalhos do programa`} onClose={onClose} wide>
-      <h3 className="text-xs text-accent mb-2">{tr`Nesta tela`}</h3>
+    <Dialog title={tr`Ícones e atalhos`} onClose={onClose} wide>
+      <h3 className="text-xs text-accent mb-2">{tr`Os ícones desta tela`}</h3>
+      {LEGEND.filter((g) => g.areas.includes(area)).map((g) => (
+        <section key={g.title} className="pb-4">
+          <h4 className="font-semibold mb-1.5">{g.title}</h4>
+          <ul className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-2 text-xs">
+            {g.items.map(([picture, name]) => <li key={picture} className="flex items-center gap-2"><Picture name={picture} />{name}</li>)}
+          </ul>
+        </section>
+      ))}
+      <p className="text-xs text-muted mb-5">{tr`O mouse parado sobre um botão diz o nome dele, o que faz e a tecla que faz o mesmo.`}</p>
+      <h3 className="text-xs text-accent mb-2">{tr`Atalhos desta tela`}</h3>
       {list(here)}
-      <h3 className="text-xs text-accent mb-2">{tr`No resto do programa`}</h3>
+      <h3 className="text-xs text-accent mb-2">{tr`Atalhos do resto do programa`}</h3>
       {list(others)}
       <p className="text-xs text-muted">{tr`As teclas de uma letra só não valem enquanto você escreve em um campo.`}</p>
     </Dialog>

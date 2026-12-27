@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api';
+import { CloseButton, named } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import type { Note, PageContent } from '../types';
@@ -58,10 +59,10 @@ export function Second({ opened, version, look, showHighlights, onClose }: { ope
         )}
         {doc?.format === 'pdf' && <PageBox pages={doc.pages} page={page} onGo={(p) => setTarget({ place: [p, null] })} />}
         <span className="inline-flex ml-auto">
-          <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} aria-label={tr`Diminuir a segunda vista`}>−</button>
-          <button className="btn rounded-l-none border-l-0" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} aria-label={tr`Aumentar a segunda vista`}>+</button>
+          <button className="btn rounded-r-none" onClick={() => zoom.step(-1)} disabled={!zoom.canStep(-1)} {...named(tr`Diminuir a segunda vista`)}>−</button>
+          <button className="btn rounded-l-none border-l-0" onClick={() => zoom.step(1)} disabled={!zoom.canStep(1)} {...named(tr`Aumentar a segunda vista`)}>+</button>
         </span>
-        <button className="btn" onClick={onClose} aria-label={tr`Fechar a divisão`} title={tr`Fechar a divisão`}>✕</button>
+        <CloseButton name={tr`Fechar a divisão`} onClick={onClose} />
       </div>
       {doc ? (
         <DocumentView key={doc.id} quiet doc={doc} version={version} look={look} citations={[]} isDoubtful={never} selected={null} note={note?.document_id === doc.id ? note : null} target={target} selection={null} passage={null} found={null}
@@ -79,7 +80,7 @@ const ICONS: Record<'none' | Direction, { label: string; line?: string }> = {
 export const DivisionButtons = ({ value, onChange }: { value: Direction | null; onChange: (to: Direction | null) => void }) => (
   <span className="inline-flex" role="group" aria-label={tr`Divisão do documento`}>
     {(Object.keys(ICONS) as (keyof typeof ICONS)[]).map((k, i) => (
-      <button key={k} className={`btn px-1.5 ${i ? 'border-l-0' : 'rounded-r-none'} ${i === 2 ? 'rounded-l-none' : i ? 'rounded-none' : ''}`} aria-pressed={(value ?? 'none') === k} aria-label={ICONS[k].label} title={ICONS[k].label} onClick={() => onChange(k === 'none' ? null : k)}>
+      <button key={k} className={`btn px-1.5 ${i ? 'border-l-0' : 'rounded-r-none'} ${i === 2 ? 'rounded-l-none' : i ? 'rounded-none' : ''}`} aria-pressed={(value ?? 'none') === k} {...named(ICONS[k].label)} onClick={() => onChange(k === 'none' ? null : k)}>
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden><rect x="1.5" y="2.5" width="13" height="11" rx="1.5" /><path d={ICONS[k].line} /></svg>
       </button>
     ))}

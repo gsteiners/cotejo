@@ -5,6 +5,7 @@ import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog } from './components/SettingsDialog';
 import { keepFocus, useFocusKey } from './focus';
+import { IconButton, Tips, named } from './icons';
 import { LOCALE, keepLanguage, tr } from './lang';
 import { CollectionOptions } from './maps/shared';
 import { Area, go, goInPlace, href, useRoute } from './route';
@@ -65,7 +66,7 @@ const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; classNa
 ) : null);
 
 const HelpButton = ({ onClick, className = '' }: { onClick: () => void; className?: string }) => (
-  <button className={`btn ${className}`} title={tr`Atalhos do programa (tecla ?)`} aria-label={tr`Atalhos do programa`} onClick={onClick}>?</button>
+  <button className={`btn btn-icon ${className}`} {...named(tr`Ajuda (tecla ?)`, tr`O que é cada ícone, e os atalhos do teclado`)} onClick={onClick}>?</button>
 );
 
 /** The codes alone, in a window beside the Reader. */
@@ -194,8 +195,8 @@ export default function App() {
           ) : <span className="text-xs text-accent mr-3">{tr`IA revisando: faltam ${review.waiting.toLocaleString(LOCALE)} notas`}</span>)}
           <OutboxNote outbox={outbox} />
           <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
-          <button className="btn" onClick={() => setDialog('import')}>{tr`Importar`}</button>
-          <button className="btn" onClick={() => setDialog('settings')}>{tr`Configurações`}</button>
+          <IconButton picture="bring" name={tr`Importar`} hint={tr`Um PDF ou um arquivo BibTeX, sem passar pelo Zotero`} onClick={() => setDialog('import')} />
+          <IconButton picture="settings" name={tr`Configurações`} onClick={() => setDialog('settings')} />
           <HelpButton onClick={() => setDialog('help')} />
         </header>
         {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-[#ffb4b4]" role="status">{tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
@@ -211,6 +212,7 @@ export default function App() {
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
       {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} />}
+      <Tips />
       {dialog === 'help' && <HelpDialog area={area} onClose={() => setDialog(null)} />}
     </SharedContext.Provider>
   );

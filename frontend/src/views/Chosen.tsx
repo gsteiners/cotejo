@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useShared } from '../App';
 import { api } from '../api';
+import { IconButton } from '../icons';
 import { tr } from '../lang';
 import { times } from '../maps/shared';
 import { Work } from '../types';
@@ -55,7 +56,7 @@ export function Chosen({ works, tablet, onClear, onChange, onDeleted }: {
           <option value="">{tr`Pôr em um conjunto…`}</option>
           {bundles.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
         </select>
-        <button className="btn" disabled={busy} onClick={() => act(async () => { await api.starWorks(ids, !starred); await onChange(); return ''; })}>{starred ? tr`Tirar das favoritas` : tr`☆ Favoritar`}</button>
+        <IconButton picture="star" full={starred} name={starred ? tr`Tirar das favoritas` : tr`Favoritar`} pressed={starred} disabled={busy} onClick={() => act(async () => { await api.starWorks(ids, !starred); await onChange(); return ''; })} />
         {inTablet?.tool && (
           <button className="btn" disabled={busy || tablet.busy || !sendable.length} title={tr`Só vão PDFs e EPUBs já lidos; das que já foram, só o que mudou`}
             onClick={() => { setSaid(''); setSending(true); tablet.start('send', sendable); }}>{tr`Enviar ao tablet${sendable.length < works.length && ` (${sendable.length})`}`}</button>

@@ -3,6 +3,7 @@ import * as d3 from 'd3';
 import { api } from '../api';
 import { fold } from '../codes/shared';
 import { listed, Row } from '../csv';
+import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { CouplingMap, GroupBy, MapWork, NetworkMap, Reviewed, STANCES, WorkGroup, yearLabel } from '../types';
@@ -405,7 +406,7 @@ function Panel({ data, nodes }: { data: Net; nodes: Map<number, Placed> }) {
   );
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{node.title}</h2>
       <p className="text-muted text-xs mt-1">{node.author || tr`Sem autor`}, {yearLabel(node.year)}{data.coupled && tr` · cita ${times(node.references, tr`obra`, tr`obras`)}`}</p>
       <p className="flex gap-4 mt-3 text-xs"><a className="link" href={href('leitor', node.id)}>{tr`Abrir no Leitor`}</a>{!!node.was_read && <a className="link" href={href('mapas', 'livro', { obra: node.id })}>{tr`Mapa do livro`}</a>}</p>
@@ -427,7 +428,7 @@ function InCommon({ a, b, sources, line, open }: { a: Placed; b: Placed; sources
   if (one) return <Passages title={cut(one.title, 200)} note={`${one.author}${one.year ? ` (${one.year})` : ''}`} ids={sides(one).flat()} onBack={() => choose(line)} back={tr`Voltar`} />;
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{tr`${shortWork(a)} e ${shortWork(b)}`}</h2>
       <p className="text-xs text-muted mt-1">{tr`${times(sources.length, tr`obra citada`, tr`obras citadas`)} pelas duas, das ${a.references} que cita`} <button className="link" onClick={() => choose(`n${a.id}`)}>{shortWork(a)}</button> {tr`e das ${b.references} que cita`} <button className="link" onClick={() => choose(`n${b.id}`)}>{shortWork(b)}</button>{tr`. Clique em uma para ler o que cada autor diz dela.`}</p>
       <div className="mt-3">

@@ -1,6 +1,7 @@
 import { FormEvent, useDeferredValue, useMemo, useState } from 'react';
 import { api } from '../api';
 import { listed, Row } from '../csv';
+import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
 import { Cell, Heat, useChosen } from '../maps/Heat';
 import { BLUE, cut, ExportCsv, inkOn, ORANGE, shade, times, useEscape, useMap, WithPanel } from '../maps/shared';
@@ -109,7 +110,7 @@ function One({ person: p, data, onChange }: { person: NamedPerson; data: Named; 
   const back = new Map(p.returns.map((r) => [r.at, r.words]));
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{p.name}</h2>
       <p className="text-muted text-xs mt-1">{tr`${times(p.total, tr`vez`, tr`vezes`)} em ${times(Object.keys(p.counts).length, tr`capítulo`, tr`capítulos`)}`}{p.forms.length > 1 && <> {tr`· escrito`} {p.forms.map((f) => `${f.form} (${f.count})`).join(', ')}</>}</p>
       <p className="mt-3">{s === 'known' ? tr`Você disse que não precisa de apresentação.` : s === 'told' ? tr`Apresentado na primeira vez, ${HOW[p.told]}.` : s === 'late' ? tr`Aparece antes de ser apresentado: o texto só diz quem é na ${p.told_at + 1}ª vez.` : tr`Não achei no texto quem é esta pessoa.`}</p>
@@ -211,7 +212,7 @@ function Words({ version, kind }: { version: Dissertation['version']; kind: Voca
       </div>
       <WithPanel panel={row ? <WordPlaces key={`${row.id}|${column?.key ?? ''}`} id={row.id} name={row.name} chapter={column?.key ?? ''} notes={notes} data={data} version={version} /> : column ? (
         <>
-          <button className="btn float-right ml-2" onClick={() => at.choose(null)}>{tr`Fechar`}</button>
+          <CloseButton className="float-right ml-2" onClick={() => at.choose(null)} />
           <h2 className="title">{column.name}</h2>
           <p className="text-muted text-xs mt-1 mb-3">{tr`${many(column.words)} palavras`}</p>
           {table.rows.filter((r) => r.counts[column.key]).sort((a, b) => b.counts[column.key] - a.counts[column.key]).map((r) => (
@@ -239,7 +240,7 @@ function WordPlaces({ id, name, chapter, notes, data, version }: { id: number; n
   const found = places.data?.flatMap((g) => g.places.map((p) => ({ ...p, chapter: g.chapter })));
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{name}</h2>
       {!found ? <Loading error={places.error} /> : <><p className="text-muted text-xs mt-1">{times(found.length, tr`vez`, tr`vezes`)}</p><ByChapter places={found} chapters={data.chapters} /></>}
     </>

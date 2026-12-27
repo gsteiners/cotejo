@@ -36,7 +36,7 @@ The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.
 
 ## Language
 
-An empty library opens in the language of your browser: Portuguese if that is what it asks for first, and English otherwise. To change it, open **Settings** (**Configurações**, in Portuguese) and choose under *Language · Idioma*.
+An empty library opens in the language of your browser: Portuguese if that is what it asks for first, and English otherwise. To change it, open **Settings** (**Configurações**, in Portuguese), the sliders at the top right, and choose under *Language · Idioma*.
 
 The choice changes the interface, the messages, the `.docx` and CSV files and what is asked of the AI, if you turn it on. CSV files follow it too: `;` and a decimal comma in Portuguese, `,` and a decimal point in English. Your works, codes and notes stay as they are, and references are always written in the ABNT norm.
 

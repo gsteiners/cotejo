@@ -1,10 +1,12 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { api } from '../api';
 import { EvidenceButton } from '../components/Evidence';
+import { IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { AiSuggestion, BareNote, Citation, Cited, DEPTHS, Note, SOURCE_KINDS, STANCES, Suggestion, WorkDetail, pageLabel, yearLabel, zoteroLink } from '../types';
 import { ErrorNote, Stance, useAction } from '../ui';
+import { PanelBar } from './PanelBar';
 import { COLOURS, citedKey, isAway } from './text';
 
 const CONFIDENCE = { high: tr`confiança alta`, medium: tr`confiança média`, low: tr`confiança baixa` };
@@ -53,12 +55,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" onClick={() => onSelect(null)} title={tr`Voltar à lista (Esc)`}>{tr`Lista`}</button>
-        <span className="text-xs text-muted flex-1 text-center tabular-nums">{position}</span>
-        <button className="btn" onClick={() => onStep(-1)} title={tr`Citação anterior (K)`} aria-label={tr`Citação anterior`}>↑</button>
-        <button className="btn" onClick={() => onStep(1)} title={tr`Próxima citação (J)`} aria-label={tr`Próxima citação`}>↓</button>
-      </div>
+      <PanelBar position={position} previous={tr`Citação anterior (K)`} next={tr`Próxima citação (J)`} onList={() => onSelect(null)} onStep={onStep} />
       <div className="overflow-y-auto flex-1 p-3 space-y-4">
         <header>
           <p className="text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, note && note.number !== '?' && tr`Nota ${note.number}`, pageLabel(c), REVIEW[c.review] || CONFIDENCE[c.confidence], agreed && !c.review && tr`a IA leu o mesmo`].filter(Boolean).join(' · ')}</p>
@@ -89,9 +86,9 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
           )}
           <div className="flex flex-wrap gap-1.5">
             <button className={`btn ${suggestion ? '' : 'btn-primary'}`} disabled={busy || c.review === 'confirmed'} onClick={onConfirm} title={suggestion ? tr`Fica como o programa leu (tecla C)` : tr`Tecla C`}>{tr`Confirmar`}</button>
-            <button className="btn" disabled={busy} onClick={() => onMode('edit')} title={tr`Tecla E`}>{tr`Corrigir`}</button>
-            <button className="btn" disabled={busy} onClick={onSplit} title={tr`Duas citações no lugar desta: duas obras citadas no mesmo trecho`}>{tr`Dividir`}</button>
-            <button className="btn" disabled={busy || !near.length} onClick={() => onMode('merge')}>{tr`Juntar`}</button>
+            <IconButton picture="pencil" name={tr`Corrigir`} hint={tr`Tecla E`} disabled={busy} onClick={() => onMode('edit')} />
+            <IconButton picture="split" name={tr`Dividir`} hint={tr`Duas citações no lugar desta: duas obras citadas no mesmo trecho`} disabled={busy} onClick={onSplit} />
+            <IconButton picture="join" name={tr`Juntar`} hint={tr`Esta citação e uma vizinha passam a ser uma só`} disabled={busy || !near.length} onClick={() => onMode('merge')} />
             <button className="btn btn-danger" disabled={busy} onClick={onReject} title={tr`Tecla X`}>{tr`Não é citação`}</button>
           </div>
           </>
@@ -114,13 +111,13 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
             {!all && others.length > 30 && <> {tr`e`} <button className="link" onClick={() => setAll(true)}>{tr`mais ${others.length - 30}`}</button></>}
           </p>
         )}
-        <div className="flex flex-wrap items-center gap-3">
-          <Stance value={c.stance} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1.5"><Stance value={c.stance} /></span>
           <EvidenceButton eventId={c.id} />
-          <a className="link text-xs" href={href('mapas', 'foco', { c: c.id })}>{tr`Ver no mapa`}</a>
-          {c.cited_work_id && <a className="link text-xs" href={href('biblioteca', c.cited_work_id)}>{tr`Ver a obra citada`}</a>}
-          {onWorkBeside && <button className="link text-xs" disabled={busy} onClick={onWorkBeside} title={tr`Abre a obra citada em uma segunda vista, sem sair desta página`}>{tr`Abrir obra na divisão`}</button>}
-          {file?.zotero_key && <a className="link text-xs" href={zoteroLink(file, file.format === 'pdf' ? { page: c.page_num } : {})}>{tr`Abrir no Zotero`}</a>}
+          <IconLink picture="map" name={tr`Ver no mapa`} hint={tr`Quem mais cita esta obra`} href={href('mapas', 'foco', { c: c.id })} />
+          {c.cited_work_id && <IconLink picture="book" name={tr`Ver a obra citada`} hint={tr`Na Biblioteca`} href={href('biblioteca', c.cited_work_id)} />}
+          {onWorkBeside && <IconButton picture="beside" name={tr`Abrir obra na divisão`} hint={tr`Abre a obra citada em uma segunda vista, sem sair desta página`} disabled={busy} onClick={onWorkBeside} />}
+          {file?.zotero_key && <IconLink picture="zotero" name={tr`Abrir no Zotero`} href={zoteroLink(file, file.format === 'pdf' ? { page: c.page_num } : {})} />}
         </div>
         {(c.section_name || c.explanation) && <p className="text-xs text-muted">{(c.explanation.includes(c.section_name) ? [c.explanation] : [c.section_name, c.explanation]).filter(Boolean).join(' · ')}</p>}
       </div>
@@ -168,12 +165,7 @@ export function MissingPanel({ suggestion, note, position, busy, error, onStep, 
 }) {
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" onClick={onClose} title={tr`Voltar à lista (Esc)`}>{tr`Lista`}</button>
-        <span className="text-xs text-muted flex-1 text-center tabular-nums">{position}</span>
-        <button className="btn" onClick={() => onStep(-1)} title={tr`Anterior (K)`} aria-label={tr`Anterior`}>↑</button>
-        <button className="btn" onClick={() => onStep(1)} title={tr`Próxima (J)`} aria-label={tr`Próxima`}>↓</button>
-      </div>
+      <PanelBar position={position} previous={tr`Anterior (K)`} next={tr`Próxima (J)`} onList={onClose} onStep={onStep} />
       <div className="overflow-y-auto flex-1 p-3 space-y-4">
         <p className="text-xs text-muted">{tr`Só a IA viu esta citação${note && note.number !== '?' ? tr`, na nota ${note.number}` : ''}.`}</p>
         <SuggestedWork cited={suggestion.cited} />
@@ -214,12 +206,7 @@ export function BareNotePanel({ work, bare, note, position, creating, busy, erro
 }) {
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-line">
-        <button className="btn" onClick={onClose} title={tr`Voltar à lista (Esc)`}>{tr`Lista`}</button>
-        <span className="text-xs text-muted flex-1 text-center tabular-nums">{position}</span>
-        <button className="btn" onClick={() => onStep(-1)} title={tr`Anterior (K)`} aria-label={tr`Anterior`}>↑</button>
-        <button className="btn" onClick={() => onStep(1)} title={tr`Próxima (J)`} aria-label={tr`Próxima`}>↓</button>
-      </div>
+      <PanelBar position={position} previous={tr`Anterior (K)`} next={tr`Próxima (J)`} onList={onClose} onStep={onStep} />
       <div className="overflow-y-auto flex-1 p-3 space-y-4">
         <p className="text-xs text-muted">{tr`A nota ${bare.number} é chamada num destaque seu, e nenhuma citação está registrada nela.${bare.is_comment && tr` Você já disse que não há.`}`}</p>
         <Part title={tr`Nota`} color={COLOURS.note} onGo={note ? () => onShow('note') : undefined}>

@@ -4,6 +4,7 @@ import { useShared } from '../App';
 import { CodedItem } from '../codes/CodedItem';
 import { CodeChoice } from '../codes/CodeChoice';
 import { Dot, above, find, nameOf } from '../codes/shared';
+import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { CodedPassages, CodeTree, yearLabel } from '../types';
 import { Loading, Tabs, useData } from '../ui';
@@ -178,7 +179,7 @@ export function Marks({ title, note, ids, link }: { title: ReactNode; note?: Rea
   const { data, error } = useData(() => load(ids), [ids.join(), tree]);
   return (
     <>
-      <button className="btn float-right ml-2" onClick={() => choose(null)}>{tr`Fechar`}</button>
+      <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{title}</h2>
       <p className="text-muted text-xs mt-1">{times(ids.length, tr`destaque`, tr`destaques`)}{note && <> · {note}</>}{link && <> · <a className="link" href={link}>{tr`Abrir em Códigos`}</a></>}</p>
       {!data ? <Loading error={error} /> : data.map((g) => <Of key={`${g.work.id}|${ids.join()}`} group={g} tree={tree} first={data.length > 3 ? 3 : 15} />)}

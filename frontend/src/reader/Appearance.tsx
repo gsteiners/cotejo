@@ -1,4 +1,5 @@
 import { CSSProperties, useEffect, useRef, useState } from 'react';
+import { named } from '../icons';
 import { tr } from '../lang';
 
 interface Theme {
@@ -122,7 +123,7 @@ export function Appearance({ look, onLook, epub, focus, onFocus }: { look: Look;
   );
   return (
     <span ref={root}>
-      <button ref={button} className="btn" aria-haspopup="dialog" aria-expanded={!!at} aria-label={tr`Aparência`} title={tr`Aparência: tema da página, letras e modo leitura`} onClick={toggle}>Aa</button>
+      <button ref={button} className="btn btn-icon" aria-haspopup="dialog" aria-expanded={!!at} {...named(tr`Aparência`, tr`O tema da página, as letras e o modo leitura`)} onClick={toggle}>Aa</button>
       {at && (
         <div role="dialog" aria-label={tr`Aparência`} className="card fixed z-30 shadow-lg p-3 space-y-3" style={{ ...at, width: WIDTH }}>
           {row('theme', tr`Tema`)}

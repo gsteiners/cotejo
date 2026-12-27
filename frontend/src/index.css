@@ -24,6 +24,7 @@
   .btn { @apply bg-raised border border-line rounded px-2.5 py-1 text-xs whitespace-nowrap hover:border-muted disabled:opacity-50; }
   .btn[aria-pressed='true']:not(.btn-primary) { @apply bg-line border-muted; }
   .btn-primary { @apply bg-[#1d5fb8] border-[#1d5fb8] text-white hover:bg-[#2370cd]; }
+  .btn-icon { @apply inline-flex items-center justify-center gap-1.5 h-[26px] min-w-8 px-1.5 tabular-nums; }
   .btn-danger { @apply text-[#ff9c9c]; }
   .input { @apply bg-raised border border-line rounded px-2 py-1 text-xs text-[#e8ecf3]; }
   .field { @apply bg-raised border border-line rounded px-2.5 py-1.5 w-full text-sm; }

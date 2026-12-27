@@ -6,6 +6,7 @@ import { CodeChoice } from '../codes/CodeChoice';
 import { listOf } from '../codes/shared';
 import { EvidenceButton } from '../components/Evidence';
 import { WHOLE } from '../focus';
+import { IconButton } from '../icons';
 import { tr, trn } from '../lang';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
@@ -307,11 +308,11 @@ function usePassages(ids: number[]) {
 }
 
 /** What is behind a point of a map: its citations, by the work they are in. */
-export function Passages({ title, note, ids, onBack, back = tr`Fechar` }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
+export function Passages({ title, note, ids, onBack, back }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
   const { groups, error } = usePassages(ids);
   return (
     <>
-      <button className="btn float-right ml-2" onClick={onBack}>{back}</button>
+      <IconButton picture={back ? 'back' : 'close'} name={back ?? tr`Fechar`} className="float-right ml-2" onClick={onBack} />
       <h2 className="title">{title}</h2>
       <p className="text-muted text-xs mt-1">{times(ids.length)}{note && <> · {note}</>}</p>
       {!groups ? <Loading error={error} /> : groups.map(({ work, passages }) => (

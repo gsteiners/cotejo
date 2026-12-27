@@ -2,6 +2,7 @@ import { ComponentType, DragEvent, FormEvent, KeyboardEvent, useEffect, useLayou
 import { createPortal } from 'react-dom';
 import { api } from '../api';
 import { EMBEDDED, MOST, allOf, gather } from '../cards/gather';
+import { CloseButton, IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
 import { MarkLink, markLink, outward } from '../reader/links';
 import { openAddress } from '../reader/ReadingNote';
@@ -225,9 +226,9 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
           {list?.boards.map((b) => <option key={b.id} value={b.id}>{b.id === file?.id ? file.name : b.name}</option>)}
         </select>
         {file && <span className="text-muted">{locked ? tr`só para ver` : busy ? '…' : dirty ? tr`não salvo` : tr`salvo`}</span>}
-        {file && !locked && <button className={`btn ${dirty ? 'btn-primary' : ''}`} disabled={busy || !dirty} onClick={save} title={tr`Grava o quadro no cofre do Obsidian (Ctrl+S)`}>{tr`Salvar`}</button>}
-        {file && <a className="btn" href={file.url} title={dirty ? tr`Abrir no Obsidian como está no cofre, sem o que falta salvar` : tr`Abrir no Obsidian. Não mude o mesmo quadro nos dois ao mesmo tempo`}>Obsidian ↗</a>}
-        <button className="btn" onClick={close} aria-label={tr`Fechar o quadro`} title={tr`Fechar o quadro`}>✕</button>
+        {file && !locked && <IconButton picture="save" className={dirty ? 'btn-primary' : ''} name={tr`Salvar`} hint={tr`Grava o quadro no cofre do Obsidian (Ctrl+S)`} disabled={busy || !dirty} onClick={save} />}
+        {file && <IconLink picture="obsidian" name={tr`Abrir no Obsidian`} hint={dirty ? tr`Como está no cofre, sem o que falta salvar` : tr`Não mude o mesmo quadro nos dois ao mesmo tempo`} href={file.url} />}
+        <CloseButton name={tr`Fechar o quadro`} onClick={close} />
       </div>
       {(error || failed) && <div className="px-3 pt-2"><ErrorNote>{error || failed}</ErrorNote></div>}
       {clash && (

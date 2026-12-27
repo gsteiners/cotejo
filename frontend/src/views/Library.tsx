@@ -1,6 +1,7 @@
 import { MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
+import { IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
 import { FocusNote } from '../maps/shared';
 import { useChanges } from '../sync';
@@ -275,10 +276,10 @@ function WorkPanel({ id, closed, old, tablet, turn, onChange }: { id: number; cl
       </div>
       <div className="flex flex-wrap gap-2">
         {w.documents.length > 0 && <a className="btn btn-primary" href={href('leitor', w.id)}>{tr`Abrir no Leitor`}</a>}
-        {w.zotero_key && <a className="btn" href={`zotero://select/library/items/${w.zotero_key}`}>{tr`Mostrar no Zotero`}</a>}
-        {obsidian && w.zotero_key && <button className="btn" onClick={() => setConfirming('obsidian')} title={tr`Uma nota no seu cofre, com os destaques que você escolher`}>{tr`Nota no Obsidian…`}</button>}
-        {w.cites > 0 && w.people[0]?.id && <a className="btn" href={href('mapas', 'citados', { a: w.people[0].id })}>{tr`Ver no mapa`}</a>}
-        <button className="btn" disabled={busy} onClick={() => run(async () => { await api.star(w.id); await after(); })}>{w.starred ? tr`★ Favorita` : tr`☆ Favoritar`}</button>
+        {w.zotero_key && <IconLink picture="zotero" name={tr`Mostrar no Zotero`} href={`zotero://select/library/items/${w.zotero_key}`} />}
+        {obsidian && w.zotero_key && <IconButton picture="obsidian" name={tr`Nota no Obsidian…`} hint={tr`Uma nota no seu cofre, com os destaques que você escolher`} onClick={() => setConfirming('obsidian')} />}
+        {w.cites > 0 && w.people[0]?.id && <IconLink picture="map" name={tr`Ver no mapa`} hint={tr`Quem o autor desta obra cita`} href={href('mapas', 'citados', { a: w.people[0].id })} />}
+        <IconButton picture="star" full={!!w.starred} name={w.starred ? tr`Tirar das favoritas` : tr`Favoritar`} pressed={!!w.starred} disabled={busy} onClick={() => run(async () => { await api.star(w.id); await after(); })} />
       </div>
       <ErrorNote>{error}</ErrorNote>
       {closed && <p className="text-xs text-muted">{closed.reopened ? tr`Fechada em ${dayOf(closed.closed_at)} e reaberta: ${closed.reopened}.` : tr`Fechada em ${dayOf(closed.closed_at)}: os trechos codificados estão conferidos.`}</p>}
