@@ -7,7 +7,7 @@ from datetime import date
 from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tuple, Union
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.db import db_session
@@ -158,10 +158,10 @@ def get_page_image(document_id: int, num: int, width: int = 1000) -> Response:
 
 
 @router.get("/documents/{document_id}/pages/{num}/figure")
-def get_page_figure(document_id: int, num: int, at: int, width: int = 1200) -> Response:
-    """The figure of a page of a PDF whose caption begins there in its text."""
+def get_page_figure(document_id: int, num: int, box: List[Annotated[float, Field(allow_inf_nan=False)]] = Query(min_length=4, max_length=4), turn: int = Query(0, ge=-1, le=1), width: int = 1200) -> Response:
+    """A figure of a PDF: a piece of a page, upright when it lies on its side."""
     with db_session() as conn:
-        file, box, turn = _or_refuse(lambda: figures.on_page(conn, _document(conn, document_id), num, at))
+        file = _pdf(conn, _document(conn, document_id))
     picture = _or_refuse(lambda: pdf.picture_of(file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True, turn=turn))
     return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
@@ -268,6 +268,27 @@ class NewHighlight(Look, Stretch):
 
 
 Box = Tuple[Coordinate, Coordinate, Coordinate, Coordinate]  # left, top, right and bottom, in the points of the page as it is seen
+
+
+class Area(BaseModel):
+    page: int = Field(ge=1)
+    box: Box
+
+
+class FigureArea(BaseModel):
+    id: Annotated[str, Field(pattern=r"^[hc]\d{1,12}$")]
+    caption: Optional[Tuple[int, int]] = None  # the page of the caption of the figure to change, and where it begins; none when there is no figure yet
+    area: Optional[Area] = None  # without it, the figure is taken off
+    part: Optional[int] = None  # which of the areas that the user drew for it
+    more: bool = False  # the area is another part of the same figure
+    automatic: bool = False  # it goes back to what the program finds by itself
+
+
+@router.put("/figures")
+def set_figure(req: FigureArea) -> Dict[str, Any]:
+    """Says where the figure of a highlight or a citation of a PDF is. Zotero knows nothing of it."""
+    with db_session() as conn:
+        return _or_refuse(lambda: figures.change(conn, req.id, req.caption, (req.area.page, req.area.box) if req.area else None, req.part, req.more, req.automatic))
 
 
 class NewCrop(BaseModel):

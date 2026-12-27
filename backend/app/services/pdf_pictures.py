@@ -355,6 +355,12 @@ def _pictures(file: Path, _changed: int, _num: int, _text: str, same: _Same) -> 
     return _find(file, same.page)
 
 
+def turn_of(page: Page, start: int, end: int) -> int:
+    """How a passage is read: 1 when upwards, -1 when downwards, and 0 as most."""
+    turns = [li.turn for li in _lines(page, 1) if li.start < end and li.end > start]
+    return max(turns, key=turns.count) if turns else 0
+
+
 def labels(page: Page) -> List[int]:
     """Where a caption may begin in the text of a page. Most have none, and to look for a figure takes a while."""
     return [m.start() for m in re.finditer(r"(?m)^", page.text) if LABEL_RE.match(page.text, m.start())]

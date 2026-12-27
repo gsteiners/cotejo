@@ -182,7 +182,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
     items: [
       ['code', tr`Codificar`], ['underline', tr`Sublinhar`], ['comment', tr`Comentar`], ['star', tr`Marcar como essencial`], ['keep', tr`Manter assim`], ['later', tr`Pôr a rever`], ['again', tr`Repetir o último código`],
       ['note', tr`Levar para a nota`], ['reference', tr`Copiar com referência`], ['card', tr`Copiar como cartão`], ['board', tr`Pôr no quadro`], ['link', tr`Copiar link`], ['translate', tr`Traduzir`], ['cite', tr`Nova citação`],
-      ['show', tr`Ver na página`], ['join', tr`Juntar`], ['all', tr`Marcar todos`], ['zotero', tr`Abrir no Zotero`], ['obsidian', tr`Nota no Obsidian…`], ['trash', tr`Excluir`],
+      ['show', tr`Ver na página`], ['figure', tr`Ajustar a figura`], ['join', tr`Juntar`], ['all', tr`Marcar todos`], ['zotero', tr`Abrir no Zotero`], ['obsidian', tr`Nota no Obsidian…`], ['trash', tr`Excluir`],
     ],
   },
   {

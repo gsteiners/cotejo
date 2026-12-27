@@ -25,6 +25,7 @@ const PICTURES = {
   fit: <path d="M3 4v16M21 4v16M7 12h10M10 8.5L6.5 12l3.5 3.5M14 8.5l3.5 3.5-3.5 3.5" />,
   comments: <><path d="M3 3.5h12.5v8.5H8.5L5 15v-3H3z" /><path d="M19 8.5h2V17h-2v3l-3.5-3H9.5" /></>,
   crop: <path d="M6.5 2v15.5H22M2 6.5h15.5V22" />,
+  figure: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9.5" r="1.6" /><path d="M3.5 18l5-4.5 3 2.5 4.5-5 5 5" /></>,
   undo: <path d="M8.5 4.5L4 9l4.5 4.5M4 9h10.5a5.5 5.5 0 0 1 0 11H10" />,
   back: <path d="M20 12H4.5M11 5.5L4.5 12l6.5 6.5" />,
   ahead: <path d="M4 12h15.5M13 5.5l6.5 6.5-6.5 6.5" />,

@@ -195,7 +195,7 @@ export function PdfPages(props: ViewProps) {
     const from = sheet && within(sheet, e);
     if (!from) return !!props.cropping;
     const page = Number(sheet.dataset.page);
-    const its = grip && pageNow(doc.id, page, version)?.highlights.find((h) => h.id === props.crop)?.boxes?.[0];
+    const its = grip && (props.area?.box ?? pageNow(doc.id, page, version)?.highlights.find((h) => h.id === props.crop)?.boxes?.[0]);
     if (grip && !its) return true;
     framing.current = { sheet, page, from, box: its || undefined, sides: grip?.sides };
     window.getSelection()?.removeAllRanges();
@@ -303,7 +303,7 @@ export function PdfPages(props: ViewProps) {
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
   ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [failed, setFailed] = useState(false);
@@ -361,7 +361,7 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
       {cover(selection, '', { background: '#7c5cff', opacity: 0.35 }, 's')}
       {passage && !selection && <>{edge(0)}{edge(1)}</>}
       {frame ? <div className="absolute z-10 pointer-events-none border-2 border-dashed border-[#7c5cff] bg-[#7c5cff]/10" style={placed(frame, scale)} />
-        : showHighlights && !cropping && edges && <Edges box={edges} scale={scale} />}
+        : area ? area.page === info.page_num && <Edges box={area.box} scale={scale} outlined /> : showHighlights && !cropping && edges && <Edges box={edges} scale={scale} />}
       {comments && <Comments spots={spots} width={width} height={info.height * scale} room={room} scroller={scroller} on={comments} marked={marked} />}
     </div>
   );
@@ -369,14 +369,14 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
 
 const placed = ([x0, y0, x1, y1]: Box, scale: number) => ({ left: x0 * scale, top: y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale });
 
-/** The handles of a crop, on its corners and on its sides. */
-function Edges({ box, scale }: { box: Box; scale: number }) {
+/** The handles of a crop or of a figure, on its corners and on its sides. A figure has no highlight under it to show where it is. */
+function Edges({ box, scale, outlined }: { box: Box; scale: number; outlined?: boolean }) {
   return (
-    <div className="absolute z-10 pointer-events-none" style={placed(box, scale)}>
+    <div className={`absolute z-10 pointer-events-none${outlined ? ' border-2 border-dashed border-[#7c5cff]' : ''}`} style={placed(box, scale)}>
       {Object.entries(GRIPS).map(([name, { sides, cursor }]) => {
         const along = [0, 1].map((axis) => sides.find((s) => s % 2 === axis)).map((s) => (s === undefined ? '50%' : s < 2 ? '0%' : '100%'));
         return (
-          <div key={name} data-grip={name} title={tr`Arraste para mudar as bordas do recorte`} className="absolute w-5 h-5 -ml-2.5 -mt-2.5 grid place-items-center pointer-events-auto touch-none" style={{ left: along[0], top: along[1], cursor }}>
+          <div key={name} data-grip={name} title={tr`Arraste para mudar as bordas`} className="absolute w-5 h-5 -ml-2.5 -mt-2.5 grid place-items-center pointer-events-auto touch-none" style={{ left: along[0], top: along[1], cursor }}>
             <span className="w-2.5 h-2.5 rounded-sm border border-white pointer-events-none" style={{ background: COLOURS.marker }} />
           </div>
         );

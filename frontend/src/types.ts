@@ -239,11 +239,23 @@ export interface Figure {
   name: string;
   /** The page of a PDF that it is in. */
   page?: number;
-  /** Where its caption is in the text of the page, when it is known. */
+  /** In a PDF, where it is there, in points, and whether it is read upwards (1) or downwards (-1). */
+  box?: Box;
+  turn?: number;
+  /** Where its caption is in the text of the page, when it is known. In a PDF the page of the caption may be another one. */
   caption: [start: number, end: number] | null;
+  caption_page?: number;
+  /** Which of the areas that the user drew it is, and whether the program finds a figure by itself there too. */
+  part?: number | null;
+  automatic?: boolean;
 }
 /** The pictures whose caption is in a highlight or in a citation. */
-export interface Captioned { document_id: number; figures: Figure[] }
+export interface Captioned {
+  document_id: number;
+  figures: Figure[];
+  /** The caption of a figure that the program finds and the user took off. */
+  left_out: [page: number, offset: number] | null;
+}
 
 export interface PageContent {
   page_num: number;

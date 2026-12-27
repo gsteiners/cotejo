@@ -4,7 +4,7 @@ import { IconButton, IconLink, Picture } from '../icons';
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
 import { ErrorNote } from '../ui';
-import { CaptionedFigures } from './Captioned';
+import { CaptionedFigures, ofMark } from './Captioned';
 import { CropPicture } from './CropPicture';
 import { PanelBar } from './PanelBar';
 
@@ -25,7 +25,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
 }
 
 /** One of the user's highlights, and what can be changed in it. */
-export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onBoard, onLift, onNote, codes, last, onCode, onUncode, onRepeat, onEssential, onReview, left, onJoinNext, children }: {
+export function HighlightPanel({ highlight: h, file, position, busy, error, onChange, onDelete, onList, onStep, onShow, onCopy, onCopyLink, onCopyCard, onBoard, onLift, onNote, codes, last, onCode, onUncode, onRepeat, onEssential, onReview, left, onJoinNext, figure, children }: {
   highlight: Highlight;
   file: WorkFile;
   position: string;
@@ -57,6 +57,8 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
   left?: number;
   /** Absent when there is no other highlight after this one. */
   onJoinNext?: () => void;
+  /** The button that draws its figure; absent when it cannot be drawn. */
+  figure?: ReactNode;
   /** The citations it holds. */
   children?: ReactNode;
 }) {
@@ -80,7 +82,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         <p className="text-xs text-muted">{essential ? '★ ' : ''}{HIGHLIGHT_KINDS[h.kind]} · {placeLabel(h, file)}{h.review === 'todo' ? tr` · a rever` : h.kept ? tr` · mantido na revisão` : ''}{h.waiting ? tr` · ainda não está no Zotero` : ''}</p>
         <ErrorNote>{error}</ErrorNote>
         {h.area && <div className="border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}><CropPicture id={h.id} area={h.area} width={560} className="max-h-[60vh]" /></div>}
-        <CaptionedFigures id={`h${h.id}`} about={`${h.sort_index}|${h.text}`} on={onText(h)} className="max-h-[50vh]" />
+        <CaptionedFigures {...ofMark(h)} className="max-h-[50vh]" />
         {h.text && <blockquote className="quote border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}>{h.text}</blockquote>}
         {locked ? (
           <p className="text-xs text-muted">{tr`Este destaque está dentro do arquivo PDF, feito em outro programa, e por enquanto só pode ser visto aqui. Para poder mudá-lo, importe as anotações do arquivo no Zotero e depois sincronize.`}</p>
@@ -115,6 +117,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         {h.tags.some((t) => !isCode(t) && !isEssential(t)) && <div><p className="label">{tr`Outras etiquetas`}</p><p className="text-xs">{h.tags.filter((t) => !isCode(t) && !isEssential(t)).join(' · ')}</p></div>}
         <div className="flex flex-wrap gap-1.5">
           <IconButton picture="show" name={tr`Ver na página`} onClick={onShow} />
+          {figure}
           {(h.text || h.comment) && <IconButton picture="note" name={tr`Levar para a nota`} hint={tr`O trecho, com a referência e um link, onde está o cursor da nota de leitura (tecla N)`} disabled={busy} onClick={onNote} />}
           {h.text && <IconButton picture="reference" name={tr`Copiar com referência`} onClick={onCopy} />}
           {onBoard && <IconButton picture="board" name={tr`Pôr no quadro`} hint={tr`Como cartão, no quadro ao lado (tecla Q). Também dá para arrastar este botão até o lugar`} draggable onDragStart={onLift} onClick={onBoard} />}

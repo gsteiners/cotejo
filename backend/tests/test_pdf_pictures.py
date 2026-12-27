@@ -129,11 +129,82 @@ class TestFigures(ReaderCase):
 
         figure = found[ids[1]]["figures"][0]
         self.assertGreater(figure["width"], figure["height"], "it is shown so that it can be read")
-        address = f"/api/documents/{self.doc}/pages/4/figure?at={figure['caption'][0]}&width=800"
-        with pymupdf.open(stream=client().get(address).content) as drawn:
+        picture = client().get(f"/api/documents/{self.doc}/pages/4/figure", params={"box": figure["box"], "turn": figure["turn"], "width": 800})
+        with pymupdf.open(stream=picture.content) as drawn:
             wide, tall = drawn[0].rect.br
         self.assertAlmostEqual(wide / tall, figure["width"] / figure["height"], delta=0.02)
-        self.call("GET", f"/api/documents/{self.doc}/pages/1/figure?at=0", status=400)
+        self.call("GET", f"/api/documents/{self.doc}/pages/1/figure?box=1&box=2", status=422)
+
+    def test_the_user_says_where_the_figure_is(self):
+        self.read_again(book())
+
+        def passage(num, words, upto=None):
+            text = self.call("GET", f"/api/documents/{self.doc}/pages/{num}")["text"]
+            return {"start": [num, text.index(words)], "end": [num, text.index(upto or words) + len(upto or words)]}
+
+        def cite(*where):
+            cited = {"document_id": self.doc, "cited_kind": "archive", "cited_author_name": "Museu do Teatro", "cited_title": "O palco"}
+            return f"c{self.call('POST', f'/api/works/{self.id}/citations', {**cited, **passage(*where)})['changed'][0]['id']}"
+
+        def shown(item):
+            found = self.call("POST", "/api/figures", {"ids": [item]}).get(item)
+            return found and [(f["page"], f["box"], bool(f["part"]), f["automatic"]) for f in found["figures"]]
+
+        def say(item, status=200, **more):
+            return self.call("PUT", "/api/figures", {"id": item, **more}, status)
+
+        # One that the program found: moved, taken off, drawn again, and as it was. What cites the same caption follows.
+        whole, part = cite(1, CAPTION), cite(1, "visto da plateia")
+        first = shown(whole)
+        self.assertEqual(first[0][2:], (False, False))
+        caption = [1, self.call("POST", "/api/figures", {"ids": [whole]})[whole]["figures"][0]["caption"][0]]
+        say(whole, caption=caption, area={"page": 1, "box": [100, 200, 9999, 300]})
+        self.assertEqual((shown(whole), shown(part)), ([(1, [100, 200, 420, 300], True, True)],) * 2)
+        left = say(part, caption=caption)
+        self.assertEqual((left[part]["figures"], left[part]["left_out"], shown(whole)), ([], caption, []))
+        say(whole, area={"page": 2, "box": [10, 10, 60, 60]})  # it goes to the caption, and not to the passage alone
+        self.assertEqual(shown(part), [(2, [10, 10, 60, 60], True, True)])
+        say(whole, caption=caption, automatic=True)
+        self.assertEqual((shown(whole), shown(part)), (first, first))
+
+        say(whole, caption=caption, more=True, area={"page": 2, "box": [10, 10, 60, 60]})  # and what the program found is the first part
+        self.assertEqual([(p, own) for p, _, own, _ in shown(part)], [(1, True), (2, True)])
+        self.assertEqual(shown(part)[0][1], first[0][1])
+        say(whole, caption=caption, automatic=True)
+        self.assertEqual(shown(whole), first)
+
+        # A table, which is not looked for: only what is mostly the same passage has it.
+        table, title, page = cite(5, "Tabela 1. Atores da companhia"), cite(5, "Tabela 1. Atores"), cite(5, "O pano", "Atores da companhia")
+        self.assertEqual((shown(table), say(table, automatic=True)), (None, {}))
+        say(table, area={"page": 5, "box": [50, 215, 300, 330]})
+        self.assertEqual((shown(table), shown(title), shown(page)), ([(5, [50, 215, 300, 330], True, False)],) * 2 + (None,))
+        # It goes on in the next page, and one of its parts is moved and then taken off.
+        at = [5, passage(5, "Tabela 1.")["start"][1]]
+        say(table, caption=at, more=True, area={"page": 6, "box": [50, 60, 300, 90]})
+        parts = [f["part"] for f in say(table, caption=at, more=True, area={"page": 6, "box": [50, 90, 300, 120]})[table]["figures"]]
+        parts = [f["part"] for f in say(table, caption=at, part=parts[1], area={"page": 6, "box": [50, 60, 300, 95]})[table]["figures"]]
+        self.assertEqual([(p, b[1:4:2]) for p, b, *_ in shown(title)], [(5, [215, 330]), (6, [60, 95]), (6, [90, 120])])
+        parts = [f["part"] for f in say(table, caption=at, part=parts[1])[table]["figures"]]
+        self.assertEqual([p for p, *_ in shown(table)], [5, 6])
+        say(table, 400, caption=at, part=999999)
+        say(table, caption=at, part=parts[1])
+        # The text of the page is a little off after a new reading, and then has it no more.
+        with db.db_session() as conn:
+            conn.execute("UPDATE figure_areas SET start_pos = start_pos - 7, end_pos = end_pos - 7")
+        self.assertEqual(len(shown(table)), 1)
+        self.assertEqual(say(table, caption=at), {})
+        with db.db_session() as conn:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM figure_areas").fetchone()[0], 0)
+
+        # One on its side is read as its caption.
+        side = cite(4, "Os teatros da cidade")
+        begins = self.call("POST", "/api/figures", {"ids": [side]})[side]["figures"][0]["caption"][0]
+        self.assertEqual(say(side, caption=[4, begins], area={"page": 4, "box": [80, 100, 300, 300]})[side]["figures"][0]["turn"], 1)
+
+        say(table, 400, area={"page": 5, "box": [50, 215, 55, 330]})
+        say(table, 400, area={"page": 99, "box": [50, 215, 300, 330]})
+        say(table, 400, caption=[5, 3], area={"page": 5, "box": [50, 215, 300, 330]})
+        say("c999999", 400, area={"page": 5, "box": [50, 215, 300, 330]})
 
 
 if __name__ == "__main__":

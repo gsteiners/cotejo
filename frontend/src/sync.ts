@@ -16,8 +16,8 @@ type Message =
   | { type: 'order'; to: string; turn: string; order: Order }
   | { type: 'answer'; turn: string; problem: string };
 
-/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `notes` is the reading note of a work. */
-export type Change = { what: 'codes' | 'outbox' | 'citations' } | { what: 'marks'; work?: number } | { what: 'notes'; work: number };
+/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `figures` are those that the user drew. `notes` is the reading note of a work. */
+export type Change = { what: 'codes' | 'outbox' | 'citations' | 'figures' } | { what: 'marks'; work?: number } | { what: 'notes'; work: number };
 
 export interface Aim {
   /** Says whether it is still the same. */
@@ -61,6 +61,9 @@ const ME = Math.random().toString(36).slice(2);
 const changes = new Set<(c: Change) => void>();
 /** Tells the other windows. This one already knows. */
 export const announce = (c: Change) => send({ type: 'changed', ...c });
+
+/** For what is not a component, and goes on for as long as the window. */
+export const hearChanges = (on: (c: Change) => void) => void changes.add(on);
 
 /** Called with what another window changed. */
 export function useChanges(on: (c: Change) => void) {

@@ -237,6 +237,23 @@ CREATE TABLE IF NOT EXISTS highlight_reviews (
     kept INTEGER DEFAULT 0 -- the user went over it and left it as it is
 );
 
+-- Where the figure of a caption is in a PDF, when the user said so: see services/figures.py. One that goes on in another page has a row for each part.
+CREATE TABLE IF NOT EXISTS figure_areas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    start_page INTEGER NOT NULL, -- the caption, or the passage that stands for one
+    start_pos INTEGER NOT NULL,
+    end_page INTEGER NOT NULL,
+    end_pos INTEGER NOT NULL,
+    text TEXT NOT NULL, -- what is written there, by which it is known when the file changes
+    labelled INTEGER DEFAULT 0, -- 1 when it is a caption that the program knows by itself
+    page_num INTEGER NOT NULL, -- of the figure, which may not be that of the caption
+    box_json TEXT NOT NULL, -- in the points of the page as it is seen; empty when the user took the figure off
+    turn INTEGER DEFAULT 0 -- 1 when it is read upwards, and -1 downwards
+);
+
+CREATE INDEX IF NOT EXISTS idx_figure_areas ON figure_areas(document_id, start_page);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

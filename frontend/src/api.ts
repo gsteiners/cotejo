@@ -120,10 +120,12 @@ export const api = {
   giveUpHighlight: (key: string) => call<Outbox>(`/api/highlight-queue/${key}`, 'DELETE'),
   note: (id: number) => call<Note>(`/api/notes/${id}`),
   /** A picture of an EPUB, or the figure of a page of a PDF, as wide as it is asked for. */
-  figure: (id: number, { name, page, caption }: Figure, width = 1200) =>
-    page ? `/api/documents/${id}/pages/${page}/figure?${new URLSearchParams({ at: `${caption![0]}`, width: `${width}` })}` : `/api/documents/${id}/picture?${new URLSearchParams({ name })}`,
+  figure: (id: number, { name, page, box, turn }: Figure, width = 1200) =>
+    box ? `/api/documents/${id}/pages/${page}/figure?${new URLSearchParams([...box.map((v) => ['box', `${v}`]), ['turn', `${turn}`], ['width', `${width}`]])}` : `/api/documents/${id}/picture?${new URLSearchParams({ name })}`,
   /** Those whose caption is in each of these highlights (`h12`) and citations (`c345`). */
   captioned: (ids: string[]) => call<Record<string, Captioned>>('/api/figures', 'POST', { ids }),
+  /** Says where the figure of one of them is in a PDF; without `area` it is taken off, with `more` it is one more part of it, and with `automatic` it is what the program finds. */
+  setFigure: (body: { id: string; caption: [page: number, offset: number] | null; part?: number | null; more?: boolean; area?: { page: number; box: Box }; automatic?: boolean }) => call<Record<string, Captioned>>('/api/figures', 'PUT', body),
   pageImage: (id: number, page: number, width: number) => `/api/documents/${id}/pages/${page}/image?width=${width}`,
   suggestions: (work: number, q: string) => call<Suggestion[]>(`/api/works/${work}/suggestions?${query({ q })}`),
   confirmCitation: (id: number) => call<Correction>(`/api/citations/${id}/confirm`, 'POST'),

@@ -13,6 +13,7 @@ import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
 import { Arrival } from '../reader/Arrival';
 import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } from '../reader/CitationPanel';
+import { figuresChanged, ofCitation, ofMark, useCaptioned } from '../reader/Captioned';
 import { ClosingDialog } from '../reader/Closing';
 import { CommentsShown, Writing } from '../reader/Comments';
 import { DocumentView, nameOf } from '../reader/DocumentView';
@@ -422,6 +423,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (!shown) return;
     if (cannotCrop) return say(cannotCrop);
     setSelection(null);
+    setFraming(null);
     setCropping(!cropping);
   };
   const crop = (page: number, box: Box) => {
@@ -430,6 +432,51 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     mark(() => api.createCrop(shown!.id, { page, box, color: localStorage.getItem(LAST_COLOR) ?? '#ffd400' }), (r) => { setShowHighlights(true); selectMark(r.changed[0], 'stay', true); });
   };
   useEffect(() => setCropping(false), [file?.id]);
+
+  /** The figure of what is selected, by its caption, and which of them the mouse is drawing: usually there is one, or none yet. After the last comes another part of it. */
+  const captioned = selected ? ofCitation(selected) : marked ? ofMark(marked) : null;
+  const figured = useCaptioned(captioned ?? { id: '', about: '', on: false });
+  const [framing, setFraming] = useState<number | null>(null);
+  const framed = framing === null ? null : figured?.figures[framing] ?? null;
+  const more = framing && !framed ? figured?.figures.at(-1) : undefined;
+  /** What was just drawn, until it comes back from the server. */
+  const [drawing, setDrawing] = useState<{ page: number; box: Box } | null>(null);
+  useEffect(() => {
+    const drawn = drawing && figured ? figured.figures.findIndex((f) => f.page === drawing.page && f.box!.every((v, i) => Math.abs(v - drawing.box[i]) < 1)) : -1;
+    if (framing !== null && drawn >= 0) setFraming(drawn);
+    else if (framing && !framed) setFraming(0); // one of the parts was taken off
+    setDrawing(null);
+  }, [figured]);
+  useEffect(() => { setFraming(null); setDrawing(null); }, [captioned?.id, file?.id]);
+  const showFrame = (n: number) => {
+    setCropping(false);
+    setSelection(null);
+    setFraming(n);
+    const f = figured?.figures[n];
+    const [num, offset] = f ? [f.page!, null] : (selected ? passageOf(selected) : held)?.[0] ?? [page, null];
+    const area = view.current!.getBoundingClientRect();
+    const sheet = view.current!.querySelector(`[data-page="${num}"]`)?.getBoundingClientRect();
+    const top = sheet && sheet.top + (f ? (f.box![1] * sheet.width) / shown!.pages[num - 1].width : 0);
+    const seen = !!sheet && (f ? top! >= area.top && top! < area.bottom - 80 : sheet.bottom > area.top && sheet.top < area.bottom);
+    if (seen) return;
+    takeStep();
+    setTarget(f ? { place: [num, null], y: Math.max(0.01, f.box![1]) } : { place: [num, offset] });
+  };
+  const about = framed ?? more;
+  const saveFigure = (change: { area?: { page: number; box: Box }; automatic?: boolean }) => run(async () => {
+    setDrawing(change.area ?? null);
+    try {
+      await api.setFigure({ id: captioned!.id, caption: about ? [about.caption_page!, about.caption![0]] : null, part: framed?.part, more: !!more, ...change });
+    } catch (e) {
+      setDrawing(null);
+      throw e;
+    }
+    figuresChanged();
+  });
+  const drawFigure = (page: number, box: Box) => {
+    if (Math.min(box[2] - box[0], box[3] - box[1]) < LEAST) return say(tr`A área é pequena demais. Desenhe um retângulo maior.`);
+    saveFigure({ area: { page, box } });
+  };
 
   const changeMark = (body: Parameters<typeof api.updateHighlight>[1]) => {
     const h = marked!;
@@ -786,7 +833,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
     else if (key === 'i' && !creating && !fresh && shown) toggleCropping();
-    else if (key === 'escape') { if (cropping) setCropping(false); else if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
+    else if (key === 'escape') { if (cropping) setCropping(false); else if (framing !== null) setFraming(null); else if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
     else if (lone && key === 'e') setFromNote(lone.id);
     else if (lone && key === 'x') { if (!lone.is_comment) sayComment(lone, true); }
     else if (absent && key === 'a') createMissing();
@@ -847,6 +894,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const toCheck = work.citations.filter((c) => !c.review && inMarks.marked.has(c.id)).length;
   const shown = canShow && doc?.id === file.id ? doc : null;
   const cannotCrop = !shown ? '' : shown.format !== 'pdf' ? tr`Só dá para recortar páginas de PDF.` : !shown.in_zotero ? tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.` : '';
+  const outline = framing === null ? null : drawing ?? (framed && { page: framed.page!, box: framed.box! });
+  const figureButton = captioned?.on && shown?.format === 'pdf' && shown.id === (selected ?? marked)!.document_id && (
+    <IconButton picture="figure" name={figured?.figures.length ? tr`Ajustar a figura` : tr`Juntar uma figura`} pressed={framing !== null} disabled={busy} onClick={() => (framing === null ? showFrame(0) : setFraming(null))}
+      hint={figured?.figures.length ? tr`Mudar as bordas da figura deste trecho, desenhá-la de novo ou tirá-la` : tr`Desenhar na página a figura ou a tabela deste trecho. Ela fica só no Cotejo, e no Zotero nada muda`} />
+  );
   const byId = useMemo(() => new Map(highlights.map((h) => [h.id, h])), [highlights]);
   const commented = highlights.some((h) => h.document_id === file?.id && h.comment.trim());
   const beside: CommentsShown = {
@@ -980,11 +1032,21 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping ? undefined : over}
-              onLift={liftMarked} cropping={cropping} onCrop={crop} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => changeMark({ box })}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
+              onLift={liftMarked} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {cropping && <p className={`${BAR} pointer-events-none text-xs`} role="status">{tr`Arraste para desenhar o recorte. Esc desiste.`}</p>}
+          {framing !== null && (
+            <div className={BAR} role="toolbar" aria-label={tr`Figura do trecho`}>
+              <span className="text-xs px-1" role="status">{outline ? tr`Arraste as bordas, ou desenhe a figura de novo.` : more ? tr`Arraste para desenhar a outra parte.` : tr`Arraste para desenhar a figura.`}</span>
+              {framed && figured!.figures.length > 1 && <button className="btn" onClick={() => showFrame((framing + 1) % figured!.figures.length)}>{tr`Seguinte (${framing + 1} de ${figured!.figures.length})`}</button>}
+              {framed && <button className="btn" disabled={busy} onClick={() => setFraming(figured!.figures.length)} title={tr`Para uma tabela ou uma figura que continua em outra página`}>{tr`Juntar outra parte`}</button>}
+              {(framed?.automatic || (!about && figured?.left_out)) && <button className="btn" disabled={busy} onClick={() => saveFigure({ automatic: true })} title={tr`A que o Cotejo acha pela legenda`}>{tr`Usar a automática`}</button>}
+              {framed && <button className="btn" disabled={busy} onClick={() => saveFigure({})}>{figured!.figures.length > 1 ? tr`Tirar esta` : tr`Tirar a figura`}</button>}
+              <button className="btn btn-primary" onClick={() => setFraming(null)} title="Esc">{tr`Pronto`}</button>
+            </div>
+          )}
           {!panel && !writing && selection && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Trecho marcado`}>
               {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /><Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />{board.ready && <Tool picture="board" name={tr`Destacar e pôr no quadro (tecla Q)`} disabled={busy} onClick={toCards} />}</>}
@@ -995,7 +1057,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               <Tool picture="close" name={tr`Cancelar (Esc)`} onClick={() => setSelection(null)} />
             </div>
           )}
-          {!panel && !writing && !selection && !cropping && marked && shown && (
+          {!panel && !writing && !selection && !cropping && framing === null && marked && shown && (
             <div className={BAR} role="toolbar" aria-label={tr`Destaque`}>
               {!marked.embedded && <><Colors value={marked.color} disabled={busy} onPick={(color) => color !== marked.color && changeMark({ color })} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding([marked.id])} />
                 <Tool picture="star" name={marked.tags.some(isEssential) ? tr`Tirar a marca de essencial (tecla S)` : tr`Marcar como essencial (tecla S)`} pressed={marked.tags.some(isEssential)} disabled={busy} onClick={() => setEssential([marked.id])} />
@@ -1052,7 +1114,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           )}
           {selected && !creating ? (
             <CitationPanel work={work} citation={selected} note={note?.id === selected.note_id ? note : null} citations={citations} position={index < 0 ? tr`fora do filtro (${citations.length})` : tr`${index + 1} de ${citations.length}`}
-              suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
+              figure={figureButton} suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
               onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
               onMerge={(o) => correct(() => api.mergeCitation(selected.id, o.id))}
@@ -1068,7 +1130,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onEssential={() => setEssential([marked.id])} onReview={(kept) => keep([marked.id], kept)} left={sequence === 'review' ? highlights.filter((h) => h.review === 'todo').length : undefined}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
-              onCopyCard={() => copyAsCard(marked.id)} onBoard={liftMarked && (() => board.put([marked.id]))} onLift={liftMarked} onNote={toNote}
+              figure={figureButton} onCopyCard={() => copyAsCard(marked.id)} onBoard={liftMarked && (() => board.put([marked.id]))} onLift={liftMarked} onNote={toNote}
               onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
               onCopy={() => copy(async () => (held ? (await api.quote(marked.document_id, ...held)).with_reference : marked.text))}>
               <Held work={work.id} citations={work.citations.filter((c) => checking?.marks[marked.id]?.citations.includes(c.id))} bare={bare.filter((n) => checking?.marks[marked.id]?.missed.includes(n.id))} suggestions={suggestions}

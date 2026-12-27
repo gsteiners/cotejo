@@ -58,6 +58,8 @@ export interface ViewProps {
   /** The mouse draws a rectangle on a page, which is given in its points; only in a PDF. */
   cropping?: boolean;
   onCrop?: (page: number, box: Box) => void;
+  /** The figure of a passage, being drawn: its edges can be dragged too. */
+  area?: { page: number; box: Box } | null;
   /** The crop whose edges can be dragged. */
   crop?: number | null;
   onReshape?: (box: Box) => void;

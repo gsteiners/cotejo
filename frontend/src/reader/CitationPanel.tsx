@@ -6,7 +6,7 @@ import { tr } from '../lang';
 import { href } from '../route';
 import { AiSuggestion, BareNote, Citation, Cited, DEPTHS, Note, SOURCE_KINDS, STANCES, Suggestion, WorkDetail, pageLabel, yearLabel, zoteroLink } from '../types';
 import { ErrorNote, Stance, useAction } from '../ui';
-import { CaptionedFigures } from './Captioned';
+import { CaptionedFigures, ofCitation } from './Captioned';
 import { PanelBar } from './PanelBar';
 import { COLOURS, citedKey, isAway } from './text';
 
@@ -16,7 +16,7 @@ const REVIEW = { '': '', confirmed: tr`Confirmada por você`, corrected: tr`Corr
 const Dot = ({ color }: { color: string }) => <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: color }} />;
 
 /** One citation: what it says, where else the same work is cited, and the buttons that correct it. */
-export function CitationPanel({ work, citation: c, note, citations, position, mode, busy, error, suggestion, agreed, alike, onAccept, onMode, onSelect, onStep, onShow, onConfirm, onReject, onSplit, onMerge, onSave, onNoteBeside, onWorkBeside }: {
+export function CitationPanel({ work, citation: c, note, citations, position, mode, busy, error, suggestion, agreed, alike, onAccept, onMode, onSelect, onStep, onShow, onConfirm, onReject, onSplit, onMerge, onSave, onNoteBeside, onWorkBeside, figure }: {
   work: WorkDetail;
   citation: Citation;
   note: Note | null;
@@ -45,6 +45,8 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
   onNoteBeside: (n: Note) => void;
   /** The same with the cited work, when there is a file of it to read. */
   onWorkBeside?: () => void;
+  /** The button that draws the figure of its passage; absent when it cannot be drawn. */
+  figure?: ReactNode;
 }) {
   const same = work.citations.filter((o) => citedKey(o) === citedKey(c));
   const others = same.filter((o) => o.id !== c.id);
@@ -97,7 +99,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
 
         <Part title={tr`Trecho`} color={COLOURS.passage} onGo={c.start_page ? () => onShow('passage') : undefined}>
           {!c.start_page && <p className="text-xs text-muted mb-1">{tr`Sem posição: não encontrei ${c.note_text ? tr`a chamada desta nota no texto` : tr`este trecho na página`}. Marque o trecho na página para dar uma posição a ela.`}</p>}
-          <CaptionedFigures id={`c${c.id}`} about={`${c.start_page}.${c.start_pos}.${c.end_page}.${c.end_pos}`} on={!!c.start_page} className="max-h-[50vh]" />
+          <CaptionedFigures {...ofCitation(c)} className="max-h-[50vh]" />
           {c.quote_passage && <p className="quote">{c.quote_passage}</p>}
         </Part>
         {c.note_text && (
@@ -116,6 +118,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1.5"><Stance value={c.stance} /></span>
           <EvidenceButton eventId={c.id} />
+          {figure}
           <IconLink picture="map" name={tr`Ver no mapa`} hint={tr`Quem mais cita esta obra`} href={href('mapas', 'foco', { c: c.id })} />
           {c.cited_work_id && <IconLink picture="book" name={tr`Ver a obra citada`} hint={tr`Na Biblioteca`} href={href('biblioteca', c.cited_work_id)} />}
           {onWorkBeside && <IconButton picture="beside" name={tr`Abrir obra na divisão`} hint={tr`Abre a obra citada em uma segunda vista, sem sair desta página`} disabled={busy} onClick={onWorkBeside} />}
