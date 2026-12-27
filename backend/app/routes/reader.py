@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, drawing, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -154,7 +154,7 @@ def get_page(document_id: int, num: int) -> Dict[str, Any]:
 def get_page_image(document_id: int, num: int, width: int = 1000) -> Response:
     with db_session() as conn:
         file = _pdf(conn, _document(conn, document_id))
-    return Response(_or_refuse(lambda: pdf.draw_page(file, num, max(100, width))), media_type="image/jpeg")
+    return Response(_or_refuse(lambda: drawing.apart(pdf.draw_page, file, num, max(100, width))), media_type="image/jpeg")
 
 
 @router.get("/documents/{document_id}/pages/{num}/figure")
@@ -162,7 +162,7 @@ def get_page_figure(document_id: int, num: int, box: List[Annotated[float, Field
     """A figure of a PDF: a piece of a page, upright when it lies on its side."""
     with db_session() as conn:
         file = _pdf(conn, _document(conn, document_id))
-    picture = _or_refuse(lambda: pdf.picture_of(file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True, turn=turn))
+    picture = _or_refuse(lambda: drawing.apart(pdf.picture_of, file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True, turn=turn))
     return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 
@@ -362,7 +362,7 @@ def get_crop(highlight_id: int, width: int = 800) -> Response:
     """The picture of a crop. The address has also its rectangle (`v`), so one that did not change need not be drawn again."""
     with db_session() as conn:
         file, num, box = _or_refuse(lambda: highlights.picture_of(conn, highlight_id))
-    picture = _or_refuse(lambda: pdf.picture_of(file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True))
+    picture = _or_refuse(lambda: drawing.apart(pdf.picture_of, file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True))
     return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
 

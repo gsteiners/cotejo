@@ -11,4 +11,5 @@ dependencies = [
     "python-multipart>=0.0.12",
     "pymupdf>=2.3",
     "numpy>=2.4.6",
+    "pillow>=12.0",
 ]

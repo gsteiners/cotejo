@@ -49,6 +49,8 @@ export interface ViewProps {
   onResize: (range: Range) => void;
   /** The offset is null where there is no text; the point, in a PDF, tells what else is there. */
   onClick: (page: PageContent, offset: number | null, point?: Point) => void;
+  /** A click where there is nothing of the book, as beside the page. */
+  onAway?: () => void;
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onCode?: (highlight: number, paths: string[]) => void;
   /** The selected highlight is dragged to the board; absent when there is none. */
@@ -157,7 +159,8 @@ function Chapter(props: ViewProps) {
     return <button className="btn" disabled={!next} onClick={() => setNum(next.page_num)} title={next && nameOf(doc, next)}>{by < 0 ? tr`Capítulo anterior` : tr`Próximo capítulo`}</button>;
   };
   return (<>
-    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label={tr`Texto`} onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }} style={{ ...THEMES[look.theme].text, containerType: 'size' }}>
+    <div ref={box} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none] outline-none" tabIndex={0} aria-label={tr`Texto`} onScroll={() => { hold(box.current!.clientHeight / 3); leave(); }}
+      onClick={(e) => { if (!(e.target as HTMLElement).closest('button, [data-words]') && getSelection()?.isCollapsed !== false) props.onAway?.(); }} style={{ ...THEMES[look.theme].text, containerType: 'size' }}>
       <div className="mx-auto px-6 py-6" style={{ fontSize: `${17 * zoom}px`, maxWidth: `${WIDTHS[look.width].rem * zoom}rem` }}>
         <div className="flex justify-between mb-6">{step(-1)}{step(1)}</div>
         {content?.page_num === num ? <Text {...props} content={content} box={box} onFigure={setEnlarged} /> : <Loading />}
@@ -223,7 +226,7 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null>; onFigure: (figure: Figure) => void }) {
+function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onAway, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null>; onFigure: (figure: Figure) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
@@ -355,6 +358,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
     if (range) return getSelection()!.removeAllRanges();
     const span = (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
     if (span) onClick(content, Number(span.dataset.o));
+    else if (!(e.target as HTMLElement).closest('button')) onAway?.(); // between two paragraphs, and not a figure
   };
 
   const kindAt = (start: number, end: number) => content.format!.marks.find(([a, b, kind]) => (kind === 'h' || kind === 'quote') && a <= start && end <= b)?.[2];
@@ -362,7 +366,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
   const large = content.pictures?.filter((f) => !f.inline) ?? [];
   let offset = 0;
   return (
-    <div className="relative">
+    <div className="relative" data-words>
     <div ref={root} className="wrap-anywhere" onMouseUp={up} onMouseDown={(e) => { if (dragged.current) e.preventDefault(); }}
       onDragStart={onLift} onPointerDown={down} onPointerMove={move} onPointerUp={drop} onPointerLeave={() => onPeek?.(null)} onPointerCancel={() => { drag.current = null; setResizing(null); }} {...codeDrop} style={{ fontFamily: FONTS[look.font].family, lineHeight: LEADINGS[look.leading].height }}>
       {content.text.split('\n').map((line) => {

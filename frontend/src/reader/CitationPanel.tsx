@@ -285,7 +285,7 @@ export function CitedForm({ work, citation, start = citation, about, same = 0, o
     run(() => onSave((citation && !changed ? { ...how, everywhere: false } : { ...cited, everywhere: everywhere && changed }) as Cited & { everywhere: boolean }));
   };
   return (
-    <form className="space-y-3" onSubmit={save}>
+    <form className="space-y-3" data-writing onSubmit={save}>
       <div>
         <label className="label" htmlFor="procura">{tr`Procurar a obra citada`}</label>
         <input id="procura" className="field" autoFocus={!onlyWork} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Autor, título ou ano`} autoComplete="off" />

@@ -13,7 +13,7 @@ import { CaptionedFigures, ofMark } from './Captioned';
 import { CropPicture } from './CropPicture';
 import { onText, placeLabel } from './HighlightPanel';
 
-/** Back from an item, the list is where it was left; as the pages go by, it goes along. */
+/** Back from an item, the list is at it, wherever it was chosen; as the pages go by, it goes along. */
 export function useFollowing(items: { id: number; page_num: number }[], page: number, lastSeen: number) {
   const list = useRef<HTMLDivElement>(null);
   const first = useRef(true);
@@ -21,13 +21,20 @@ export function useFollowing(items: { id: number; page_num: number }[], page: nu
     if (!list.current) return; // a work without highlights shows no list
     const id = first.current && items.some((i) => i.id === lastSeen) ? lastSeen : items.find((i) => i.page_num >= page)?.id;
     const item = list.current.querySelector<HTMLElement>(`[data-id="${id}"]`);
-    if (item) list.current.scrollTop = item.offsetTop - list.current.offsetTop;
     first.current = false;
+    if (!item) return;
+    // The rows that were never on the screen have a guessed height, and the item moves as they get their own.
+    let frame = 0;
+    const put = (again: number) => {
+      if (!list.current) return;
+      list.current.scrollTop = item.offsetTop - list.current.offsetTop;
+      if (again) frame = requestAnimationFrame(() => put(again - 1));
+    };
+    put(4);
+    return () => cancelAnimationFrame(frame);
   }, [page]);
   return list;
 }
-
-let lastMark = 0;
 
 /**
  * Those of any of the `colors`, or of all with none chosen, and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says.
@@ -66,11 +73,13 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onBoard, onLift, onObsidian, children }: {
+export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onBoard, onLift, onObsidian, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
   marks: Highlight[];
+  /** The one selected last. */
+  latest: number;
   /** The keys of those that are in a drawing of the user's vault. */
   drawn: Set<string>;
   doc?: number;
@@ -103,7 +112,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
   children: ReactNode;
 }) {
   const { codes } = useShared();
-  const list = useFollowing(marks.filter((h) => h.document_id === doc), page, lastMark);
+  const list = useFollowing(marks.filter((h) => h.document_id === doc), page, latest);
   // One that was chosen stays there when no highlight has it any more, or it could not be taken off.
   const colors = useMemo(() => [...new Set([...all.map((h) => h.color), ...filter.colors].filter(Boolean))], [all, filter.colors]);
   const used = useMemo(() => codesOf(all), [all]);
@@ -204,7 +213,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
             <label className="pl-3 pt-3 pr-1">
               <input type="checkbox" className="block" disabled={!!h.embedded} checked={picked.has(h.id)} aria-label={tr`Marcar`} title={tr`Shift marca até aqui`} onChange={(e) => toggle(i, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} />
             </label>
-            <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }} onDragStart={onLift && ((e) => onLift(e, picked.has(h.id) ? chosen.map((x) => x.id) : [h.id]))}>
+            <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onDragStart={onLift && ((e) => onLift(e, picked.has(h.id) ? chosen.map((x) => x.id) : [h.id]))}>
               <span className="block border-l-4 pl-2.5" style={{ borderColor: h.color || 'var(--color-line)' }}>
                 <span className="flex gap-2 text-xs text-muted">
                   <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`, drawn.has(h.zotero_key) && tr`em esquema`].filter(Boolean).join(' · ')}</span>

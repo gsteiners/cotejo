@@ -2,8 +2,11 @@
 
 PyMuPDF must not be used by two threads at once, so each page is read or drawn under a lock. A file is
 opened only while it is needed: on Windows an open file cannot be moved, and these are in the user's Zotero.
+While it draws, nothing else of Python runs in the same process, so what the screen asks for is drawn by `drawing.py` in others.
 """
 
+import io
+import math
 import re
 import threading
 import time
@@ -14,6 +17,8 @@ from typing import Any, Dict, Iterator, List, Mapping, Sequence, Tuple
 
 import numpy as np
 import pymupdf
+from PIL.Jpeg2KImagePlugin import Jpeg2KImageFile
+from PIL.Image import frombuffer
 
 from app.services import digits
 from app.services.pages import HARD_HYPHEN, SOFT_HYPHEN, Page, Word, number_pages, pack_words
@@ -25,6 +30,7 @@ _lock = threading.RLock()
 TEXT_FLAGS = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
 INVISIBLE = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"}
 MAX_WIDTH = 3200  # pixels
+LARGE = 4_000_000  # points of an image: a smaller one takes no time to read
 LOOK_SECONDS = 240  # for a whole book: some have pictures of 100 megapixels
 DIGIT_FONTS = ("times.ttf", "georgia.ttf", "GARA.TTF", "cambria.ttc", "pala.ttf", "CENTURY.TTF", "CENSCBK.TTF", "BASKVILL.TTF", "sylfaen.ttf")
 
@@ -97,7 +103,52 @@ def draw_page(file: Path, num: int, width: int) -> bytes:
             raise ValueError("O PDF não tem essa página.")
         page = doc[num - 1]
         zoom = min(width, MAX_WIDTH) / page.rect.width
-        return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpg", jpg_quality=88)
+        _lighten(doc, page, zoom)
+        return _jpeg(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False), 88)
+
+
+def _jpeg(picture: Any, quality: int) -> bytes:
+    """The same that PyMuPDF writes, in a fraction of the time."""
+    out = io.BytesIO()
+    frombuffer("RGB", (picture.w, picture.h), picture.samples_mv, "raw", "RGB", picture.stride).save(out, "JPEG", quality=quality)
+    return out.getvalue()
+
+
+def _lighten(doc: Any, page: Any, zoom: float) -> None:
+    """
+    Puts in the place of the large JPEG 2000 images of a page, only in memory, the same ones read at half their size, a quarter or less, but never
+    with fewer points than what is drawn. MuPDF reads them whole: 3 seconds a page in a scan of 98 megapixels, against 0.2.
+    """
+    across, down = sorted((page.mediabox.width * zoom, page.mediabox.height * zoom))
+    for xref, _, width, height, bits, space, _, _, how, *_ in page.get_images(full=True):
+        mode = {"DeviceGray": "L", "DeviceRGB": "RGB"}.get(space)
+        if how != "JPXDecode" or not mode or bits != 8 or width * height < LARGE:
+            continue
+        # As if it filled the page: one that has only a piece of it keeps more than it needs.
+        halves = int(math.log2(max(1, min(min(width, height) / across, max(width, height) / down))))
+        # Colours that are not to be seen have to be the ones of the file, and a mask inside the image would be lost.
+        if not halves or doc.xref_get_key(xref, "Mask")[0] == "array" or doc.xref_get_key(xref, "SMaskInData")[1] not in ("null", "0"):
+            continue
+        try:
+            image = _smaller(doc.xref_stream_raw(xref), halves)
+        except Exception:  # it has not so many sizes, or is odd in some other way: MuPDF reads it as it always did
+            continue
+        if image.mode != mode:
+            continue
+        doc.update_stream(xref, image.tobytes(), compress=False)
+        for key, value in (("Width", image.width), ("Height", image.height), ("Filter", "null"), ("DecodeParms", "null")):
+            doc.xref_set_key(xref, key, str(value))
+
+
+def _smaller(data: bytes, halves: int) -> Any:
+    """A JPEG 2000 read at half its size, that many times. Its `reduce` does it too, but fails in the sizes that it rounds down."""
+    image = Jpeg2KImageFile(io.BytesIO(data))
+    size = tuple(math.ceil(v / 2**halves) for v in image.size)
+    tile = image.tile[0]
+    image._size = size
+    image.tile = [tile._replace(extents=(0, 0, *size), args=(tile.args[0], halves, 0, -1, len(data)))]
+    image.load()
+    return image
 
 
 def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as_jpeg: bool = False, turn: int = 0) -> bytes:
@@ -110,8 +161,9 @@ def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as
         if clip.is_empty:
             raise ValueError("O PDF não tem essa página.")
         zoom = min(width / max(clip.height if turn else clip.width, 1), 6)
+        _lighten(doc, page, zoom)
         image = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom).prerotate(90 * turn), clip=clip, alpha=False)
-        return image.tobytes("jpg", jpg_quality=85) if as_jpeg else image.tobytes("png")
+        return _jpeg(image, 85) if as_jpeg else image.tobytes("png")
 
 
 def _upright(page: Any) -> Any:

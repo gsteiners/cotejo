@@ -9,7 +9,7 @@ from app.db import db_session, init_db
 from app.language import say
 from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, reader, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
-from app.services import ai_queue, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
+from app.services import ai_queue, drawing, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
 
 FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
@@ -31,6 +31,7 @@ async def lifespan(_: FastAPI):
     to_maxqda.stop()
     to_tablet.stop()
     stop_parsing()
+    drawing.stop()
 
 
 # Swagger's page loads its scripts from a CDN, which the CSP blocks.

@@ -38,6 +38,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['Alt + ← | Alt + →', tr`Volta ao ponto de onde você saltou, pelo sumário, pela busca ou por uma nota, e avança de novo`],
       ['J | K', tr`Citação ou destaque seguinte ou anterior`],
       ['Esc', tr`Solta o que está selecionado e volta à lista`],
+      [tr`Clique`, tr`Fora do que está selecionado, faz o mesmo que Esc`],
       ['Ctrl + Z', tr`Desfaz a última mudança em citações ou destaques`],
       ['Ctrl + + | Ctrl + -', tr`Aumenta ou diminui a página`],
       [tr`Ctrl + roda do mouse`, tr`O mesmo, no ponto em que está o mouse`],

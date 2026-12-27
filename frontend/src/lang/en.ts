@@ -203,6 +203,7 @@ export const EN: Record<string, string> = {
   'Trecho seguinte ou anterior dos que a busca da Biblioteca achou': 'Next or previous of the passages found by the Library search',
   'Citação ou destaque seguinte ou anterior': 'Next or previous citation or highlight',
   'Solta o que está selecionado e volta à lista': 'Lets go of what is selected and returns to the list',
+  'Fora do que está selecionado, faz o mesmo que Esc': 'Outside what is selected, does the same as Esc',
   'Desfaz a última mudança em citações ou destaques': 'Undoes the last change to citations or highlights',
   'Aumenta ou diminui a página': 'Makes the page larger or smaller',
   'Ctrl + roda do mouse': 'Ctrl + mouse wheel',

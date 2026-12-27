@@ -44,6 +44,7 @@ ENGLISH: Dict[str, str] = {
     "Não consegui ler o arquivo: {}": "I could not read the file: {*}",
     "A obra foi excluída durante a leitura.": "The work was deleted while it was being read.",
     "A leitura deste arquivo demorou demais e foi interrompida.": "Reading this file took too long and was stopped.",
+    "O desenho desta página demorou demais e foi interrompido.": "Drawing this page took too long and was stopped.",
     "Não consegui ler este PDF: está danificado.": "I could not read this PDF: it is damaged.",
     "Não consegui ler este PDF: está protegido por senha.": "I could not read this PDF: it is protected by a password.",
     "O PDF não tem essa página.": "The PDF does not have that page.",

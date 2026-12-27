@@ -6,6 +6,7 @@ import type { Box, PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import { Comments, Spot } from './Comments';
 import type { ViewProps } from './DocumentView';
+import { Line, Turn } from './line';
 import { COLOURS, Point, Range, boxesOf, calledAt, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, offsetIn, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
 
@@ -21,6 +22,10 @@ const GRIPS: Record<string, { sides: number[]; cursor: string }> = {
   se: { sides: [2, 3], cursor: 'nwse-resize' }, s: { sides: [3], cursor: 'ns-resize' }, sw: { sides: [0, 3], cursor: 'nesw-resize' }, w: { sides: [0], cursor: 'ew-resize' },
 };
 interface Frame { page: number; box: Box }
+/** Of both views, as it is one server that draws. */
+const line = new Line();
+/** The images that already came, by their address: the server keeps them for a while (`drawing.py`), so they do not go to the line again. */
+const came = new Set<string>();
 /** The left edge of the pages in a column this wide. */
 const leftOf = (width: number, room: number) => Math.max(MARGIN, (room - width) / 2);
 
@@ -125,7 +130,7 @@ export function PdfPages(props: ViewProps) {
   const first = pageAt(top - size.height);
   const last = pageAt(top + 2 * size.height);
   const current = pageAt(top + size.height / 3);
-  useEffect(() => { onPageChange(current + 1); }, [current]);
+  useEffect(() => { line.turn(); onPageChange(current + 1); }, [current]);
 
   useEffect(() => {
     if (!size.height || props.quiet) return;
@@ -246,7 +251,9 @@ export function PdfPages(props: ViewProps) {
     else {
       onSelection(null);
       const there = pointAt(e); // a page without text still has drawings and images
-      return there && onClick(there.content, null, there.point);
+      if (there) onClick(there.content, null, there.point);
+      else if (!sheetAt(e) && e.clientX < box.current!.getBoundingClientRect().left + box.current!.clientWidth) props.onAway?.(); // and not the scroll bar
+      return;
     }
     box.current!.setPointerCapture(e.pointerId);
   };
@@ -296,17 +303,33 @@ export function PdfPages(props: ViewProps) {
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setResizing(null); dropFrame(); }} onPointerLeave={() => props.onPeek?.(null)} {...codeDrop}>
       <div style={{ height: total, width: Math.max(width + 2 * MARGIN, size.width) }}>
         {size.width > 0 && doc.pages.slice(first, last + 1).map((p, i) => (
-          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} resizing={resizing} frame={frame?.page === p.page_num ? frame.box : null} selection={selection} codeOver={codeOver} />
+          <Sheet key={p.page_num} {...props} info={p} width={width} left={leftOf(width, size.width)} room={size.width - leftOf(width, size.width) - width} scroller={box} pixels={pixels} top={topOf(first + i)} onScreen={topOf(first + i) < top + size.height && topOf(first + i + 1) - GAP > top} after={first + i - current} resizing={resizing} frame={frame?.page === p.page_num ? frame.box : null} selection={selection} codeOver={codeOver} />
         ))}
       </div>
     </div>
   );
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
-  ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
+/** The address of the image of a page when its turn to be drawn comes, and what to call when it came or failed. Until then it is the one of before, at another size. */
+function useDrawn(address: string, turn: Turn): [string | null, (well: boolean) => void] {
+  const [drawn, setDrawn] = useState<string | null>(null);
+  const asked = useRef<ReturnType<Line['ask']> | null>(null);
+  const done = useRef(() => {});
+  useEffect(() => {
+    if (came.has(address)) return setDrawn(address);
+    const mine = line.ask(turn, (end) => { done.current = end; setDrawn(address); });
+    asked.current = mine;
+    return () => { asked.current = null; mine.leave(); };
+  }, [address]);
+  useEffect(() => asked.current?.move(turn), [turn.onScreen, turn.after]);
+  return [came.has(address) ? address : drawn, (well) => { if (well && drawn) came.add(drawn); done.current(); }];
+}
+
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, onScreen, after, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
+  ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; onScreen: boolean; after: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
-  const [failed, setFailed] = useState(false);
+  const [drawn, onDrawn] = useDrawn(api.pageImage(doc.id, info.page_num, pixels), { onScreen, after });
+  const [failed, setFailed] = useState<string | null>(null);
   const scale = width / info.width;
   const theme = THEMES[look.theme];
   const passage = resizing ?? chosen;
@@ -344,8 +367,8 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, c
   };
   return (
     <div data-page={info.page_num} className="absolute shadow-lg" style={{ top, left, width, height: info.height * scale, background: theme.paper, '--blend': theme.blend } as CSSProperties}>
-      {failed ? <p className="p-6" style={{ color: theme.ink }}>{tr`Não consegui desenhar esta página.`}</p>
-        : <img src={api.pageImage(doc.id, info.page_num, pixels)} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onError={() => setFailed(true)} />}
+      {failed && failed === drawn ? <p className="p-6" style={{ color: theme.ink }}>{tr`Não consegui desenhar esta página.`}</p>
+        : drawn && <img src={drawn} alt={tr`Página ${info.printed_page || info.page_num}`} draggable={false} className="w-full h-full" style={theme.image} onLoad={() => onDrawn(true)} onError={() => { setFailed(drawn); onDrawn(false); }} />}
       {showHighlights && content?.highlights.map((h) => h.boxes?.map((b, i) => (
         <Cover key={`h${h.id}-${i}`} mark={i ? undefined : h.id} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}`, opacity: pale?.has(h.id) ? 0.45 : 1 } : { background: h.color, opacity: (h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45) * (pale?.has(h.id) ? 0.45 : 1) }} />

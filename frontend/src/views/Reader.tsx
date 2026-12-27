@@ -136,6 +136,8 @@ const rangeIn = (written: string | null): Range | null => {
   return a && c && b >= 0 && d > 0 ? [[a, b], [c, d]] : null;
 };
 const showable = (d: WorkFile) => (d.format === 'pdf' && d.found) || (d.format === 'epub' && (d.found || d.status === 'read'));
+/** What was selected last, in the page or in the lists, which open there when it is let go of. */
+const lastSeen = { citation: 0, mark: 0 };
 type Marks = { items: Highlight[]; undoable: HighlightEdit | null };
 const hasCard = (h: Highlight) => !!(h.text || h.comment || h.area);
 const looks = (h: Highlight) => [h.text, h.comment, h.color, h.kind, h.sort_index, h.area].join('|');
@@ -158,6 +160,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   }, [review?.waiting]);
   const selected = work.citations.find((c) => c.id === Number(params.get('c'))) ?? null;
   const marked = highlights.find((h) => h.id === Number(params.get('h'))) ?? null;
+  useEffect(() => {
+    if (selected) lastSeen.citation = selected.id;
+    if (marked) lastSeen.mark = marked.id;
+  }, [selected?.id, marked?.id]);
   // What is in the highlights: it depends on the citations, on the highlights and on what Zotero has received.
   const [checking, setChecking] = useState<Checking | null>(null);
   const waiting = (outbox?.waiting ?? 0) + (outbox?.stuck.length ?? 0);
@@ -305,13 +311,19 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     return () => { mine = false; };
   }, [selected?.id, selected?.note_id, marked?.id, absent?.id, lone?.id, params.get('p'), params.get('t'), file?.id, turn]);
 
+  /** A click outside what is selected goes back to the lists. A form being filled in the panel stays, as a slip would lose it, and of a selected passage only that is let go, as with Esc. */
+  const letGo = () => {
+    if (selection || mode || document.querySelector('[data-writing]')) return;
+    if (selected || marked || absent || lone) select(null, 'stay');
+    setNote(null);
+  };
   const onPageClick = (content: PageContent, offset: number | null, point?: Point) => {
     const at = offset == null ? null : whatIsAt(content, offset, onFile);
     // The number that calls a note goes to the note. Anywhere else the highlights come first, and clicking again brings what is under them.
     const calls = offset != null && !!calledAt(content, offset);
     const over = showHighlights && !calls ? highlightsAt(content, offset, point).map((x) => highlights.find((h) => h.id === x.id)).filter((h) => !!h) : [];
     const here = [...over.map((h) => ({ h, c: null })), ...(at?.citations ?? []).map((c) => ({ h: null, c })), ...(at?.note ? [{ h: null, c: null }] : [])];
-    if (!here.length) return setNote(selected || lone ? note : null);
+    if (!here.length) return letGo();
     const now = here.findIndex(({ h, c }) => (marked ? h === marked : c ? c === selected : !h && note?.id === at!.note!.id));
     const next = here[(now + 1) % here.length];
     // With the panel closed a highlight stays in the page, with what can be done to it under it; the rest is only told in the panel.
@@ -1032,7 +1044,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
               onLift={liftMarked} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))}
               onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
@@ -1185,7 +1197,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                   {!citations.length && <p className="text-muted p-4">{work.citations.length ? (show === 'doubtful' && !doubtful ? tr`Não há mais nada para conferir nesta obra.` : inHighlights && !counts[show] ? tr`Nenhuma citação cai nesses trechos.` : tr`Nenhuma citação com esse filtro.`) : whyNoCitations(work, main)}</p>}
                 </CitationList>
               ) : (
-                <HighlightList work={work} all={highlights} marks={marks} drawn={inDrawings} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
+                <HighlightList work={work} all={highlights} marks={marks} latest={lastSeen.mark} drawn={inDrawings} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
                   busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? copyAsCard(ids[0]) : setCarding(ids))} onBoard={board.ready ? board.put : undefined} onLift={board.ready ? lift : undefined} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
@@ -1286,16 +1298,14 @@ const BareRow = ({ work, note: n }: { work: number; note: BareNote }) => (
   </a>
 );
 
-let lastSeen = 0;
-
 function CitationList({ work, citations, page, isDoubtful, children }: { work: WorkDetail; citations: Citation[]; page: number; isDoubtful: (c: Citation) => boolean; children: ReactNode }) {
-  const list = useFollowing(citations, page, lastSeen);
+  const list = useFollowing(citations, page, lastSeen.citation);
   return (
     <div ref={list} className="overflow-y-auto flex-1">
       {children}
       {citations.map((c) => (
         <a key={c.id} data-id={c.id} className="row block border-b border-line px-3 py-2 rounded-none" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 54px' }}
-          href={href('leitor', work.id, { c: c.id })} onClick={() => { lastSeen = c.id; }}>
+          href={href('leitor', work.id, { c: c.id })}>
           <span className="flex gap-2 items-baseline">
             <span className="font-medium flex-1 truncate">{c.cited_author_name || tr`Autor não identificado`}</span>
             <span className="text-muted text-xs whitespace-nowrap max-w-32 truncate">{pageLabel(c)}</span>
