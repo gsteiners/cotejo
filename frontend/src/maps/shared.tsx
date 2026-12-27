@@ -10,6 +10,7 @@ import { IconButton } from '../icons';
 import { tr, trn } from '../lang';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
+import { CaptionedFigures } from '../reader/Captioned';
 import { CitationLimit, CodeLimit, CurrentNode, MapPassage, MapPassages, MapWork, pageLabel, Reviewed, Scope, STANCES, yearLabel } from '../types';
 import { ErrorNote, Loading, Stance, useAction, useData } from '../ui';
 
@@ -281,6 +282,7 @@ export function PassageCard({ p, focus = true }: { p: MapPassage; focus?: boolea
         <Stance value={p.stance} />
         {p.review && <span className="text-xs text-muted ml-auto">{tr`conferida`}</span>}
       </div>
+      <CaptionedFigures id={`c${p.id}`} about={p.quote_passage} on={!!p.quote_passage} />
       <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || tr`Sem trecho extraído.`}</p>
       <p className="text-muted text-xs my-2">{[p.cited_author_name, cut(p.cited_title, 160)].filter(Boolean).join(', ')}{p.cited_year ? ` (${p.cited_year})` : ''}</p>
       <div className="flex items-center gap-3">

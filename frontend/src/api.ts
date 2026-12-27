@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -119,8 +119,11 @@ export const api = {
   chooseHighlight: (key: string, side: 'mine' | 'theirs') => call<Outbox>(`/api/highlight-queue/${key}/choose`, 'POST', { side }),
   giveUpHighlight: (key: string) => call<Outbox>(`/api/highlight-queue/${key}`, 'DELETE'),
   note: (id: number) => call<Note>(`/api/notes/${id}`),
-  /** A picture of an EPUB. */
-  figure: (id: number, name: string) => `/api/documents/${id}/picture?${new URLSearchParams({ name })}`,
+  /** A picture of an EPUB, or the figure of a page of a PDF, as wide as it is asked for. */
+  figure: (id: number, { name, page, caption }: Figure, width = 1200) =>
+    page ? `/api/documents/${id}/pages/${page}/figure?${new URLSearchParams({ at: `${caption![0]}`, width: `${width}` })}` : `/api/documents/${id}/picture?${new URLSearchParams({ name })}`,
+  /** Those whose caption is in each of these highlights (`h12`) and citations (`c345`). */
+  captioned: (ids: string[]) => call<Record<string, Captioned>>('/api/figures', 'POST', { ids }),
   pageImage: (id: number, page: number, width: number) => `/api/documents/${id}/pages/${page}/image?width=${width}`,
   suggestions: (work: number, q: string) => call<Suggestion[]>(`/api/works/${work}/suggestions?${query({ q })}`),
   confirmCitation: (id: number) => call<Correction>(`/api/citations/${id}/confirm`, 'POST'),

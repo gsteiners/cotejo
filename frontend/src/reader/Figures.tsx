@@ -19,7 +19,7 @@ export function FigureBox({ doc, figure, light, onOpen }: { doc: number; figure:
   const { width, height, inline, alt } = figure;
   const box: CSSProperties = { width: `min(100%, ${width / 16}em, calc(max(90cqh, 15em) * ${width / height}))`, aspectRatio: `${width} / ${height}` };
   const image = (
-    <img src={api.figure(doc, figure.name)} alt={alt || (inline ? '' : tr`Figura`)} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)}
+    <img src={api.figure(doc, figure)} alt={alt || (inline ? '' : tr`Figura`)} loading="lazy" decoding="async" draggable={false} onError={() => setFailed(true)}
       className="block w-full h-full object-contain bg-white" style={light ? ON.light : inline ? TURNED : ON.dark} />
   );
   if (inline) return <span className="inline-block align-text-bottom mx-[0.2em] select-none" style={box}>{!failed && image}</span>;
@@ -93,7 +93,7 @@ export function Enlarged({ doc, figure, onClose }: { doc: number; figure: Figure
           <CloseButton name={tr`Fechar a figura`} hint="Esc" onClick={() => dialog.current!.close()} />
         </header>
         <div ref={box} tabIndex={0} aria-label={tr`Figura`} className="flex-1 min-h-0 overflow-auto outline-none grid" onClick={(e) => { if (e.target === box.current) dialog.current!.close(); }}>
-          <img ref={image} src={api.figure(doc, figure.name)} alt={figure.alt || tr`Figura`} draggable={false} className={`m-auto max-w-none bg-white object-contain ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`} style={{ width, height }}
+          <img ref={image} src={api.figure(doc, figure, 2400)} alt={figure.alt || tr`Figura`} draggable={false} className={`m-auto max-w-none bg-white object-contain ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`} style={{ width, height }}
             onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY }; }} onPointerMove={move} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }} />
         </div>
       </div>

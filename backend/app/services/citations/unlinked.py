@@ -7,19 +7,22 @@ Nothing in the text calls these notes, but they follow its order and say somethi
 the date of a letter, the title of a speech. `_align` finds the paragraphs that explain the most notes without ever
 going back. A place found this way is a guess, and says so (`SourceNote.placed`): `sure` when the paragraph is also
 the best of the chapter for that note alone, by who speaks or by the date, `likely` when it takes the order to choose it. Without either, the note
-has no passage.
+has no passage. The caption of a picture is no place for a note: it says much in few words, and would draw to it the notes of the
+paragraphs around it.
 """
 
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from app.services.citations.bibliography import HEADING_RE
 from app.services.citations.notes import NOTES_TITLE_RE, SourceNote, around, clean_note
 from app.services.citations.references import VIA_RE, fold
 from app.services.pages import Page, Position, flow
+
+Captions = Callable[[Page], List[Tuple[int, int]]]  # where the captions of the pictures of a page are
 
 MIN_NOTES, MIN_CHAPTERS = 10, 3
 SURE, LIKELY = 5.0, 3.0
@@ -153,13 +156,13 @@ def _clues(note: str) -> Tuple[Dict[str, float], Set[str]]:
     return {**weights, **dict.fromkeys(telling, 2.0)}, telling
 
 
-def _paragraphs(pages: Sequence[Page], chapter: _Chapter) -> List[_Paragraph]:
+def _paragraphs(pages: Sequence[Page], chapter: _Chapter, captions: Optional[Captions]) -> List[_Paragraph]:
     found = []
     for page in pages[chapter.begin[0] - 1:chapter.end[0]]:
-        titles = _headings(page)
+        aside = [*_headings(page), *(captions(page) if captions else ())]
         quoted = [(a, b) for a, b, kind in page.format["marks"] if kind == "quote"]
         for m in re.finditer(r"[^\n]+", page.text):
-            if not chapter.begin <= (page.num, m.start()) < chapter.end or len(m[0]) < 40 or any(a <= m.start() < b for a, b in titles):
+            if not chapter.begin <= (page.num, m.start()) < chapter.end or len(m[0]) < 40 or any(a <= m.start() < b for a, b in aside):
                 continue
             quotes = bool(QUOTE_RE.search(m[0])) or m[0].rstrip().endswith(":") or any(a <= m.start() < b for a, b in quoted)
             found.append(_Paragraph(page.num, m.start(), m.end(), _words(m[0]), quotes))
@@ -210,7 +213,7 @@ def _quoted_part(text: str) -> Tuple[int, int]:
     return start, start + len(text[start:min(c for c in cuts if c > marks[-1])].rstrip())
 
 
-def find_unlinked(pages: Sequence[Page], outline: Sequence[Sequence[Any]]) -> List[SourceNote]:
+def find_unlinked(pages: Sequence[Page], outline: Sequence[Sequence[Any]], captions: Optional[Captions] = None) -> List[SourceNote]:
     """The notes, in order. The pages come out with them marked as holes."""
     if not pages or not pages[0].is_flow:
         return []
@@ -239,7 +242,7 @@ def find_unlinked(pages: Sequence[Page], outline: Sequence[Sequence[Any]]) -> Li
     notes: List[SourceNote] = []
     for chapter in chapters:
         texts = [clean_note(pages[s[0] - 1].text[s[1]:e[1]]) for s, e in chapter.notes]
-        paragraphs = _paragraphs(pages, chapter)
+        paragraphs = _paragraphs(pages, chapter, captions)
         places = _align(texts, paragraphs) if paragraphs else [(-1, 0.0, False)] * len(texts)
         for part, text, (j, score, alone) in zip(chapter.notes, texts, places):
             note = SourceNote("?", chapter.title, text, [part], "endnote")

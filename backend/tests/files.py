@@ -1,7 +1,9 @@
 """Small invented files to read: a PDF book with endnotes, an EPUB whose notes are links, and a chapter in .docx."""
 
 import io
+import struct
 import zipfile
+import zlib
 from typing import Dict, List, Optional, Sequence
 
 import pymupdf
@@ -77,6 +79,14 @@ def scanned(pdf: bytes, raised: float = 6) -> bytes:
     return doc.tobytes()
 
 
+def png(width: int, height: int) -> bytes:
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    rows = b"".join(b"\0" + bytes(width) for _ in range(height))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def epub(chapters: Dict[str, str], toc: Sequence[Sequence[str]] = (), more: Optional[Dict[str, bytes]] = None, head: str = "") -> bytes:
     """`more` has other files, by their names beside the chapters, and `head` goes in the head of every chapter."""
     out = io.BytesIO()
@@ -107,14 +117,19 @@ def linked_book(page_breaks: bool = False, comments: bool = False) -> bytes:
     return epub({"c": f"<h1>O palco</h1>{text}", "n": f"<h1>Notas</h1>{notes}"}, [("Capítulo do palco", "c.xhtml"), ("Notas", "n.xhtml")])
 
 
-def unlinked_book(listed: bool = False) -> bytes:
-    """Four chapters, and at the end their notes, with no number and no link; with `listed`, a bibliography of each chapter instead."""
+def unlinked_book(listed: bool = False, caption: str = "") -> bytes:
+    """
+    Four chapters, and at the end their notes, with no number and no link; with `listed`, a bibliography of each chapter instead. `caption` is
+    that of a picture in the middle of the second chapter.
+    """
     names = ["Zulmira Prado", "Bento Lima", "Rui Nunes", "Abel Moraes"]
     chapters, notes = {}, ""
     for c in range(1, 5):
         body, items = "", ""
         for n, name in enumerate(names):
             surname = name.split()[-1]
+            if caption and (c, n) == (2, 2):
+                body += f'<p><img src="palco.png"/></p><p class="caption">{caption}</p>'
             body += f"<p>Um parágrafo sem nada entre aspas, que fala do teatro e do trabalho {c}{n}, e que nota nenhuma sustenta.</p>"
             body += f"<p>O palco mudava depressa. {surname} escreveu que “o som {c}{n} não espera ninguém”. Depois tudo seguiu.</p>"
             items += f"<div>{name}, <i>Livro {c}{n} do som</i> (Rio: Editora, {1950 + 10 * c + n}), {20 + n}.</div>"
@@ -127,7 +142,7 @@ def unlinked_book(listed: bool = False) -> bytes:
     pictures = "<h1>Lista de ilustrações</h1>" + "".join(f"<p>Vista do teatro (Santos, {1850 + n})</p>" for n in range(6))
     more = "<h2>Para ler mais</h2><p>Souza, Ana. <i>Outro livro</i>. Rio: Editora, 1980.</p>"
     toc = [("Lista de ilustrações", "p.xhtml"), *((f"{c}. Capítulo do palco {c}", f"c{c}.xhtml") for c in range(1, 5)), ("Referências", "n.xhtml")]
-    return epub({"p": pictures, **chapters, "n": f"<h1>Referências</h1>{notes}{more}"}, toc)
+    return epub({"p": pictures, **chapters, "n": f"<h1>Referências</h1>{notes}{more}"}, toc, {"palco.png": png(300, 200)} if caption else None)
 
 
 def chapter(paragraphs: Sequence[Sequence[str]], notes: Sequence[str] = ()) -> bytes:

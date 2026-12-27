@@ -192,6 +192,15 @@ class TestReader(ReaderCase):
         unplaced = [r for r in rows if r["cited_title"].startswith("Papéis")]
         self.assertTrue(unplaced and all(r["confidence"] == "low" for r in unplaced))
 
+    def test_the_caption_of_a_picture_is_no_place_for_a_note(self):
+        caption = "3. Bento Lima aponta “o som 21 não espera ninguém” no cartaz de 1971, com Rui Nunes e o som 22 ao fundo."
+        parsed = parse_document(saved(files.unlinked_book(caption=caption), ".epub"))
+        self.assertIn(caption, parsed["pages"][2].text)
+        notes = {n.text.split(",")[0]: n for n, _, _ in parsed["reading"].notes if n.section.startswith("2.")}
+        for name, said in (("Bento Lima", "Lima escreveu que “o som 21"), ("Rui Nunes", "Nunes escreveu que “o som 22")):
+            (page, start), _ = notes[name].passage
+            self.assertTrue(parsed["pages"][page - 1].text[start:].startswith(said), name)
+
     def test_a_bibliography_divided_by_chapters_is_not_notes(self):
         reading = parse_document(saved(files.unlinked_book(listed=True), ".epub"))["reading"]
         self.assertEqual((reading.notes, reading.mentions), ([], []))

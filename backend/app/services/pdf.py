@@ -100,8 +100,8 @@ def draw_page(file: Path, num: int, width: int) -> bytes:
         return page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False).tobytes("jpg", jpg_quality=88)
 
 
-def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as_jpeg: bool = False) -> bytes:
-    """A piece of a page: a PNG for a model that reads pictures, or a JPEG, much smaller in a scan, for the screen and the cards."""
+def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as_jpeg: bool = False, turn: int = 0) -> bytes:
+    """A piece of a page, turned when it is read upwards (`turn` 1) or downwards (-1): a PNG for a model that reads pictures, or a JPEG, much smaller in a scan, for the screen and the cards."""
     with _open(file) as doc, _lock:
         if not 1 <= num <= doc.page_count:
             raise ValueError("O PDF não tem essa página.")
@@ -109,8 +109,8 @@ def picture_of(file: Path, num: int, box: Sequence[float], width: int = 1200, as
         clip = pymupdf.Rect(*box) & page.rect
         if clip.is_empty:
             raise ValueError("O PDF não tem essa página.")
-        zoom = min(width / max(clip.width, 1), 6)
-        image = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), clip=clip, alpha=False)
+        zoom = min(width / max(clip.height if turn else clip.width, 1), 6)
+        image = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom).prerotate(90 * turn), clip=clip, alpha=False)
         return image.tobytes("jpg", jpg_quality=85) if as_jpeg else image.tobytes("png")
 
 
@@ -187,6 +187,24 @@ def _ink(page: Any, zoom: float) -> np.ndarray:
     """The page as numbers from 0, white, to 1."""
     picture = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY, alpha=False)
     return 1 - np.frombuffer(picture.samples, np.uint8).reshape(picture.h, picture.stride)[:, :picture.w].astype(np.float32) / 255
+
+
+def images_on(file: Path, num: int) -> List[Tuple[float, float, float, float]]:
+    """Where the images of a page are on it, as it is seen."""
+    with _open(file) as doc, _lock:
+        if not 1 <= num <= doc.page_count:
+            raise ValueError("O PDF não tem essa página.")
+        page = doc[num - 1]
+        boxes = [(pymupdf.Rect(i["bbox"]) * page.rotation_matrix).normalize() & page.rect for i in page.get_image_info()]
+        return [tuple(b) for b in boxes if not b.is_empty]
+
+
+def ink_of(file: Path, num: int, zoom: float) -> np.ndarray:
+    """What is printed on a page, as numbers from 0, white, to 1."""
+    with _open(file) as doc, _lock:
+        if not 1 <= num <= doc.page_count:
+            raise ValueError("O PDF não tem essa página.")
+        return _ink(doc[num - 1], zoom)
 
 
 class Eyes:

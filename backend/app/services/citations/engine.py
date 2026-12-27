@@ -25,7 +25,7 @@ from app.services.citations.bibliography import Entry, find_bibliography
 from app.services.citations.notes import SourceNote, around, clean_note, find_notes, section_at, sentence_before
 from app.services.citations.references import Citation, parse_note
 from app.services.citations.resolve import Found, find_siglas, resolve
-from app.services.citations.unlinked import find_unlinked
+from app.services.citations.unlinked import Captions, find_unlinked
 from app.services.epub import LinkedNote
 from app.services.pages import Page, flow
 from app.services.pdf import Eyes
@@ -104,9 +104,12 @@ def _linked(pages: Sequence[Page], outline: Sequence[Sequence[Any]], linked: Seq
     return notes
 
 
-def read(pages: Sequence[Page], outline: Sequence[Sequence[Any]], linked: Sequence[LinkedNote] = (), eyes: Optional[Eyes] = None) -> Reading:
-    """Where every citation is, and what it says. The pages come out with their notes marked as holes. `eyes` looks at the picture of a page."""
-    notes = _linked(pages, outline, linked) if len(linked) >= 5 else find_unlinked(pages, outline) or find_notes(pages, outline, eyes)
+def read(pages: Sequence[Page], outline: Sequence[Sequence[Any]], linked: Sequence[LinkedNote] = (), eyes: Optional[Eyes] = None, captions: Optional[Captions] = None) -> Reading:
+    """
+    Where every citation is, and what it says. The pages come out with their notes marked as holes. `eyes` looks at the picture of a page, and
+    `captions` says where those of the pictures of an EPUB are.
+    """
+    notes = _linked(pages, outline, linked) if len(linked) >= 5 else find_unlinked(pages, outline, captions) or find_notes(pages, outline, eyes)
     reading = Reading(notes=[(n, parse_note(n.text), author_date.in_note(n.text)) for n in notes])
     reading.entries = find_bibliography(pages, outline)
     reading.siglas = find_siglas(pages)

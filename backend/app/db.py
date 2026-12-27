@@ -740,6 +740,14 @@ def _m14_what_was_sent(conn: sqlite3.Connection) -> None:
         conn.execute(f"UPDATE {table} SET sent_json = CASE mine_json WHEN 'null' THEN '' ELSE mine_json END")  # of what waits, nobody noted whether it was sent
 
 
+def _m15_captions_are_no_place_for_notes(conn: sqlite3.Connection) -> None:
+    """The notes of an EPUB with no number and no link were given the caption of a picture as their passage. Those books are read again; what the user corrected in them stays."""
+    conn.execute(
+        """UPDATE documents SET status = 'pending', error = '' WHERE is_main = 1 AND format = 'epub' AND status = 'read'
+           AND id IN (SELECT document_id FROM notes WHERE number = '?' AND start_page > 0 AND marker_page = 0)"""
+    )
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -755,6 +763,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m12_reading_only,
     _m13_heads_and_starred_notes,
     _m14_what_was_sent,
+    _m15_captions_are_no_place_for_notes,
 ]
 
 

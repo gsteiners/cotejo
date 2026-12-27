@@ -6,6 +6,7 @@ import { tr } from '../lang';
 import { href } from '../route';
 import { AiSuggestion, BareNote, Citation, Cited, DEPTHS, Note, SOURCE_KINDS, STANCES, Suggestion, WorkDetail, pageLabel, yearLabel, zoteroLink } from '../types';
 import { ErrorNote, Stance, useAction } from '../ui';
+import { CaptionedFigures } from './Captioned';
 import { PanelBar } from './PanelBar';
 import { COLOURS, citedKey, isAway } from './text';
 
@@ -96,6 +97,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
 
         <Part title={tr`Trecho`} color={COLOURS.passage} onGo={c.start_page ? () => onShow('passage') : undefined}>
           {!c.start_page && <p className="text-xs text-muted mb-1">{tr`Sem posição: não encontrei ${c.note_text ? tr`a chamada desta nota no texto` : tr`este trecho na página`}. Marque o trecho na página para dar uma posição a ela.`}</p>}
+          <CaptionedFigures id={`c${c.id}`} about={`${c.start_page}.${c.start_pos}.${c.end_page}.${c.end_pos}`} on={!!c.start_page} className="max-h-[50vh]" />
           {c.quote_passage && <p className="quote">{c.quote_passage}</p>}
         </Part>
         {c.note_text && (

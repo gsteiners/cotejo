@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.db import PDF_DIR, insert_row, rebuild_fts, stored_pdf_path
-from app.services import ai_review, corrections
+from app.services import ai_review, corrections, epub_pictures
 from app.services.citations import engine, identify, store
 from app.services.epub import read_epub
 from app.services.llm_provider import get_settings
@@ -101,7 +101,7 @@ def parse_document(file: Path, cites: bool = True) -> Dict[str, Any]:
     pages: List[Page] = parsed["pages"]
     full_text = flow(pages, markers=False).text  # with the notes, which are not known yet
     notes = parsed.pop("notes")
-    parsed["reading"] = engine.read(pages, parsed["outline"], notes, Eyes(file)) if cites else None
+    parsed["reading"] = engine.read(pages, parsed["outline"], notes, Eyes(file), lambda page: epub_pictures.captions(file, page)) if cites else None
     for p in pages:
         p.__dict__.pop("words", None)  # what was unpacked would only make the way back from the other process longer
     return {**parsed, "full_text": full_text}

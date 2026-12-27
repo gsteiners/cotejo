@@ -8,30 +8,40 @@ be shown. Nothing is stored. A page whose text is not the one that was read has 
   width, height  in pixels, 16 to an `em`, as the book asks for or as the picture is
   alt     what the book says that it is, if it says
   name    its file inside the book
+  caption where its caption begins and ends in the text of the page, or None (`_captions`)
 
 Of the style sheets only `width` counts, which most books use to say how large a picture is. Drawings made in the HTML itself (`<svg>` without a
 picture inside) are left out, and so are the ones of a point or two, which only make space.
 
 The reader of the tablet has the same rules, in `pack/pictures.py` and `pack/looks.py`: a change to one goes to both. Only there a
-width also follows how large the book has its letters, which here are always of one size.
+width also follows how large the book has its letters, which here are always of one size, and only here there are captions.
 """
 
 import posixpath
 import re
 import zipfile
 import zlib
+from bisect import bisect_left
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
 from app.services import epub
+from app.services.pages import Page
 
 LETTER = 100  # pixels: a picture in the middle of a line is part of it only up to this height
 SPACE = 4
 WIDE = 36  # em: about how wide the text is, for a width said as a part of it
 HEAD = 1 << 16  # what is read of a picture to know its size, before all of it
+ORNAMENT = 50  # pixels: what is smaller has no caption
+LONGEST = 2500  # characters of a caption
+LABELLED = 600  # and of one that is known only by how it begins
+CAPTION_RE = re.compile(r"caption|legend|pie-?(?:de-?)?foto|(?:^|[-_])(?:f|fig|img|photo|t|tab|map)-?cap(?![a-z])", re.I)  # in the name of a class
+LABEL_RE = re.compile(
+    r"\W*(?:fig(?:ura|ure)?s?|abb(?:ildung)?|imagem|imagen|image|ilustra(?:ção|ción)|illustration|gravura|grabado|foto(?:grafia|grafía)?|photo(?:graph)?|mapa?|carte|karte|plate|prancha|planche|lámina"
+    r"|quadro|cuadro|tab(?:ela|la|le|leau)?|gr[áa]fico|graph|chart)\b\.?\s*(?:[A-Z]{1,2}[.-]?)?\d[\d.\-–]*", re.I)
 TYPES = {"png": "image/png", "gif": "image/gif", "jpg": "image/jpeg", "webp": "image/webp", "svg": "image/svg+xml"}
 UNREADABLE = (zipfile.BadZipFile, zlib.error, KeyError, StopIteration, ElementTree.ParseError, OSError, ValueError, RuntimeError, NotImplementedError)
 
@@ -200,6 +210,7 @@ class _Reader(epub._Reader):
         self.images: List[Dict[str, Any]] = []
         self._path: List[_Element] = []  # those of `_open`, one by one
         self._alone: List[Dict[str, Any]] = []  # those of this paragraph, while no text comes after them
+        self.said: List[Tuple[int, Optional[_Element]]] = []  # where each piece of text begins, and what it is in
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         a = {k: v or "" for k, v in attrs}
@@ -228,6 +239,7 @@ class _Reader(epub._Reader):
         before = len(self.text)
         super().handle_data(data)
         if self.text[before:].strip():
+            self.said.append((before, self._path[-1] if self._path else None))
             for picture in self._alone:
                 picture["alone"] = False
             self._alone = []
@@ -268,6 +280,74 @@ def _look(z: zipfile.ZipFile, name: str) -> Optional[Tuple[str, int, int]]:
         return None  # it is not there, or cannot be read
 
 
+def _around(el: Optional[_Element]) -> List[_Element]:
+    """An element and those it is in, from the inside out."""
+    found = []
+    while el:
+        found.append(el)
+        el = el.parent
+    return found
+
+
+def _captions(text: str, said: Sequence[Tuple[int, Optional[_Element]]], found: Sequence[Tuple[Dict[str, Any], _Element]]) -> None:
+    """
+    Gives each picture its caption: the paragraph beside it that the book marks as one, by its tag or by the name of its class, or that begins as one
+    (`Figura 3`). Most come after the picture. Where there is one on each side, it is that in the same box as the picture and, when both are as close,
+    the one before, unless it is already of another picture. Pictures one after the other share theirs. A book that marks its captions in no way has none.
+    """
+    begins = [at for at, _ in said]
+
+    def boxes(at: int) -> List[_Element]:
+        n = bisect_left(begins, at)
+        return _around(said[n][1]) if n < len(said) else []
+
+    def holder(at: int, end: int, outside: Sequence[_Element]) -> Optional[Tuple[Optional[_Element], int]]:
+        """What says that this paragraph is a caption, None if only its words do, and how many boxes it shares with the picture."""
+        inside = [el for el in boxes(at) if not any(el is o for o in outside)]
+        shared = len(boxes(at)) - len(inside)
+        by_name = [el for el in inside if el.tag in ("figcaption", "caption") or any(CAPTION_RE.search(c) for c in el.classes)]
+        if by_name:
+            return by_name[-1], shared
+        return (None, shared) if end - at <= LABELLED and LABEL_RE.match(text, at, end) else None
+
+    places = {p["at"] for p, _ in found}
+    taken: Set[int] = set()
+    last: Tuple[int, Any] = (-1, None)
+    for p, el in found:
+        if p["inline"] or min(p["width"], p["height"]) < ORNAMENT:
+            continue
+        at = p["at"]
+        if at == last[0]:
+            p["caption"] = last[1]
+            continue
+        outside, options = _around(el), []
+        end = text.find("\n", at)
+        end = len(text) if end < 0 else end
+        if at < end and (after := holder(at, end, outside)):
+            while end + 1 < len(text) and end + 1 not in places:  # its other paragraphs, as the one that says whose the picture is
+                stop = text.find("\n", end + 1)
+                stop = len(text) if stop < 0 else stop
+                more = holder(end + 1, stop, outside)
+                if not more or not more[0] or stop - at > LONGEST:
+                    break
+                end = stop
+            options.append((after[1], 0, at, end))
+        end = len(text[:at].rstrip())
+        start = text.rfind("\n", 0, end) + 1
+        if start < end and start not in taken and (before := holder(start, end, outside)):
+            while start and before[0]:
+                up = text.rfind("\n", 0, start - 1) + 1
+                if up in taken or start in places or end - up > LONGEST or not any(el is before[0] for el in boxes(up)):
+                    break
+                start = up
+            options.append((before[1], 1, start, end))
+        if options:
+            _, _, start, end = max(options)
+            p["caption"] = [start, end]
+            taken.update(start + m.start() for m in re.finditer(r"(?m)^", text[start:end]))
+        last = at, p["caption"]
+
+
 def _find(z: zipfile.ZipFile, num: int, text: str) -> List[Dict[str, Any]]:
     name = epub.spine_of(z)[num - 1]
     html = epub.text_of(z, name)
@@ -279,7 +359,8 @@ def _find(z: zipfile.ZipFile, num: int, text: str) -> List[Dict[str, Any]]:
     if page.text != text or not page.images:
         return []
     rules = _sheets(z, name, html)
-    found = []
+    found: List[Dict[str, Any]] = []
+    of: List[_Element] = []
     for p in page.images:
         source = _beside(name, p["source"])
         kind, own_width, own_height = _look(z, source) or ("", 0, 0)
@@ -303,8 +384,11 @@ def _find(z: zipfile.ZipFile, num: int, text: str) -> List[Dict[str, Any]]:
         if not inline and 0 < at < len(text) and text[at - 1] != "\n":  # a large one in a paragraph comes after it
             at = text.find("\n", at) + 1 or len(text)
         alt = p["alt"].strip()
-        found.append({"at": at, "inline": inline, "width": round(width), "height": round(height), "alt": "" if alt.lower() in ("image", "img") else alt, "name": source})
-    return sorted(found, key=lambda p: p["at"])  # those moved to after their paragraph; the others keep their order
+        found.append({"at": at, "inline": inline, "width": round(width), "height": round(height), "alt": "" if alt.lower() in ("image", "img") else alt, "name": source, "caption": None})
+        of.append(p["element"])
+    both = sorted(zip(found, of), key=lambda b: b[0]["at"])  # those moved to after their paragraph; the others keep their order
+    _captions(text, page.said, both)
+    return [p for p, _ in both]
 
 
 @lru_cache(maxsize=64)
@@ -319,6 +403,11 @@ def pictures(file: Path, num: int, text: str) -> List[Dict[str, Any]]:
         return _pictures(file, file.stat().st_mtime_ns, num, text)
     except (*UNREADABLE, IndexError):
         return []
+
+
+def captions(file: Path, page: Page) -> List[Tuple[int, int]]:
+    """Where the captions of its pictures are in the text of a page."""
+    return sorted({(p["caption"][0], p["caption"][1]) for p in pictures(file, page.num, page.text) if p["caption"]})
 
 
 def picture(file: Path, name: str) -> Tuple[bytes, str]:

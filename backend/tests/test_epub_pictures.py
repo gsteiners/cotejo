@@ -1,24 +1,17 @@
 """The pictures of an EPUB: where each one is in the text, its size and its bytes, over an invented one."""
 
+import json
 import struct
 import unittest
-import zlib
 
 from app import db
-from app.services import epub_pictures
+from app.services import epub_address, epub_pictures
 from app.services.documents import resolve_document
 from app.services.epub import read_epub
 from tests import files
+from tests.files import png
 from tests.test_api import client
 from tests.test_reader import ReaderCase, saved
-
-
-def png(width: int, height: int) -> bytes:
-    def chunk(kind: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-    rows = b"".join(b"\0" + bytes(width) for _ in range(height))
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF" + bytes(11) + b"\xff\xc2\x00\x11\x08" + struct.pack(">HH", 90, 640) + bytes(20)  # only as much as says its size
@@ -64,6 +57,32 @@ class TestPictures(unittest.TestCase):
         self.assertEqual([p["width"] for p in found], [*cases.values(), 160, 16, 144, 576])
         self.assertEqual((found[0]["width"], found[0]["height"]), (288, 384), "the height follows")
 
+    def captions(self, body):
+        _, [found] = self.of({"c": body})
+        text = self.pages[0].text
+        return [p["caption"] and text[slice(*p["caption"])] for p in found]
+
+    def test_the_caption_is_what_the_book_marks_as_one(self):
+        image, small = '<img src="i/capa.png"/>', '<img src="i/sinal.png"/>'
+        cases = [
+            (f'<div class="figure">{image}<p class="figurecaption"><span>1.</span> O palco.</p></div><p>Texto.</p>', ["1. O palco."]),
+            (f"<figure>{image}<figcaption><p>O palco.</p><p>Fonte: a autora.</p></figcaption></figure><p>Texto.</p>", ["O palco.\nFonte: a autora."]),
+            (f'<p>{image}</p><p class="legenda">O palco.</p><p class="legenda-fonte">Fonte: a autora.</p><p>Texto.</p>', ["O palco.\nFonte: a autora."]),
+            (f"<p>{image}</p><p>Figura 3. O palco.</p><p>Texto.</p>", ["Figura 3. O palco."]),  # only its words say it
+            (f'<p>{image}</p><p>{image}</p><p class="fig-cap">Os dois palcos.</p>', ["Os dois palcos."] * 2),
+            (f'<p>{image}</p><p class="caption">Um.</p><p>{image}</p><p class="caption">Dois.</p>', ["Um.", "Dois."]),
+            (f'<p class="caption">Um.</p><p>{image}</p><p class="caption">Dois.</p><p>{image}</p><p>Texto.</p>', ["Um.", "Dois."]),  # those that come before
+            (f'<p>Tabela 1. A bilheteria.</p><p>{image}</p><p>Texto.</p>', ["Tabela 1. A bilheteria."]),
+            (f'<figure><figcaption>Um.</figcaption>{image}</figure><p class="caption">Outra coisa.</p>', ["Um."]),  # that of its own box
+            (f"<p>Texto.</p><p>{image}</p><p>Figurava no palco.</p>", [None]),
+            (f'<p>{image}</p><p><span class="small-cap">O palco</span> abriu.</p>', [None]),
+            (f"<p>{image}</p><p>Figura 3 {'mostra o palco ' * 50}.</p>", [None]),  # a paragraph that speaks of it
+            (f'<p>{small}</p><p class="caption">Um enfeite.</p>', [None]),
+            (f"<p>Texto.</p><p>{image}</p>", [None]),
+        ]
+        for body, expected in cases:
+            self.assertEqual(self.captions(body), expected, body)
+
     def test_a_text_that_is_not_the_one_read_has_none(self):
         file, [found] = self.of({"c": BODY})
         self.assertTrue(found)
@@ -101,6 +120,34 @@ class TestInTheReader(ReaderCase):
             self.assertEqual(self.picture(name).status_code, 400, name)
         file.unlink()
         self.assertEqual(self.picture("O/i/capa.png").status_code, 404)
+
+    def test_what_has_the_caption_has_the_picture(self):
+        self.become_epub()
+        self.read_again(files.epub({"c": '<p>O teatro abriu cedo.</p><p><img src="i/capa.png"/></p><p class="caption">1. O palco vazio.</p><p>E fechou.</p>', "d": "<p>Mais nada.</p>"}, more=IMAGES))
+        text = self.call("GET", f"/api/documents/{self.doc}/pages/1")["text"]
+
+        def passage(words):
+            start = text.index(words)
+            return {"start": [1, start], "end": [1, start + len(words)]}
+
+        cited = {"document_id": self.doc, "cited_kind": "archive", "cited_author_name": "Museu do Teatro", "cited_title": "O palco vazio"}
+        ids = {}
+        for words in ("O palco", "O teatro abriu", "E fechou"):
+            ids[words] = f"c{self.call('POST', f'/api/works/{self.id}/citations', {**cited, **passage(words)})['changed'][0]['id']}"
+        with db.db_session() as conn:
+            file = resolve_document(conn, conn.execute("SELECT * FROM documents WHERE id = ?", (self.doc,)).fetchone())
+            for n, (kind, words) in enumerate((("highlight", "cedo.\n1. O"), ("underline", "vazio"), ("highlight", "teatro"), ("note", "palco"))):
+                at = passage(words)
+                cfi = epub_address.section(file, 1).address(text, at["start"][1], at["end"][1]).cfi
+                key = f"FIGURA0{n}"
+                ids[key] = f"h{conn.execute('INSERT INTO highlights (document_id, zotero_key, kind, text, position_json) VALUES (?, ?, ?, ?, ?)', (self.doc, key, kind, words, json.dumps({'value': cfi}))).lastrowid}"
+        found = self.call("POST", "/api/figures", {"ids": [*ids.values(), "h999999", "c999999"]})
+        self.assertEqual({k for k, i in ids.items() if i in found}, {"O palco", "FIGURA00", "FIGURA01"})
+        self.assertEqual(len(found), 3)
+        self.assertEqual([(f["document_id"], [p["name"] for p in f["figures"]]) for f in found.values()], [(self.doc, ["O/i/capa.png"])] * 3)
+        self.call("POST", "/api/figures", {"ids": ["x1"]}, 422)
+        file.unlink()
+        self.assertEqual(self.call("POST", "/api/figures", {"ids": list(ids.values())}), {})
 
 
 if __name__ == "__main__":

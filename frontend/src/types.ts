@@ -235,9 +235,15 @@ export interface Figure {
   height: number;
   /** What the book says that it is, or nothing. */
   alt: string;
-  /** Its file inside the book. */
+  /** Its file inside the book, or nothing in a PDF, where it is a part of a page. */
   name: string;
+  /** The page of a PDF that it is in. */
+  page?: number;
+  /** Where its caption is in the text of the page, when it is known. */
+  caption: [start: number, end: number] | null;
 }
+/** The pictures whose caption is in a highlight or in a citation. */
+export interface Captioned { document_id: number; figures: Figure[] }
 
 export interface PageContent {
   page_num: number;

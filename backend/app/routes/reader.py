@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, epub_pictures, excerpts, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -157,6 +157,15 @@ def get_page_image(document_id: int, num: int, width: int = 1000) -> Response:
     return Response(_or_refuse(lambda: pdf.draw_page(file, num, max(100, width))), media_type="image/jpeg")
 
 
+@router.get("/documents/{document_id}/pages/{num}/figure")
+def get_page_figure(document_id: int, num: int, at: int, width: int = 1200) -> Response:
+    """The figure of a page of a PDF whose caption begins there in its text."""
+    with db_session() as conn:
+        file, box, turn = _or_refuse(lambda: figures.on_page(conn, _document(conn, document_id), num, at))
+    picture = _or_refuse(lambda: pdf.picture_of(file, num, box, min(max(100, width), pdf.MAX_WIDTH), as_jpeg=True, turn=turn))
+    return Response(picture, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+
+
 @router.get("/documents/{document_id}/picture")
 def get_picture(document_id: int, name: str) -> Response:
     """A picture of an EPUB, by the name of its file in it. One that is a drawing (SVG) may have scripts, which must not run as ours if it is opened alone."""
@@ -167,6 +176,17 @@ def get_picture(document_id: int, name: str) -> Response:
         raise HTTPException(status_code=404, detail="O arquivo não está no caminho indicado." if not file else "Este arquivo não é um EPUB.")
     data, kind = _or_refuse(lambda: epub_pictures.picture(file, name))
     return Response(data, media_type=kind, headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"})
+
+
+class Captioned(BaseModel):
+    ids: List[Annotated[str, Field(pattern=r"^[hc]\d{1,12}$")]] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/figures")
+def get_figures(req: Captioned) -> Dict[str, Any]:
+    """The pictures whose caption is in each of these highlights (`h12`) and citations (`c345`). Changes nothing: it is a POST because a list may have many."""
+    with db_session() as conn:
+        return figures.of(conn, req.ids)
 
 
 @router.get("/documents/{document_id}/search")

@@ -4,6 +4,7 @@ import { IconButton, IconLink, Picture } from '../icons';
 import { tr } from '../lang';
 import { CodeTree, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, WorkFile, zoteroLink } from '../types';
 import { ErrorNote } from '../ui';
+import { CaptionedFigures } from './Captioned';
 import { CropPicture } from './CropPicture';
 import { PanelBar } from './PanelBar';
 
@@ -79,6 +80,7 @@ export function HighlightPanel({ highlight: h, file, position, busy, error, onCh
         <p className="text-xs text-muted">{essential ? '★ ' : ''}{HIGHLIGHT_KINDS[h.kind]} · {placeLabel(h, file)}{h.review === 'todo' ? tr` · a rever` : h.kept ? tr` · mantido na revisão` : ''}{h.waiting ? tr` · ainda não está no Zotero` : ''}</p>
         <ErrorNote>{error}</ErrorNote>
         {h.area && <div className="border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}><CropPicture id={h.id} area={h.area} width={560} className="max-h-[60vh]" /></div>}
+        <CaptionedFigures id={`h${h.id}`} about={`${h.sort_index}|${h.text}`} on={onText(h)} className="max-h-[50vh]" />
         {h.text && <blockquote className="quote border-l-4 pl-3" style={{ borderColor: h.color || 'var(--color-line)' }}>{h.text}</blockquote>}
         {locked ? (
           <p className="text-xs text-muted">{tr`Este destaque está dentro do arquivo PDF, feito em outro programa, e por enquanto só pode ser visto aqui. Para poder mudá-lo, importe as anotações do arquivo no Zotero e depois sincronize.`}</p>

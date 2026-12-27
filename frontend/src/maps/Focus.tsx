@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
 import { EvidenceButton } from '../components/Evidence';
 import { tr } from '../lang';
+import { CaptionedFigures } from '../reader/Captioned';
 import { href } from '../route';
 import { FocusMap, MapPassage, pageLabel, STANCES } from '../types';
 import { Empty, Loading, saveSvg, Stance, useData } from '../ui';
@@ -139,6 +140,7 @@ function Reading({ data, over, onOver, onFocus }: { data: FocusMap; over: number
       <p className="text-xs text-muted">{data.work.author}, {data.work.title}</p>
       <h2 className="title mt-1">{about(p)}</h2>
       <div className="flex items-center gap-3 my-2"><a className="link" href={href('leitor', p.work_id, { c: p.id })}>{tr`Abrir no Leitor, ${pageLabel(p)}`}</a><Stance value={p.stance} /></div>
+      <CaptionedFigures id={`c${p.id}`} about={p.quote_passage} on={!!p.quote_passage} />
       <p className="quote"><span className="text-muted">{p.context_before && `${p.context_before} `}</span>{p.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}<span className="text-muted">{p.context_after && ` ${p.context_after}`}</span></p>
       {p.note_text && <p className="text-xs text-muted border-l-2 border-line pl-2.5 mt-3">{cut(p.note_text, 700)}</p>}
       <div className="flex items-center gap-3 mt-3">

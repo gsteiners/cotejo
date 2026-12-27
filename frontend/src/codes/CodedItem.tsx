@@ -1,6 +1,7 @@
 import { DragEvent, MouseEvent, useRef, useState } from 'react';
 import { copyCard } from '../cards/CopyCards';
 import { tr } from '../lang';
+import { CaptionedFigures } from '../reader/Captioned';
 import { CropPicture } from '../reader/CropPicture';
 import { href } from '../route';
 import { Code, CodedPassages, CodeTree, pageLabel } from '../types';
@@ -34,6 +35,7 @@ export function CodedItem({ item: i, tree, edit: given }: { item: Item; tree: Co
       onDragOver={(e: DragEvent) => { if (!codes.length) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setOver(true); }}
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={(e) => { setOver(false); if (!codes.length) return; e.preventDefault(); edit!.onAdd(i, codes); }}>
+      <CaptionedFigures id={i.id} about={i.text} on={!i.area} />
       {i.text && <p className="quote cursor-pointer rounded-r hover:bg-raised" style={{ borderLeft: `3px solid ${i.color || 'var(--color-line)'}`, paddingLeft: 10 }} title={tr`Abrir no Leitor`} onClick={open}>{i.text}</p>}
       {i.area && <div className="cursor-pointer rounded-r hover:bg-raised" style={{ borderLeft: `3px solid ${i.color || 'var(--color-line)'}`, paddingLeft: 10 }} title={tr`Abrir no Leitor`} onClick={open}><CropPicture id={Number(i.id.slice(1))} area={i.area} width={420} className="max-h-60" /></div>}
       {i.comment && <p className="mt-1 whitespace-pre-wrap">{i.comment}</p>}

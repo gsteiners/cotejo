@@ -47,6 +47,7 @@ ENGLISH: Dict[str, str] = {
     "Não consegui ler este PDF: está danificado.": "I could not read this PDF: it is damaged.",
     "Não consegui ler este PDF: está protegido por senha.": "I could not read this PDF: it is protected by a password.",
     "O PDF não tem essa página.": "The PDF does not have that page.",
+    "Não encontrei esta figura.": "I could not find this figure.",
     "Só dá para recortar páginas de PDF.": "Only pages of a PDF can be cropped.",
     "O recorte é pequeno demais. Desenhe um retângulo maior.": "The crop is too small. Draw a larger rectangle.",
     "Este destaque não é um recorte.": "This highlight is not a crop.",

@@ -9,8 +9,9 @@ import { tr } from '../lang';
 import { href } from '../route';
 import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
 import { Dialog, ErrorNote, Loading, useData } from '../ui';
+import { CaptionedFigures } from './Captioned';
 import { CropPicture } from './CropPicture';
-import { placeLabel } from './HighlightPanel';
+import { onText, placeLabel } from './HighlightPanel';
 
 /** Back from an item, the list is where it was left; as the pages go by, it goes along. */
 export function useFollowing(items: { id: number; page_num: number }[], page: number, lastSeen: number) {
@@ -210,6 +211,7 @@ export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, 
                   <span className="whitespace-nowrap">{placeLabel(h, work.documents.find((d) => d.id === h.document_id)!)}</span>
                 </span>
                 {h.area && <CropPicture id={h.id} area={h.area} width={300} className="max-h-32 mt-1" />}
+                <CaptionedFigures id={`h${h.id}`} about={`${h.sort_index}|${h.text}`} on={onText(h)} plain className="max-h-32" />
                 {h.text && <span className="block line-clamp-3">{h.text}</span>}
                 {h.comment && <span className="block text-xs mt-1 text-accent line-clamp-2">{h.comment}</span>}
                 {h.tags.some((t) => !isEssential(t)) && (
