@@ -10,6 +10,7 @@ from app.security import MAX_PDF_BYTES
 from app.services import ai_queue, obsidian, ollama
 from app.services.ingestor import harvest_from_openalex, ingest_bibtex_entries, ingest_uploaded_pdf
 from app.services.llm_provider import DEFAULTS, check_ollama_url, get_settings, wake_apart
+from app.services.ocr import quality, tesseract
 
 router = APIRouter(prefix="/api", tags=["ingest"])
 
@@ -40,6 +41,8 @@ class Settings(BaseModel):
     zotero_dir: Optional[str] = None
     zotero_attachments: Optional[str] = None
     obsidian_dir: Optional[str] = None
+    text_quality: Optional[Literal["0", "1"]] = None
+    tessdata_dir: Optional[str] = None
 
 
 @router.post("/ingest/pdf")
@@ -63,6 +66,7 @@ async def ingest_pdf(
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
     ai_queue.start()
+    quality.start()
     return stats
 
 
@@ -106,6 +110,10 @@ def save_settings(req: Settings) -> Dict[str, str]:
             raise ValueError("A pasta dos anexos vinculados do Zotero não existe.")
         if changes.get("obsidian_dir"):
             changes["obsidian_dir"] = obsidian.check(changes["obsidian_dir"])
+        if folder := changes.get("tessdata_dir", "").strip().strip('"'):  # as Windows copies a path
+            if not tesseract.languages_in(Path(folder)):
+                raise ValueError("Não há idiomas do Tesseract (arquivos .traineddata) na pasta que você informou.")
+            changes["tessdata_dir"] = folder
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     with db_session() as conn:
@@ -115,4 +123,6 @@ def save_settings(req: Settings) -> Dict[str, str]:
         language.load(conn)
     wake_apart(saved)
     ai_queue.start()
+    if changes.keys() & {"text_quality", "tessdata_dir"}:
+        quality.start(again=True)
     return _shown(saved)

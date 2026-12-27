@@ -476,8 +476,8 @@ export interface HighlightEdit {
   at: string;
 }
 
-/** The highlights from before the new readings, which began on the day `since`: in each work, how many are still to go over and how many are inside a PDF. */
-export interface OldHighlights { since: string; works: Record<number, { todo: number; inside: number }> }
+/** The highlights from before the new readings, which began on the day `since`: in each work, how many are still to go over and how many are inside a PDF. `looking`, how many PDFs are still to be looked inside. */
+export interface OldHighlights { since: string; works: Record<number, { todo: number; inside: number }>; looking: number }
 
 /** What a change did: a key that is not among the changed ones is of a highlight that was deleted. */
 export interface HighlightChange {
@@ -856,6 +856,41 @@ export interface Settings {
   zotero_attachments: string;
   /** Where the notes of the works go, in a vault of Obsidian; empty when there is none. */
   obsidian_dir: string;
+  /** `1` when the text of the PDFs is measured by itself, and `0` when it is not. */
+  text_quality: string;
+  /** Where the languages of Tesseract are; empty, where its installer puts them. */
+  tessdata_dir: string;
+}
+
+/** `notes`: only they are bad. `digital`: it was never on paper, and there is nothing to compare. */
+export type TextState = 'good' | 'notes' | 'fair' | 'bad' | 'none' | 'digital';
+
+/** How much the text of a PDF agrees with its pictures, from 0 to 1. */
+export interface TextQuality {
+  /** Empty when it could not be measured, and `problem` says why. */
+  state: TextState | '';
+  score?: number | null;
+  notes?: number | null;
+  pages: { page_num: number; printed_page: string; score: number; notes: boolean }[];
+  problem: string;
+}
+
+export interface TextQualities {
+  on: boolean;
+  /** Why nothing can be measured. */
+  problem: string;
+  /** Of Tesseract, as it calls them: `por`, `eng`… */
+  languages: string[];
+  folder: string;
+  measuring: string;
+  waiting: number;
+  running: boolean;
+  /** The items of Zotero, and the works, still in the queue. */
+  queue: string[];
+  queued_works: number[];
+  works: Record<number, TextQuality>;
+  /** By their keys in Zotero, those the user asked about. */
+  items: Record<string, TextQuality>;
 }
 
 export interface ObsidianMark {

@@ -6,6 +6,7 @@ from pydantic import BaseModel
 from app.db import db_session
 from app.services import documents, zotero
 from app.services.llm_provider import get_settings
+from app.services.ocr import quality
 from app.services.zotero_sync import import_from_zotero, synchronise
 
 router = APIRouter(prefix="/api", tags=["zotero"])
@@ -17,6 +18,10 @@ class ImportRequest(BaseModel):
     items: List[str] = []
     collections: List[str] = []
     reading_only: bool = False
+
+
+class Chosen(BaseModel):
+    items: List[str]
 
 
 class PauseRequest(BaseModel):
@@ -70,6 +75,19 @@ def items(q: str = "", collection: str = "") -> Dict[str, Any]:
             for i in found[:MAX_ITEMS_SHOWN]
         ],
     }
+
+
+@router.post("/zotero/text-quality")
+def measure_text(req: Chosen) -> Dict[str, Any]:
+    """Measures the text of the PDFs of these items, which may not be in the library yet."""
+    with db_session() as conn:
+        settings = get_settings(conn)
+        library = _library(settings)
+        try:
+            quality.ask_items([i for i in library.items.values() if i.key in set(req.items)], zotero.folders(settings), conn)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return quality.progress(conn)
 
 
 def _then_read(change: Any) -> Dict[str, Any]:

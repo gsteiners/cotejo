@@ -31,6 +31,8 @@ DEFAULTS = {
     "openalex_email": "",
     "zotero_dir": "",  # empty: the folders written in Zotero's own preferences
     "zotero_attachments": "",
+    "text_quality": "1",  # "0": the text of the scanned PDFs is measured only when the user asks for it: see `ocr/quality.py`
+    "tessdata_dir": "",  # the languages of Tesseract; empty: where it keeps them
     "obsidian_dir": "",  # where the notes of the works go, in a vault of Obsidian: see `obsidian.py`
 }
 TIMEOUT_SECONDS = 180

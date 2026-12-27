@@ -269,6 +269,28 @@ CREATE TABLE IF NOT EXISTS figure_dates (
 
 CREATE INDEX IF NOT EXISTS idx_figure_dates ON figure_dates(document_id, start_page);
 
+-- The highlights that another program kept inside a PDF, as they were read: see services/embedded.py. They are shown in `highlights`, when Zotero has not got them.
+CREATE TABLE IF NOT EXISTS embedded_marks (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    size INTEGER NOT NULL, -- of the file, when it was read
+    mtime INTEGER NOT NULL,
+    version INTEGER NOT NULL, -- of the way of reading
+    marks_json TEXT DEFAULT '[]'
+);
+
+-- How good the text of a PDF is: see services/ocr/quality.py. It goes by the file and not by the work, as one may be measured before it is imported, and one that
+-- changes has to be measured again.
+CREATE TABLE IF NOT EXISTS text_quality (
+    sha256 TEXT PRIMARY KEY,
+    version INTEGER NOT NULL, -- of the way of measuring
+    scanned INTEGER NOT NULL, -- 0 when it was born digital, and there is nothing to measure
+    score REAL, -- from 0 to 1, how much the text and the picture agree in the pages spread through the book
+    notes REAL, -- the same, in those with most notes; NULL when it has none
+    pages_json TEXT DEFAULT '[]', -- [page_num, score, whether it was taken for its notes, words in the text, words in the picture]
+    language TEXT DEFAULT '',
+    measured_at TEXT DEFAULT ''
+);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

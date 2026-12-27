@@ -8,6 +8,7 @@ import { announce } from '../sync';
 import { HIGHLIGHT_KINDS, Outbox, SyncResult, WORK_TYPES, ZoteroCollection, yearLabel } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
 import { TabletSync, useTablet } from './Tablet';
+import { QualityOfItem, useTextQuality } from './TextQuality';
 
 const works = (n: number) => `${n} ${n === 1 ? tr`obra` : tr`obras`}`;
 
@@ -25,6 +26,7 @@ export function Zotero() {
   const { data: found, error: foundError, reload: reloadItems } = useData(() => api.zoteroItems(search, collection), [search, collection, counts.works]);
   const { busy, error, run } = useAction();
   const tablet = useTablet(true);
+  const quality = useTextQuality();
 
   if (!zotero) return <Loading error={zoteroError} />;
   const current = zotero.collections.find((c) => c.key === collection);
@@ -66,6 +68,7 @@ export function Zotero() {
           {chosen.size > 0 && (
             <>
               <button className="btn" onClick={() => setChosen(new Set())}>{tr`Limpar seleção`}</button>
+              <button className="btn" disabled={busy} title={tr`Antes de importar: relê cinco páginas da imagem de cada PDF e compara com o texto dele`} onClick={() => run(async () => quality.set(await api.measureItems([...chosen])))}>{tr`Verificar o texto`}</button>
               <button className="btn btn-primary" disabled={busy} onClick={() => bring(() => api.zoteroImport({ items: [...chosen], reading_only: readingOnly }))}>
                 {busy ? tr`Importando…` : tr`Importar ${works(chosen.size)}`}
               </button>
@@ -93,6 +96,7 @@ export function Zotero() {
                   <span className="block text-muted text-xs mt-0.5">
                     {[i.authors || tr`Autor não informado`, yearLabel(i.year), WORK_TYPES[i.work_type], i.formats.map((f) => f.toUpperCase()).join(' + ') || tr`sem arquivo`].join(' · ')}
                   </span>
+                  <QualityOfItem item={i.key} known={quality} />
                 </span>
                 {i.work_id && <a className="link text-xs self-center" href={href('biblioteca', i.work_id)}>{tr`No acervo`}</a>}
               </label>

@@ -9,8 +9,9 @@ from app.db import db_session, init_db
 from app.language import say
 from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, reader, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
-from app.services import ai_queue, drawing, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
+from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
+from app.services.ocr import quality
 
 FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
 
@@ -23,10 +24,14 @@ async def lifespan(_: FastAPI):
         llm_provider.wake_apart(llm_provider.get_settings(conn))
     resume_reading()
     ai_queue.start()
+    quality.start()
+    embedded.start()
     zotero_write.start_sending()
     yield
     zotero_write.stop_sending()
     ai_queue.stop()
+    quality.stop()
+    embedded.stop()
     ollama.stop()
     to_maxqda.stop()
     to_tablet.stop()

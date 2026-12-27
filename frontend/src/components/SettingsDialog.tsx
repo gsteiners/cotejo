@@ -6,11 +6,14 @@ import { LANGUAGES } from '../types';
 import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const TRANSLATES = 'translategemma';
+/** How it calls the languages. */
+const TESSERACT: Record<string, string> = { por: 'PT', eng: 'EN', spa: 'ES', fra: 'FR', deu: 'DE', ita: 'IT' };
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { refresh, watchReview } = useShared();
   const { data, error: loadError } = useData(api.settings, []);
   const { data: models } = useData(api.aiModels, []);
+  const { data: quality } = useData(api.textQuality, []);
   const [provider, setProvider] = useState<string | null>(null);
   const { busy, error, run } = useAction();
   const chosen = provider ?? data?.llm_provider;
@@ -26,6 +29,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
     if (body.forget_key) body.deepl_key = '';
     else if (!body.deepl_key?.trim()) delete body.deepl_key; // the one there is stays
     delete body.forget_key;
+    body.text_quality = body.text_quality ? '1' : '0';
     run(async () => {
       const saved = await api.saveSettings(body);
       if (saved.language && saved.language !== LANG) return keepLanguage(saved.language); // the page opens again
@@ -142,6 +146,19 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <input className="field" name="obsidian_dir" defaultValue={data.obsidian_dir} placeholder={tr`C:\\Users\\...\\Cofre\\Leituras`} />
           </label>
           <p className="text-muted text-xs">{tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.`}</p>
+          <label className="flex gap-2">
+            <input type="checkbox" name="text_quality" value="1" defaultChecked={data.text_quality === '1'} />
+            <span>{tr`Medir a qualidade do texto dos PDFs digitalizados`}<span className="block text-muted text-xs">{tr`Depois da leitura, em segundo plano: relê cinco páginas da imagem de cada livro com o Tesseract e compara com o texto do PDF. A Biblioteca mostra os que têm um texto ruim. Nada muda nos arquivos.`}</span></span>
+          </label>
+          <label className="block">
+            <span className="label">{tr`Pasta dos idiomas do Tesseract (opcional)`}</span>
+            <input className="field" name="tessdata_dir" defaultValue={data.tessdata_dir} placeholder={tr`Em branco, uso a que veio com ele`} />
+          </label>
+          {quality && (quality.problem && quality.folder ? (
+            <p className="text-muted text-xs">{quality.problem} {tr`Para instalar os idiomas pelo Scoop, rode no terminal e depois clique em Salvar:`} <code>scoop install tesseract-languages</code></p>
+          ) : quality.problem ? (
+            <p className="text-muted text-xs">{quality.problem} {tr`É um programa gratuito, que roda neste computador. Para instalá-lo com os idiomas pelo Scoop, rode no terminal:`} <code>scoop install tesseract tesseract-languages</code>. {tr`Sem o Scoop, use este, que traz só o inglês, e indique acima uma pasta com os outros idiomas:`} <code>winget install UB-Mannheim.TesseractOCR</code>. {tr`Depois, clique em Salvar.`}</p>
+          ) : <p className="text-muted text-xs">{tr`Tesseract encontrado. Idiomas: ${quality.languages.length > 12 ? tr`${quality.languages.length} idiomas` : quality.languages.map((l) => LANGUAGES[TESSERACT[l]] ?? l).join(', ')}.`}</p>)}
           <ErrorNote>{error}</ErrorNote>
           <button className="btn btn-primary" disabled={busy}>{tr`Salvar`}</button>
         </form>

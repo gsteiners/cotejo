@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { tr } from '../lang';
 import { dayOf } from '../reader/Closing';
@@ -15,6 +15,11 @@ export const leftIn = (work: Left | undefined, inside: boolean) => [!!work?.todo
 export function OldMarks({ old, error, shown, onShow, onChange }: { old: OldHighlights | null; error: string; shown: '' | 'todo' | 'inside'; onShow: (what: '' | 'todo' | 'inside') => void; onChange: (old: OldHighlights) => void }) {
   const [asking, setAsking] = useState(false);
   const works = Object.values(old?.works ?? {});
+  useEffect(() => {
+    if (!old?.looking) return;
+    const timer = setTimeout(() => api.oldHighlights().then(onChange, () => {}), 3000);
+    return () => clearTimeout(timer);
+  }, [old]);
   const line = (what: keyof Left, text: (marks: number, works: number) => string) => {
     const some = works.filter((w) => w[what]);
     return some.length > 0 && <button className="link text-left block" aria-pressed={shown === what} onClick={() => onShow(shown === what ? '' : what)}>{text(some.reduce((n, w) => n + w[what], 0), some.length)}</button>;
@@ -28,7 +33,8 @@ export function OldMarks({ old, error, shown, onShow, onChange }: { old: OldHigh
         <div className="space-y-1">
           {line('todo', (n, w) => (w === 1 ? tr`${n} a rever, em 1 obra` : tr`${n} a rever, em ${w} obras`))}
           {line('inside', (n, w) => (w === 1 ? tr`${n} dentro do PDF, em 1 obra` : tr`${n} dentro do PDF, em ${w} obras`))}
-          {!works.length && <p className="text-xs text-muted">{tr`Não falta rever nenhum.`}</p>}
+          {old.looking > 0 && <p className="text-xs text-muted" role="status">{old.looking === 1 ? tr`Procurando destaques dentro de 1 PDF…` : tr`Procurando destaques dentro de ${old.looking} PDFs…`}</p>}
+          {!works.length && !old.looking && <p className="text-xs text-muted">{tr`Não falta rever nenhum.`}</p>}
         </div>
       )}
       {old && <button className="link text-xs mt-1" onClick={() => setAsking(true)}>{old.since ? tr`Antigos: os de antes de ${dayOf(old.since)}` : tr`Separar os antigos…`}</button>}

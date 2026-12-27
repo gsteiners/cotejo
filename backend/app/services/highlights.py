@@ -29,7 +29,7 @@ from app.services import epub_address, pdf, reviewing, zotero
 from app.services.corrections import Searchable
 from app.services.documents import resolve_document
 from app.services.epub import page_of_cfi
-from app.services.pages import Page, Position, flow, load_pages, passage_text
+from app.services.pages import Page, Position, Word, flow, load_pages, passage_text
 
 State = Dict[str, Any]
 UNITS = {"passage": ("text", "page_num", "page_label", "sort_index", "position_json"), "kind": ("kind",), "color": ("color",), "comment": ("comment",)}
@@ -210,11 +210,15 @@ def place_on(highlight: Any, page: Page, file: Optional[Path]) -> Optional[Dict[
         return None
     if highlight["kind"] not in ON_TEXT:
         return {"boxes": boxes}
-    under = [w for w in page.words if any(min(w.x1, x1) - max(w.x0, x0) > min(4, (w.x1 - w.x0) / 2) and y0 - 1 <= (w.y0 + w.y1) / 2 <= y1 + 1 for x0, y0, x1, y1 in boxes)]
+    under = words_under(page, boxes)
     if not under:
         return {"boxes": boxes}
     start, end = _trimmed(page.text, min(w.start for w in under), max(w.end for w in under), highlight["text"])
     return {"boxes": boxes, "start": start, "end": end}
+
+
+def words_under(page: Page, boxes: Sequence[Sequence[float]]) -> List[Word]:
+    return [w for w in page.words if any(min(w.x1, x1) - max(w.x0, x0) > min(4, (w.x1 - w.x0) / 2) and y0 - 1 <= (w.y0 + w.y1) / 2 <= y1 + 1 for x0, y0, x1, y1 in boxes)]
 
 
 def _trimmed(text: str, start: int, end: int, said: str) -> Tuple[int, int]:

@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -64,6 +64,8 @@ export const api = {
   reextract: (id: number, document_id?: number) => call<{ events_created: number }>(`/api/works/${id}/reextract?${query({ document_id })}`, 'POST'),
   deleteWork: (id: number) => call<{ title: string; citations_removed: number; pdf_removed: boolean }>(`/api/works/${id}`, 'DELETE'),
   starWorks: (works: number[], starred: boolean) => call('/api/works/starred', 'PUT', { works, starred }),
+  textQuality: () => call<TextQualities>('/api/text-quality'),
+  measureText: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality`, 'POST'),
   /** They go to the reading queue, and the answer does not wait for them. */
   rereadWorks: (works: number[]) => call<{ queued: number; reading: Reading }>('/api/works/reread', 'POST', { works }),
   deleteWorks: (works: number[]) => call<{ deleted: number }>('/api/works/delete', 'POST', { works }),
@@ -274,6 +276,7 @@ export const api = {
   zotero: () => call<ZoteroOverview>('/api/zotero'),
   zoteroItems: (q: string, collection: string) => call<{ total: number; items: ZoteroItem[] }>(`/api/zotero/items?${query({ q, collection })}`),
   zoteroImport: (body: { items?: string[]; collections?: string[]; reading_only: boolean }) => call<SyncResult>('/api/zotero/import', 'POST', body),
+  measureItems: (items: string[]) => call<TextQualities>('/api/zotero/text-quality', 'POST', { items }),
   zoteroSync: () => call<SyncResult>('/api/zotero/sync', 'POST'),
   zoteroUnfollow: (key: string) => call(`/api/zotero/collections/${key}`, 'DELETE'),
   reading: () => call<Reading>('/api/reading'),

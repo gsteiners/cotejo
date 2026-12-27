@@ -15,6 +15,7 @@ from app.services.citation_engine import get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
 from app.services.llm_provider import ai_enabled, get_settings
+from app.services.ocr import quality
 from app.services.zotero_sync import drop_unused_authors
 
 router = APIRouter(prefix="/api", tags=["library"])
@@ -259,6 +260,25 @@ def reextract_work(work_id: int, document_id: Optional[int] = None) -> Dict[str,
         return read_document(doc["id"])
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/text-quality")
+def text_quality() -> Dict[str, Any]:
+    """How good the text of each PDF is, and what is still being measured."""
+    with db_session() as conn:
+        return quality.progress(conn)
+
+
+@router.post("/works/{work_id}/text-quality")
+def measure_text(work_id: int) -> Dict[str, Any]:
+    """Measures the PDF of a work again, before the others."""
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        try:
+            quality.ask_work(conn, work_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        return quality.progress(conn)
 
 
 @router.delete("/works/{work_id}")

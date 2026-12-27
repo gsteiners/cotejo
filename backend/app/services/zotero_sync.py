@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from app.db import db_session, rebuild_fts, resolve_upload
 from app.language import say
-from app.services import codes, highlights, reviewing, zotero
+from app.services import codes, embedded, highlights, reviewing, zotero
 from app.services.citations.identify import relink
 from app.services.documents import sha256
 from app.services.ingestor import ensure_thinker, make_bib_key, name_tokens, slugify
@@ -169,7 +169,7 @@ def _sync_highlights(conn: sqlite3.Connection, work_id: int, item: Item, library
     wanted = {
         key: {**a, "document_id": documents[f.key]}
         for f in item.files
-        for key, a in highlights.overlay(conn, f.key, {a["zotero_key"]: a for a in library.annotations(f.item_id)}).items()
+        for key, a in embedded.add(conn, documents[f.key], f.key, highlights.overlay(conn, f.key, {a["zotero_key"]: a for a in library.annotations(f.item_id)})).items()
     }
     before = {
         r["zotero_key"]: dict(r)
@@ -312,6 +312,7 @@ def _run(choose: Any) -> Dict[str, Any]:
                 run.work(item, reading_only)
             _sync_collection_tree(conn, run.library)
             reviewing.note_days(conn, run.library.annotation_days())
+            embedded.note_taken_out(conn)
             codes.absorb(conn, run.library)
             relink(conn)
             result = run.result()
@@ -320,6 +321,7 @@ def _run(choose: Any) -> Dict[str, Any]:
                 copy.unlink(missing_ok=True)
             except OSError:  # open in another program
                 pass
+        embedded.start()
         return result
 
 

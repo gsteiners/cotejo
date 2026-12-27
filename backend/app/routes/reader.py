@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, drawing, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -403,9 +403,9 @@ def review_highlights(req: Reviewed) -> Dict[str, Any]:
 
 @router.get("/old-highlights")
 def old_highlights() -> Dict[str, Any]:
-    """The day the new readings began, and what there is to go over in each work."""
+    """The day the new readings began, what there is to go over in each work, and how many files are still to be looked inside for highlights."""
     with db_session() as conn:
-        return {"since": reviewing.since(conn), "works": reviewing.counts(conn)}
+        return {"since": reviewing.since(conn), "works": reviewing.counts(conn), "looking": embedded.left()}
 
 
 @router.put("/old-highlights")

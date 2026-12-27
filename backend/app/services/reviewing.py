@@ -4,8 +4,9 @@
 it nothing is told apart. The day is that of Zotero, which `highlight_reviews` keeps, as `highlights` is only a mirror.
 
 Highlights inside a PDF are old whatever their day: they were made in another program, and Zotero dates them from when it first opened the
-file. They cannot be changed (`inside`). When the user has Zotero import them, each comes back as another highlight, with another key and
-the day of the import. `note_imported` sees one take the place of the other, and `old` keeps it from passing for a new one.
+file, or does not know of them (`embedded.py`). They cannot be changed (`inside`). When the user has Zotero import them, each comes back as another
+highlight, with another key and the day of the import. `note_imported` sees one take the place of the other, `embedded.note_taken_out` knows those of a
+file that we had not seen, and `old` keeps them from passing for new ones.
 
 An old highlight was gone over when it has a code, a comment or the mark of an essential one, or when the user said to keep it as it is
 (`kept`). That is only known here, and stays when the work is removed and imported again. The user may also say it in the tablet, which sends it
@@ -125,6 +126,19 @@ def note_moved(conn: sqlite3.Connection, key: str, to: str) -> None:
     conn.execute("INSERT OR REPLACE INTO highlight_reviews (zotero_key, added_at, old, kept, kept_at) SELECT ?, added_at, old, kept, kept_at FROM highlight_reviews WHERE zotero_key = ?", (to, key))
 
 
+def same_place(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Whether two highlights, of the same file, are over the same words."""
+
+    def rects(h: Mapping[str, Any]) -> List[List[float]]:
+        return json.loads(h["position_json"] or "{}").get("rects", [])
+
+    if a["page_num"] != b["page_num"] or not {a["kind"], b["kind"]} <= {"highlight", "underline"}:
+        return False
+    here, there = rects(a), rects(b)
+    both = sum(max(0, min(p[2], q[2]) - max(p[0], q[0])) * max(0, min(p[3], q[3]) - max(p[1], q[1])) for p in here for q in there)
+    return both > 0.6 * max(sum((r[2] - r[0]) * (r[3] - r[1]) for r in side) for side in (here, there))
+
+
 def note_imported(conn: sqlite3.Connection, before: Mapping[str, Mapping[str, Any]], now: Mapping[str, Mapping[str, Any]]) -> None:
     """Of the highlights of a work, by key, as they were and as they are: those inside a PDF that Zotero has imported since are old."""
 
@@ -133,7 +147,8 @@ def note_imported(conn: sqlite3.Connection, before: Mapping[str, Mapping[str, An
         if letters := re.sub(r"\W", "", h["text"] or ""):
             yield h["document_id"], h["page_num"], letters
 
-    left = {look for key, h in before.items() if h["embedded"] and not (key in now and now[key]["embedded"]) for look in looks(h)}
+    gone = [h for key, h in before.items() if h["embedded"] and not (key in now and now[key]["embedded"])]
+    left = {look for h in gone for look in looks(h)}
     for key, h in now.items() if left else ():
-        if not h["embedded"] and (key not in before or before[key]["embedded"]) and any(look in left for look in looks(h)):
+        if not h["embedded"] and (key not in before or before[key]["embedded"]) and (any(look in left for look in looks(h)) or any(h["document_id"] == g["document_id"] and same_place(g, h) for g in gone)):
             put(conn, key, 1, get(conn, key)[1])

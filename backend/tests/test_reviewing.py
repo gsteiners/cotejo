@@ -46,7 +46,7 @@ class ReviewCase(HighlightCase):
 class TestOldAndNew(ReviewCase):
     def test_nothing_is_told_apart_until_the_day_is_chosen(self):
         self.assertEqual(set(self.standing().values()), {""})
-        self.assertEqual(self.call("GET", "/api/old-highlights"), {"since": "", "works": {}})
+        self.assertEqual(self.call("GET", "/api/old-highlights"), {"since": "", "works": {}, "looking": 0})
         self.assertEqual(self.since()["works"][str(self.id)], {"todo": 5, "inside": 0})
         self.assertEqual(set(self.standing().values()), {"todo"})
         self.assertEqual(self.since(None)["works"], {})

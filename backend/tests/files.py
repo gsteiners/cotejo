@@ -4,7 +4,7 @@ import io
 import struct
 import zipfile
 import zlib
-from typing import Dict, List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 import pymupdf
 
@@ -63,8 +63,8 @@ def footnoted_pdf(pages: Sequence[Sequence[Sequence[str]]]) -> bytes:
     return doc.tobytes()
 
 
-def scanned(pdf: bytes, raised: float = 6) -> bytes:
-    """The same document as a photograph of each page, on grey paper, with a text that took the small numbers for `^`."""
+def scanned(pdf: bytes, raised: float = 6, read: Callable[[str], str] = lambda text: text) -> bytes:
+    """The same document as a photograph of each page, on grey paper, with a text that took the small numbers for `^`. `read` is what was made of the others."""
     doc = pymupdf.open()
     for page in pymupdf.open(stream=pdf, filetype="pdf"):
         copy = doc.new_page(width=page.rect.width, height=page.rect.height)
@@ -74,9 +74,17 @@ def scanned(pdf: bytes, raised: float = 6) -> bytes:
         above = [line["spans"] for block in page.get_text("dict")["blocks"] for line in block["lines"]]
         for spans in above:
             for s in spans:
-                text = "^" * len(s["text"]) if s["size"] <= raised and s["origin"][1] < 400 else s["text"]
+                text = "^" * len(s["text"]) if s["size"] <= raised and s["origin"][1] < 400 else read(s["text"])
                 copy.insert_text(s["origin"], text, fontsize=s["size"], render_mode=3)
     return doc.tobytes()
+
+
+def long_book(pages: int = 12) -> bytes:
+    """Pages full of text, of which the last two are notes."""
+    subjects = ["cenário", "figurino", "ponto", "camarim", "ensaio", "bilheteiro", "maestro", "cortina", "aplauso", "cartaz", "contrarregra", "plateia"]
+    text = [[f"O {subjects[(p + n) % 12]} da {p}ª noite não era o {subjects[(p * n + 5) % 12]} que o público" for n in range(28)] for p in range(1, pages - 1)]
+    notes = [[f"{n}. {AUTHORS[n % 10]}, Livro do {subjects[n % 12]}, Rio, Editora, {1900 + n}, p. {n}." for n in range(first, first + 28)] for first in (1, 29)]
+    return pdf_pages([*text, *notes])
 
 
 def png(width: int, height: int) -> bytes:

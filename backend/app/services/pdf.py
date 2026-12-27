@@ -18,7 +18,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Sequence, Tuple
 import numpy as np
 import pymupdf
 from PIL.Jpeg2KImagePlugin import Jpeg2KImageFile
-from PIL.Image import frombuffer
+from PIL.Image import fromarray, frombuffer
 
 from app.services import digits
 from app.services.pages import HARD_HYPHEN, SOFT_HYPHEN, Page, Word, number_pages, pack_words
@@ -105,6 +105,78 @@ def draw_page(file: Path, num: int, width: int) -> bytes:
         zoom = min(width, MAX_WIDTH) / page.rect.width
         _lighten(doc, page, zoom)
         return _jpeg(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False), 88)
+
+
+def texts_of(file: Path) -> List[str]:
+    """The text of each page as it is in the file, much faster than `read_pdf`: with no places, and no head or foot told apart."""
+    with _open(file) as doc:
+        texts = []
+        for i in range(doc.page_count):
+            with _lock:
+                texts.append(doc[i].get_text("text", flags=TEXT_FLAGS))
+        return texts
+
+
+def marked_pages(file: Path) -> Iterator[Tuple[Page, List[Tuple[str, List[List[float]], str, str]]]]:
+    """The pages with highlights kept inside the file, and these: the kind, the boxes in the coordinates of the file, the comment and the colour."""
+    kinds = {pymupdf.PDF_ANNOT_HIGHLIGHT: "highlight", pymupdf.PDF_ANNOT_UNDERLINE: "underline"}
+    with _open(file) as doc:
+        for i in range(doc.page_count):
+            with _lock:
+                page = doc[i]
+                marks = []
+                for xref, kind, _ in page.annot_xrefs():
+                    if kind not in kinds:
+                        continue
+                    points = [float(v) for v in re.findall(r"-?\d*\.?\d+", doc.xref_get_key(xref, "QuadPoints")[1])]
+                    quads = [points[n:n + 8] for n in range(0, len(points) - 7, 8)]
+                    rects = [[round(v, 3) for v in (min(q[::2]), min(q[1::2]), max(q[::2]), max(q[1::2]))] for q in quads]
+                    rects = [r for r in rects if r[2] > r[0] and r[3] > r[1]]
+                    annot = page.load_annot(xref)
+                    if rects and not annot.flags & (pymupdf.PDF_ANNOT_IS_HIDDEN | pymupdf.PDF_ANNOT_IS_NO_VIEW):
+                        marks.append((kinds[kind], rects, (annot.info["content"] or "").strip(), _hex(annot.colors["stroke"] or ())))
+                read = _read_page(page, i + 1) if marks else None
+            if read:
+                yield read, marks
+
+
+def _hex(color: Sequence[float]) -> str:
+    """A colour of an annotation, which may be a grey, three colours or four inks; empty when it has none."""
+    if len(color) == 4:
+        c, m, y, k = color
+        color = [(1 - v) * (1 - k) for v in (c, m, y)]
+    elif len(color) == 1:
+        color = [*color] * 3
+    return "#" + "".join(f"{round(255 * min(1, max(0, v))):02x}" for v in color) if len(color) == 3 else ""
+
+
+def is_scanned(file: Path, num: int) -> bool:
+    """Whether a page is a picture: its images, together, cover most of it."""
+    cells = np.zeros((50, 50), bool)
+    with _open(file) as doc, _lock:
+        page = doc[num - 1]
+        across, down = 50 / page.rect.width, 50 / page.rect.height
+        for i in page.get_image_info():
+            box = (pymupdf.Rect(i["bbox"]) * page.rotation_matrix).normalize() & page.rect
+            if not box.is_empty:
+                cells[round(box.y0 * down):round(box.y1 * down), round(box.x0 * across):round(box.x1 * across)] = True
+    return bool(cells.mean() > 0.6)
+
+
+def picture_to_read(file: Path, num: int, width: int = 2000) -> Tuple[bytes, int]:
+    """
+    A page as a program that reads pictures wants it, a grey PNG, and how many points it has in an inch. Of each point goes the lightest of its three colours,
+    which leaves the ink and takes away marker pens of any colour: in the red of the picture alone, green goes dark. What was marked inside the file is not drawn.
+    """
+    with _open(file) as doc, _lock:
+        page = doc[num - 1]
+        zoom = width / page.rect.width
+        _lighten(doc, page, zoom)
+        picture = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False, annots=False)
+        points = np.frombuffer(picture.samples, np.uint8).reshape(picture.h, picture.stride)[:, :picture.w * 3].reshape(picture.h, picture.w, 3)
+        out = io.BytesIO()
+        fromarray(points.max(axis=2)).save(out, "PNG", compress_level=1)
+        return out.getvalue(), round(zoom * 72)
 
 
 def _jpeg(picture: Any, quality: int) -> bytes:

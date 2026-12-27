@@ -86,9 +86,12 @@ def read_document(document_id: int, parse: Callable[[Path, bool], Dict[str, Any]
             {"d": document_id, "w": work_id},
         )
         stats = store_reading(conn, work_id, document_id, parsed)
-    from app.services import ai_queue  # which imports this module
+    from app.services import ai_queue, embedded  # which import this module
+    from app.services.ocr import quality  # and this one
 
     ai_queue.start()
+    quality.start()
+    embedded.start()
     return stats
 
 
@@ -172,6 +175,9 @@ def _work_through_queue() -> None:
                 log.exception("reading document %s", document_id)
             with db_session() as conn:
                 conn.execute("UPDATE documents SET status = 'error', error = ? WHERE id = ?", (str(e) or type(e).__name__, document_id))
+    from app.services.ocr import quality
+
+    quality.start()  # it waits for the end of this queue, which may have been a file that could not be read
 
 
 def start_reading() -> None:
