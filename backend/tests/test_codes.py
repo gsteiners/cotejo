@@ -182,6 +182,19 @@ class TestCodes(CodeCase):
         t = self.tree()
         self.assertEqual((list(t), t["formação"]["memo"]), (["formação", "formação/jovens", "livre"], "quem"))
 
+    def test_a_new_name_undone_before_the_answer_is_undone_in_the_items_too(self):
+        self.api.change("OTHR0001", tags=["cod: solto", "outra"])
+        self.sync()
+        self.open()
+        r = self.cut_off(lambda: self.call("POST", "/api/codes/rename", {"key": "solto", "to": "preso"}))
+        self.assertEqual(self.tags("OTHR0001"), ["cod: preso", "outra"], "Zotero has it, and we do not know")
+        self.call("POST", f"/api/codes/undo/{r['undoable']['id']}")
+        zotero_write.URL = self.api.url
+        self.settle()
+        self.assertEqual(self.tags("OTHR0001"), ["cod: solto", "outra"])
+        self.sync()
+        self.assertNotIn("preso", self.tree())
+
     def test_the_empty_record_of_the_plugin_does_not_erase_a_memo_that_came_back(self):
         self.open()
         r = self.call("POST", "/api/codes/rename", {"key": "formação", "to": "Pagamento"})

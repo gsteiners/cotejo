@@ -5,8 +5,9 @@ This is the only module that asks Zotero to write, and only annotations, codes a
 changes wait in `highlight_queue`.
 
 Before writing, each highlight is read again, and `highlights.merge` decides what goes. Zotero refuses a change made
-over an old version, and a new highlight goes with a key of our own, so that sending twice does not make two. A crop just
-sent waits a little before it is sent again (`_held`).
+over an old version, and a new highlight goes with a key of our own, so that sending twice does not make two. What goes is
+noted before (`_note_sent`), as the answer may never come, or the user may take it back before it does. A crop just sent waits
+a little before it is sent again (`_held`).
 
 After the highlights go the codes of items that are not highlights (`item_tag_queue`), the reading notes, in which
 `reading_notes.meet` decides, and then the note with the codebook: a code renamed in it before that would come back, as
@@ -20,7 +21,7 @@ import os
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import httpx
@@ -137,8 +138,8 @@ def _fields(state: State, over: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 def _plan(q: sqlite3.Row, over: Optional[Dict[str, Any]]) -> Tuple[str, Optional[Dict[str, Any]], Optional[State]]:
     """What to do with a change: ("send", what, how it will be), ("done", None, how it is there) or ("clash", None, how it is there)."""
-    base, mine = json.loads(q["base_json"]), json.loads(q["mine_json"])
     theirs = _read(over) if over else None
+    base, mine = highlights.base_of(q, theirs), json.loads(q["mine_json"])
     gone = theirs is None or bool(theirs.get("deleted"))
     was_there = base is not None and not base.get("deleted")
     if mine is None or mine.get("deleted"):  # it goes to the trash, or is in it and changes there
@@ -176,9 +177,24 @@ def _settle(q: sqlite3.Row, now: Optional[State]) -> None:
             mine = highlights.merge(sent, mine, now)[0]
             highlights.show(conn, q["zotero_key"], q["attachment_key"], mine)
         conn.execute(
-            "UPDATE highlight_queue SET base_json = ?, mine_json = ? WHERE zotero_key = ?",
+            "UPDATE highlight_queue SET base_json = ?, mine_json = ?, sent_json = '' WHERE zotero_key = ?",
             (json.dumps(now, ensure_ascii=False), json.dumps(mine, ensure_ascii=False), q["zotero_key"]),
         )
+
+
+Sending = Tuple[sqlite3.Row, Dict[str, Any], Any]  # the change, what is sent, and how it will be there
+
+
+def _note_sent(table: str, sending: List[Sending], base_of: Callable[[sqlite3.Row], Any]) -> List[Sending]:
+    """Notes what is about to be sent. What the user changed since it was read is left for the next time."""
+    still = []
+    with db_session() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        for q, body, state in sending:
+            said = [json.dumps(s, ensure_ascii=False) for s in (base_of(q), state)]
+            if conn.execute(f"UPDATE {table} SET base_json = ?, sent_json = ? WHERE zotero_key = ? AND mine_json = ?", (*said, q["zotero_key"], q["mine_json"])).rowcount:
+                still.append((q, body, state))
+    return still
 
 
 def _mark(key: str, **columns: str) -> None:
@@ -258,7 +274,9 @@ def _post(client: httpx.Client, headers: Dict[str, str], bodies: List[Dict[str, 
 
 def _send(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.Row]) -> int:
     there = _there(client, [q["zotero_key"] for q in waiting])
-    sending: List[Tuple[sqlite3.Row, Dict[str, Any], Optional[State]]] = []
+    now = {key: _read(over) for key, over in there.items()}
+    base_of = lambda q: highlights.base_of(q, now.get(q["zotero_key"]))
+    sending: List[Sending] = []
     dealt = 0
     for q in waiting:
         over = there.get(q["zotero_key"])
@@ -270,7 +288,9 @@ def _send(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.R
         if what == "done":
             _settle(q, state)
         else:
-            _mark(q["zotero_key"], theirs_json=json.dumps(state, ensure_ascii=False))
+            _mark(q["zotero_key"], base_json=json.dumps(base_of(q), ensure_ascii=False), theirs_json=json.dumps(state, ensure_ascii=False), sent_json="")
+    asked, sending = len(sending), _note_sent("highlight_queue", sending, base_of)
+    dealt += asked - len(sending)
     if not sending:
         return dealt
     result = _post(client, headers, [body for _, body, _ in sending])
@@ -285,7 +305,7 @@ def _send(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.R
             failed = result.get("failed", {}).get(str(n), {})
             if failed.get("code") == 412:  # it changed this very moment, so it is compared again
                 continue
-            _mark(q["zotero_key"], problem=str(failed.get("message") or "O Zotero recusou esta mudança.")[:300])
+            _mark(q["zotero_key"], problem=str(failed.get("message") or "O Zotero recusou esta mudança.")[:300], sent_json="")
         dealt += 1
     return dealt
 
@@ -307,18 +327,20 @@ def _send_items(client: httpx.Client, headers: Dict[str, str], waiting: List[sql
     for q in waiting:
         over = there.get(q["zotero_key"])
         known = {t["tag"]: t for t in over.get("tags", [])} if over else {}
-        tags = codes.join_tags(json.loads(q["base_json"]), json.loads(q["mine_json"]), known)
+        tags = codes.join_tags(codes.base_of(q, known), json.loads(q["mine_json"]), known)
         if tags == known.keys() or not over:
             settled.append(q)
         else:
-            sending.append((q, {"key": q["zotero_key"], "version": over["version"], "tags": [known.get(t, {"tag": t}) for t in sorted(tags)]}))
+            sending.append((q, {"key": q["zotero_key"], "version": over["version"], "tags": [known.get(t, {"tag": t}) for t in sorted(tags)]}, sorted(tags)))
+    asked, sending = len(sending), _note_sent("item_tag_queue", sending, lambda q: codes.base_of(q, [t["tag"] for t in there[q["zotero_key"]].get("tags", [])]))
+    changed = asked - len(sending)
     if sending:
-        result = _post(client, headers, [body for _, body in sending])
-        settled += [q for n, (q, _) in enumerate(sending) if _sent(result, n)]
+        result = _post(client, headers, [body for _, body, _ in sending])
+        settled += [q for n, (q, _, _) in enumerate(sending) if _sent(result, n)]
     with db_session() as conn:
         for q in settled:
             codes.item_sent(conn, q)
-    return len(settled)
+    return len(settled) + changed
 
 
 def _send_notes(client: httpx.Client, headers: Dict[str, str], waiting: List[sqlite3.Row]) -> int:

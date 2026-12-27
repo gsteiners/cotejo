@@ -733,6 +733,13 @@ def _m13_heads_and_starred_notes(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE documents SET status = 'pending', error = '' WHERE id = ?", (doc,))
 
 
+def _m14_what_was_sent(conn: sqlite3.Connection) -> None:
+    """What was sent to Zotero and had no answer yet: without it, a change taken back before the answer came was forgotten here and stayed there."""
+    for table in ("highlight_queue", "item_tag_queue"):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN sent_json TEXT DEFAULT ''")
+        conn.execute(f"UPDATE {table} SET sent_json = CASE mine_json WHEN 'null' THEN '' ELSE mine_json END")  # of what waits, nobody noted whether it was sent
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -747,6 +754,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m11_readings,
     _m12_reading_only,
     _m13_heads_and_starred_notes,
+    _m14_what_was_sent,
 ]
 
 

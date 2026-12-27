@@ -4,6 +4,9 @@
 Zotero receives it (`zotero_write.py`). The queue keeps how the highlight was in Zotero before the change and how
 it is now, not what was done to it, so however many changes there are, a single one is sent.
 
+What is sent is noted (`sent_json`) until the answer comes. While there is none, Zotero may have it or not, so a change that takes
+it back is not forgotten: it waits like any other, and `base_of` says, from what is in Zotero, from where it starts.
+
 Zotero may have changed the same highlight meanwhile, there or on the tablet. `merge` puts the three together: the
 base, mine and theirs. Tags are added up; what else only one side changed is kept; and when both changed the
 passage, the colour or the comment, nothing is sent until the user chooses.
@@ -291,13 +294,25 @@ def show(conn: sqlite3.Connection, key: str, attachment: str, state: Optional[St
         insert_row(conn, "highlights", {"zotero_key": key, "document_id": doc["id"], **values})
 
 
+def base_of(q: sqlite3.Row, theirs: Optional[State]) -> Optional[State]:
+    """From where a change starts, given how the highlight is in Zotero: what was sent and had no answer, if it did arrive."""
+    base, sent = json.loads(q["base_json"]), json.loads(q["sent_json"] or "null")
+    if not sent:
+        return base
+    if theirs is None:
+        arrived = bool(sent.get("deleted"))
+    else:  # one that was not there can only have come from here, by its key
+        arrived = base is None or same(merge(base, sent, theirs)[0], theirs)
+    return sent if arrived else base
+
+
 def refresh(conn: sqlite3.Connection, key: str, attachment: str, theirs: State) -> State:
     """Takes what a highlight is in Zotero, just read, into the mirror and into the change that waits. Gives how it is here."""
     q = _queued(conn, key)
     if not q:
         show(conn, key, attachment, theirs)
         return theirs
-    base, mine = json.loads(q["base_json"]), json.loads(q["mine_json"])
+    base, mine = base_of(q, theirs), json.loads(q["mine_json"])
     if mine is None:
         return {**theirs, "deleted": 1}
     merged, clashes = merge(base, mine, theirs)
@@ -315,7 +330,7 @@ def _put(conn: sqlite3.Connection, key: str, attachment: str, state: Optional[St
     base = json.loads(waiting["base_json"]) if waiting else state_of(row) if row else in_zotero
     show(conn, key, attachment, state)
     if same(state, base) or state is None and (base is None or base.get("deleted")):
-        if not waiting or not waiting["theirs_json"]:
+        if not waiting or not (waiting["theirs_json"] or waiting["sent_json"]):
             conn.execute("DELETE FROM highlight_queue WHERE zotero_key = ?", (key,))
             return
     conn.execute(
@@ -329,8 +344,8 @@ def overlay(conn: sqlite3.Connection, attachment: str, found: Dict[str, State]) 
     """The highlights of a file as Zotero has them, with the changes made here that it has not received."""
     found = dict(found)
     for q in conn.execute("SELECT * FROM highlight_queue WHERE attachment_key = ?", (attachment,)):
-        base, mine, theirs = json.loads(q["base_json"]), json.loads(q["mine_json"]), found.get(q["zotero_key"])
-        now = mine and (merge(base, mine, theirs)[0] if theirs else mine)
+        mine, theirs = json.loads(q["mine_json"]), found.get(q["zotero_key"])
+        now = mine and (merge(base_of(q, theirs), mine, theirs)[0] if theirs else mine)
         if now is None or now.get("deleted"):
             found.pop(q["zotero_key"], None)
         else:

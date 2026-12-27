@@ -85,7 +85,7 @@ def _everywhere(conn: sqlite3.Connection, library: Library, keys: Iterable[str] 
             t["state"] = highlights.refresh(conn, t["key"], t["attachment"], t["state"])
             t["tags"], t["trashed"] = json.loads(t["state"]["tags_json"]), bool(t["state"].get("deleted"))
         elif waiting := conn.execute("SELECT * FROM item_tag_queue WHERE zotero_key = ?", (t["key"],)).fetchone():
-            t["tags"] = sorted(join_tags(json.loads(waiting["base_json"]), json.loads(waiting["mine_json"]), t["tags"]))
+            t["tags"] = sorted(join_tags(base_of(waiting, t["tags"]), json.loads(waiting["mine_json"]), t["tags"]))
         things[t["key"]] = t
     for r in conn.execute(
         f"""SELECT h.*, d.zotero_key AS attachment FROM highlights h JOIN documents d ON d.id = h.document_id
@@ -105,6 +105,12 @@ def _everywhere(conn: sqlite3.Connection, library: Library, keys: Iterable[str] 
 def join_tags(base: Iterable[str], mine: Iterable[str], theirs: Iterable[str]) -> Set[str]:
     base, mine = set(base), set(mine)
     return set(theirs) - (base - mine) | (mine - base)
+
+
+def base_of(waiting: sqlite3.Row, theirs: Iterable[str]) -> List[str]:
+    """From where a change to the tags of an item starts: what was sent and had no answer, if Zotero has it. As in `highlights.base_of`."""
+    base, sent = json.loads(waiting["base_json"]), json.loads(waiting["sent_json"] or "null")
+    return base if sent is None or join_tags(base, sent, theirs) != set(theirs) else sent
 
 
 def _note_elsewhere(conn: sqlite3.Connection, things: Dict[str, Thing]) -> None:
@@ -150,11 +156,15 @@ def _retag(conn: sqlite3.Connection, things: Dict[str, Thing], change: Callable[
             done["highlights"][key] = {"before": before, "after": after}
             t["state"] = state
         else:
-            waiting = conn.execute("SELECT base_json FROM item_tag_queue WHERE zotero_key = ?", (key,)).fetchone()
-            base = json.loads(waiting[0]) if waiting else before
-            conn.execute("DELETE FROM item_tag_queue WHERE zotero_key = ?", (key,))
-            if set(base) != set(after):
-                conn.execute("INSERT INTO item_tag_queue (zotero_key, base_json, mine_json) VALUES (?, ?, ?)", (key, json.dumps(base, ensure_ascii=False), json.dumps(after, ensure_ascii=False)))
+            waiting = conn.execute("SELECT base_json, sent_json FROM item_tag_queue WHERE zotero_key = ?", (key,)).fetchone()
+            base = json.loads(waiting["base_json"]) if waiting else before
+            if set(base) == set(after) and not (waiting and waiting["sent_json"]):
+                conn.execute("DELETE FROM item_tag_queue WHERE zotero_key = ?", (key,))
+            else:
+                conn.execute(
+                    "INSERT INTO item_tag_queue (zotero_key, base_json, mine_json) VALUES (?, ?, ?) ON CONFLICT (zotero_key) DO UPDATE SET mine_json = excluded.mine_json",
+                    (key, json.dumps(base, ensure_ascii=False), json.dumps(after, ensure_ascii=False)),
+                )
             done["items"][key] = {"before": before, "after": after}
         t["tags"] = after
     _note_elsewhere(conn, things)
@@ -492,7 +502,7 @@ def waiting(conn: sqlite3.Connection) -> Tuple[List[sqlite3.Row], int]:
 def item_sent(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     """An item has the codes it had here when they were sent; what was changed meanwhile still goes."""
     conn.execute("DELETE FROM item_tag_queue WHERE zotero_key = ? AND mine_json = ?", (row["zotero_key"], row["mine_json"]))
-    conn.execute("UPDATE item_tag_queue SET base_json = ? WHERE zotero_key = ?", (row["mine_json"], row["zotero_key"]))
+    conn.execute("UPDATE item_tag_queue SET base_json = ?, sent_json = '' WHERE zotero_key = ?", (row["mine_json"], row["zotero_key"]))
 
 
 def note_to_send(conn: sqlite3.Connection, notes: Sequence[str]) -> Optional[str]:

@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pymupdf
 
 from app import db
@@ -205,6 +206,24 @@ class HighlightCase(ZoteroCase):
                 return
             thread.join(0.02)
         self.fail("the queue did not empty")
+
+    def cut_off(self, change):
+        """Zotero takes a change, and the program does not hear of it: the connection falls and Zotero closes."""
+        post = zotero_write._post
+
+        def unheard(*args):
+            post(*args)
+            zotero_write.URL = "http://127.0.0.1:9"
+            raise httpx.ReadError("cut off")
+
+        with mock.patch.object(zotero_write, "_post", unheard):
+            result = change()
+            for _ in range(200):
+                if zotero_write.URL != self.api.url:
+                    break
+                threading.Event().wait(0.01)
+        self.assertNotEqual(zotero_write.URL, self.api.url, "it was never sent")
+        return result
 
     def queue(self):
         return self.call("GET", "/api/highlight-queue")
@@ -593,10 +612,86 @@ class TestSending(HighlightCase):
             columns = tuple(row)
         self.open()
         with db.db_session() as conn:  # as if the program had closed before hearing that it was saved
-            conn.execute("INSERT INTO highlight_queue VALUES (?, ?, ?, ?, ?, ?)", columns)
+            conn.execute(f"INSERT INTO highlight_queue VALUES ({', '.join('?' * len(columns))})", columns)
         self.settle()
         self.assertEqual((self.queue()["waiting"], self.queue()["stuck"], self.api.writes), (0, [], 1))
         self.assertEqual(self.z.conn.execute("SELECT COUNT(*) FROM items WHERE key = ?", (h["zotero_key"],)).fetchone()[0], 1)
+
+    def test_what_is_taken_back_before_the_answer_is_taken_back_in_zotero_too(self):
+        """The user undoes a change that Zotero already has, or is about to have, and we do not know it yet."""
+        def id_of(key):
+            return self.shown(key)["id"]
+
+        def undo(key):
+            work = self.call("GET", f"/api/documents/{self.doc('FILE0020')}")["work_id"]
+            self.call("POST", f"/api/highlight-edits/{self.call('GET', f'/api/works/{work}/highlights')['undoable']['id']}/undo")
+
+        delete = lambda key: self.call("DELETE", f"/api/highlights/{id_of(key)}")
+        paint = lambda color: lambda key: self.call("PATCH", f"/api/highlights/{id_of(key)}", {"color": color})
+        cases = {  # what is done, what is done after it, and the colour it must have in the end: None when it is to be gone
+            "made and deleted": (None, delete, None),
+            "made and undone": (None, undo, None),
+            "made and painted": (None, paint("#a28ae5"), "#a28ae5"),
+            "painted and painted back": (paint("#a28ae5"), paint("#ffd400"), "#ffd400"),
+            "painted and undone": (paint("#a28ae5"), undo, "#ffd400"),
+            "painted and deleted": (paint("#a28ae5"), delete, None),
+            "deleted and undone": (delete, undo, "#ffd400"),
+        }
+        self.open()
+        for name, (first, then, color) in cases.items():
+            for when in ("on its way", "answer lost"):
+                with self.subTest(name, when=when):
+                    zotero_write.URL = self.api.url
+                    self.sync()  # so that each case begins with both sides equal
+                    make = lambda: self.mark("FILE0020", "como mostrou Prado")["zotero_key"]
+                    key = None
+                    if first:
+                        key = make()
+                        self.settle()
+                    act = (lambda: first(key)) if first else make
+                    if when == "on its way":
+                        def meanwhile():
+                            with db.db_session() as conn:
+                                then(key or conn.execute("SELECT zotero_key FROM highlight_queue").fetchone()[0])
+                        self.api.before_write = meanwhile
+                        key = act() if not first else act() and key
+                    else:
+                        made = self.cut_off(act)
+                        key = key or made
+                        then(key)
+                        zotero_write.URL = self.api.url
+                    self.settle()
+                    there, here = self.api.data(key), self.shown(key)
+                    self.assertEqual(None if there.get("deleted") else there["annotationColor"], color, "in Zotero")
+                    self.assertEqual(here and here["color"], color, "here")
+                    self.assertEqual((self.queue()["waiting"], self.queue()["stuck"]), (0, []))
+                    self.assertEqual(self.sync()["updated"], [], "nothing comes back")
+                    self.empty()
+
+    def test_one_deleted_just_before_it_goes_is_not_sent(self):
+        """Between reading what waits and sending it."""
+        self.open()
+        there = zotero_write._there
+
+        def meanwhile(*args):
+            found = there(*args)
+            with db.db_session() as conn:
+                ids = [r[0] for r in conn.execute("SELECT h.id FROM highlights h JOIN highlight_queue q USING (zotero_key)")]
+            for i in ids:
+                self.call("DELETE", f"/api/highlights/{i}")
+            return found
+
+        with mock.patch.object(zotero_write, "_there", meanwhile):
+            h = self.mark("FILE0020", "como mostrou Prado")
+            self.settle()
+        self.assertEqual((self.api.writes, self.api.data(h["zotero_key"]), self.shown(h["zotero_key"])), (0, None, None))
+
+    def test_one_that_never_got_there_leaves_nothing_behind(self):
+        h = self.mark("FILE0020", "como mostrou Prado")
+        self.call("DELETE", f"/api/highlights/{h['id']}")
+        self.assertEqual(self.queue()["waiting"], 0)
+        self.open()
+        self.assertEqual((self.api.writes, self.api.data(h["zotero_key"])), (0, None))
 
     def test_a_deletion_already_sent_is_undone(self):
         self.open()
