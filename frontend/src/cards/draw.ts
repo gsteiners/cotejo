@@ -1,12 +1,13 @@
 import { above } from '../codes/shared';
 import { tr } from '../lang';
-import { MarkLink, markLink } from '../reader/links';
+import { MarkLink, deviceLink, markLink } from '../reader/links';
 import { Area, zoteroLink } from '../types';
 
 /**
- * Highlights as cards for Excalidraw: to be put in a board of ours (`board/`) or, in the text it copies itself, to be pasted. A card is two boxes in a group: the passage, whose
- * link opens the highlight here, and the reference with the codes, whose link opens it in Zotero and works without this program. That of
- * a crop has its picture over the first box, with the same link, and the comment under it.
+ * Highlights as cards for Excalidraw: to be put in a board of ours (`board/`) or, in the text it copies itself, to be pasted. A card is three boxes in a group: the passage, whose
+ * link opens the highlight here; the reference with the codes, whose link opens it in Zotero and works without this program; and a small one,
+ * whose link opens it in the reader for Android, where the other two lead nowhere. That of a crop has its picture over the first box, with the
+ * same link, and the comment under it. The reader makes the same cards (`src/cards.ts` of `cotejo-android`): a change to one goes to the other.
  */
 export interface Card extends MarkLink {
   id: number;
@@ -115,7 +116,8 @@ function card(c: Card, title: string, x: number, y: number, picture?: Picture): 
   const upper = { ...look, backgroundColor: pale(color), link: markLink(c) };
   const passage = picture && c.area ? pictured(picture, c.area, comment, x, y, upper) : box(body, 18, x, y, '#1e1e1e', upper);
   const reference = box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight }) });
-  return { elements: [...passage, ...reference], height: passage[0].height + reference[0].height };
+  const device = box(tr`Abrir no tablet ou celular`, 12, x, y + passage[0].height + reference[0].height, '#495057', { ...look, backgroundColor: '#ffffff', link: deviceLink(c) });
+  return { elements: [...passage, ...reference, ...device], height: passage[0].height + reference[0].height + device[0].height };
 }
 
 /** The groups side by side, each under its title when there is more than one. */

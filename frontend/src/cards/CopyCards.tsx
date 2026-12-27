@@ -43,7 +43,7 @@ export function CardsDialog({ ids, asked = [], onClose }: { ids: number[]; /** T
     <Dialog title={ids.length === 1 ? tr`Copiar 1 destaque como cartão` : tr`Copiar ${ids.length} destaques como cartões`} onClose={onClose}>
       {ids.length > MOST ? <p>{tr`São muitos para um desenho só. Escolha até ${MOST}, por uma obra ou um código, por exemplo.`}</p> : (
         <>
-          <p>{tr`Para colar no Excalidraw. Em cada cartão, o trecho abre o destaque no Cotejo, e a referência o abre no Zotero.`}</p>
+          <p>{tr`Para colar no Excalidraw. Em cada cartão, o trecho abre o destaque no Cotejo, a referência o abre no Zotero, e a última linha, no leitor do tablet ou do celular.`}</p>
           <fieldset className="my-4 space-y-1.5">
             <legend className="label">{tr`Em colunas`}</legend>
             <label className="flex gap-2"><input data-first type="radio" name="cartoes" checked={by === 'work'} onChange={() => setBy('work')} />{tr`Por obra, na ordem da leitura`}</label>
