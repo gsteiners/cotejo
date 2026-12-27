@@ -8,7 +8,8 @@ file. They cannot be changed (`inside`). When the user has Zotero import them, e
 the day of the import. `note_imported` sees one take the place of the other, and `old` keeps it from passing for a new one.
 
 An old highlight was gone over when it has a code, a comment or the mark of an essential one, or when the user said to keep it as it is
-(`kept`). That is only known here, and stays when the work is removed and imported again.
+(`kept`). That is only known here, and stays when the work is removed and imported again. The user may also say it in the tablet, which sends it
+through Koofr with its requests: `kept_at` is when it was last said, on either side, and of two that disagree the last one counts (`news`).
 
 The essential ones have a tag in Zotero, `ESSENTIAL`, which is no code.
 """
@@ -17,7 +18,7 @@ import json
 import re
 import sqlite3
 from datetime import date, datetime, timezone
-from typing import Any, Collection, Dict, Iterable, Mapping, Set, Tuple
+from typing import Any, Collection, Dict, Iterable, List, Mapping, Set, Tuple
 
 from app.services.codebook import is_code
 
@@ -81,10 +82,24 @@ def get(conn: sqlite3.Connection, key: str) -> Tuple[int, int]:
     return (row["old"], row["kept"]) if row else (0, 0)
 
 
-def put(conn: sqlite3.Connection, key: str, old: int, kept: int) -> None:
+def put(conn: sqlite3.Connection, key: str, old: int, kept: int, at: str = "") -> None:
+    """`at` is when the user said it, or empty if it was not they."""
     conn.execute(
-        "INSERT INTO highlight_reviews (zotero_key, old, kept) VALUES (?, ?, ?) ON CONFLICT (zotero_key) DO UPDATE SET old = excluded.old, kept = excluded.kept", (key, old, kept)
+        """INSERT INTO highlight_reviews (zotero_key, old, kept, kept_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT (zotero_key) DO UPDATE SET old = excluded.old, kept = excluded.kept, kept_at = MAX(kept_at, excluded.kept_at)""",
+        (key, old, kept, at),
     )
+
+
+def moment() -> str:
+    """Now, as the tablet writes it."""
+    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def news(conn: sqlite3.Connection, said: Iterable[Mapping[str, Any]]) -> List[Mapping[str, Any]]:
+    """Of what was said in the tablet, `{key, kept, at}`, what is later than what was said here."""
+    known = dict(conn.execute("SELECT zotero_key, kept_at FROM highlight_reviews WHERE kept_at != ''").fetchall())
+    return [s for s in said if s["at"] > known.get(s["key"], "")]
 
 
 def kept(conn: sqlite3.Connection, keys: Collection[str]) -> Set[str]:
@@ -107,7 +122,7 @@ def note_made(conn: sqlite3.Connection, key: str) -> None:
 
 def note_moved(conn: sqlite3.Connection, key: str, to: str) -> None:
     """A highlight goes on with another key."""
-    conn.execute("INSERT OR REPLACE INTO highlight_reviews (zotero_key, added_at, old, kept) SELECT ?, added_at, old, kept FROM highlight_reviews WHERE zotero_key = ?", (to, key))
+    conn.execute("INSERT OR REPLACE INTO highlight_reviews (zotero_key, added_at, old, kept, kept_at) SELECT ?, added_at, old, kept, kept_at FROM highlight_reviews WHERE zotero_key = ?", (to, key))
 
 
 def note_imported(conn: sqlite3.Connection, before: Mapping[str, Mapping[str, Any]], now: Mapping[str, Mapping[str, Any]]) -> None:

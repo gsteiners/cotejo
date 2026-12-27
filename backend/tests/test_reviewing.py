@@ -1,10 +1,13 @@
 """Going over the highlights made before the readings of now."""
 
 import json
+import tempfile
 from datetime import date, timedelta
+from pathlib import Path
+from unittest import mock
 
 from app import db
-from app.services import highlights, reviewing
+from app.services import highlights, reviewing, tablet
 from tests.test_highlights import HighlightCase
 
 DAY = "2026-12-01"  # those of the fake Zotero are of November
@@ -187,3 +190,45 @@ class TestDay(ReviewCase):
         row = {"embedded": 0, "old": 0, "kept": 0, "comment": "", "tags_json": "[]"}
         self.assertEqual(reviewing.standing({**row, "added_at": limit}, limit), "new")
         self.assertEqual(reviewing.standing({**row, "added_at": "2026-01-01 00:00:00"}, limit), "todo")
+
+
+class TestSaidInTheTablet(ReviewCase):
+    """What the tablet writes in `kept`, beside its requests."""
+
+    def setUp(self):
+        super().setUp()
+        change = mock.patch.object(tablet, "KNOWN", Path(tempfile.mkdtemp(dir=db.DATA_DIR)) / "tablet.json")
+        change.start()
+        self.addCleanup(change.stop)
+        self.since()
+
+    def say(self, **kept):
+        """`OLDMARK1=(True, "10:00")`: what, and when."""
+        said = [{"book": "abc", "key": key, "kept": what, "at": f"2099-01-01T{at}:00.000Z"} for key, (what, at) in kept.items()]
+        return self.call("POST", "/api/tablet/requests", {"format": 1, "at": "2099-01-02T00:00:00Z", "requests": [], "kept": said})
+
+    def take(self):
+        return self.call("POST", "/api/tablet/requests/apply")["reviewed"]
+
+    def test_they_are_kept_and_undone_together(self):
+        self.assertEqual(self.say(OLDMARK1=(True, "10:00"), OLDMARK2=(True, "10:01"), OLDMARK3=(False, "10:02"), GONEAWAY=(True, "10:03"))["kept"], 4)
+        self.assertEqual((self.left()["todo"], self.call("GET", "/api/tablet")["kept"]), (5, 4), "bringing them changes nothing")
+        self.assertEqual((self.take(), self.left()["todo"]), (2, 3))
+        self.assertEqual((self.take(), self.call("GET", "/api/tablet")["kept"]), (0, 0))
+        self.undo()
+        self.assertEqual(self.left()["todo"], 5)
+
+    def test_of_the_two_sides_the_last_one_counts(self):
+        self.say(OLDMARK1=(True, "10:00"), OLDMARK2=(True, "10:00"))
+        self.take()
+        with mock.patch.object(reviewing, "moment", return_value="2099-01-01T11:00:00.000Z"):
+            self.call("POST", "/api/highlights/review", {"ids": self.ids(1), "kept": False})
+        # The tablet says it all again, until a package tells it that it was heard.
+        self.assertEqual(self.say(OLDMARK1=(True, "10:00"), OLDMARK2=(True, "10:00"))["kept"], 0)
+        self.assertEqual((self.take(), self.standing()["OLDMARK1"]), (0, "todo"))
+        self.say(OLDMARK1=(True, "12:00"), OLDMARK2=(False, "12:00"))
+        self.assertEqual((self.take(), self.standing()["OLDMARK1"], self.standing()["OLDMARK2"]), (2, "done", "todo"))
+
+    def test_one_that_is_not_as_it_should_is_refused(self):
+        said = {"format": 1, "at": "2099-01-02T00:00:00Z", "requests": [], "kept": [{"key": "OLDMARK1", "kept": True, "at": "ontem"}]}
+        self.call("POST", "/api/tablet/requests", said, status=400)

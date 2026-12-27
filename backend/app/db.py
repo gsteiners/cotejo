@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS highlight_reviews (
     zotero_key TEXT PRIMARY KEY,
     added_at TEXT DEFAULT '', -- when it was made, in UTC as Zotero writes it
     old INTEGER DEFAULT 0, -- old whatever that says
-    kept INTEGER DEFAULT 0 -- the user went over it and left it as it is
+    kept INTEGER DEFAULT 0 -- the user went over it and left it as it is; a migration adds `kept_at`, when that was last said, in UTC as the tablet writes it
 );
 
 -- Where the figure of a caption is in a PDF, when the user said so: see services/figures.py. One that goes on in another page has a row for each part.
@@ -765,6 +765,11 @@ def _m15_captions_are_no_place_for_notes(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m16_when_a_highlight_was_kept(conn: sqlite3.Connection) -> None:
+    """When the user last said whether an old highlight stays as it is, here or in the tablet: of two that say different things, the last one counts."""
+    conn.execute("ALTER TABLE highlight_reviews ADD COLUMN kept_at TEXT DEFAULT ''")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -781,6 +786,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m13_heads_and_starred_notes,
     _m14_what_was_sent,
     _m15_captions_are_no_place_for_notes,
+    _m16_when_a_highlight_was_kept,
 ]
 
 

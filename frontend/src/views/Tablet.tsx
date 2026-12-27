@@ -45,14 +45,15 @@ export function useTablet(quiet = false) {
     setCame('');
     looked = Date.now();
     let now = await api.lookTablet();
-    let applied = 0;
-    if (now.asked) {
-      applied = (await api.applyTabletRequests()).applied ?? 0;
+    let [applied, reviewed] = [0, 0];
+    if (now.asked || now.kept) {
+      ({ applied = 0, reviewed = 0 } = await api.applyTabletRequests());
       now = await api.tablet();
       if (applied) announce({ what: 'citations' });
+      if (reviewed) announce({ what: 'marks' });
     }
     set(now);
-    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && tr`O tablet não tinha correções novas.`, now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`].filter(Boolean).join(' '));
+    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && !reviewed && tr`O tablet não tinha correções novas.`, reviewed && `${times(reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`].filter(Boolean).join(' '));
     if (applied) await refresh();
     if (now.works.some((w) => w.sent_at)) set({ ...now, progress: await api.startTablet('update', []) });
   });

@@ -70,15 +70,16 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
     setNote('');
     const now = await what();
     set(now);
-    if (now.applied !== undefined) setNote(tr`${times(now.applied, tr`pedido aplicado`, tr`pedidos aplicados`)}. Para o tablet receber o resultado, clique em Sincronizar.`);
+    if (now.applied !== undefined) setNote([(now.applied > 0 || !now.reviewed) && `${times(now.applied, tr`pedido aplicado`, tr`pedidos aplicados`)}.`, now.reviewed && `${times(now.reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, tr`Para o tablet receber o resultado, clique em Sincronizar.`].filter(Boolean).join(' '));
     announce({ what: 'citations' });
+    if (now.reviewed) announce({ what: 'marks' });
     onChange();
     await refresh();
   });
   const open = (file: File) => act(async () => {
-    let said: { format?: number; at?: string; requests?: unknown };
+    let said: { format?: number; at?: string; requests?: unknown; kept?: unknown };
     try { said = JSON.parse(await file.text()); } catch { throw new Error(tr`“${file.name}” não é um arquivo do tablet.`); }
-    return api.bringTabletRequests({ format: said.format, at: said.at, requests: said.requests }); // the safety copy has the highlights too, which go by Zotero
+    return api.bringTabletRequests({ format: said.format, at: said.at, requests: said.requests, kept: said.kept }); // the safety copy has the highlights too, which go by Zotero
   });
   const ready = data.items.filter((i) => i.state === 'ready' || i.state === 'undo');
   const stuck = data.items.filter((i) => i.state === 'choose' || i.state === 'nowhere');
@@ -97,9 +98,10 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
         <label className={`btn cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`} title={tr`A cópia de segurança do leitor, para quem não usa o Koofr`}>{tr`Abrir arquivo do tablet…`}
           <input type="file" accept=".json" className="sr-only" disabled={busy} onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) open(file); }} />
         </label>
-        {ready.length > 0 && <button className="btn btn-primary" disabled={busy} onClick={() => act(api.applyTabletRequests)}>{ready.length === 1 ? tr`Aplicar` : tr`Aplicar os ${ready.length}`}</button>}
+        {ready.length + data.kept > 0 && <button className="btn btn-primary" disabled={busy} onClick={() => act(api.applyTabletRequests)}>{ready.length <= 1 ? tr`Aplicar` : tr`Aplicar os ${ready.length}`}</button>}
       </div>
-      <p className="text-xs text-muted mt-1">{!data.items.length ? tr`Nada para aplicar. O que você criar, confirmar, recusar ou corrigir nas citações, no tablet, vem quando você clica em Sincronizar.` : tr`O tablet enviou em ${at(data.at)}. Nada muda até você aplicar ou sincronizar, e depois dá para desfazer.`}</p>
+      <p className="text-xs text-muted mt-1">{!data.items.length && !data.kept ? tr`Nada para aplicar. O que você criar, confirmar, recusar ou corrigir nas citações, no tablet, vem quando você clica em Sincronizar.` : tr`O tablet enviou em ${at(data.at)}. Nada muda até você aplicar ou sincronizar, e depois dá para desfazer.`}</p>
+      {data.kept > 0 && <p className="mt-2">{`${times(data.kept, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`} <span className="text-xs text-muted">{tr`São os que você disse lá para manter como estão, ou para pôr de novo a rever.`}</span></p>}
       <ErrorNote>{problem}</ErrorNote>
       {note && <p role="status" className="mt-2 text-xs">{note}</p>}
 

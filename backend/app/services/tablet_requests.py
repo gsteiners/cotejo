@@ -14,6 +14,9 @@ A citation made there (`create`) has no reference to be named by. It is `made`, 
 change is a new request, and the one before it is taken back: here the citation is undone and made again. If it was corrected here meanwhile, it
 cannot be undone, and the user chooses between the two.
 
+The file also has, in `kept`, the old highlights that the user said there to leave as they are, or no longer. That is only a mark: it asks nothing,
+and goes to `highlights.review_as_said` with the rest.
+
 `tablet_requests` has those that were dealt with. They go in the next package of the work, and the tablet forgets them (`pack/bundle.py`
 of the reader). One that the user took back there after sending it comes as `withdrawn`: what it did here is undone.
 """
@@ -26,7 +29,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from pydantic import BaseModel, Field, ValidationError
 
-from app.services import corrections
+from app.services import corrections, reviewing
 from app.services.documents import size_of
 
 Row = Dict[str, Any]
@@ -92,6 +95,14 @@ class Request(BaseModel):
     withdrawn: bool = False
 
 
+class Kept(BaseModel):
+    """Whether an old highlight stays as it is, by its key in Zotero."""
+
+    key: str = Field(pattern=r"^[A-Z0-9]{8}$")
+    kept: bool
+    at: str = Field(pattern=r"^\d{4}-\d\d-\d\dT[\d:.]+Z$")
+
+
 def _whole(r: Request) -> bool:
     """Whether a request has what it needs."""
     if r.what == "create":
@@ -107,11 +118,12 @@ def understood(said: Any) -> Row:
         if said.get("format") != FORMAT:
             raise ValueError
         requests = [Request.model_validate(r) for r in said["requests"]]
+        kept = [Kept.model_validate(k) for k in said.get("kept") or []]
         if not all(map(_whole, requests)):
             raise ValueError
     except (ValidationError, ValueError):
         raise ValueError("As correções do tablet são de outra versão do leitor. Atualize-o, ou o Cotejo.") from None
-    return {"at": str(said.get("at", "")), "requests": [r.model_dump() for r in requests]}
+    return {"at": str(said.get("at", "")), "requests": [r.model_dump() for r in requests], "kept": [k.model_dump() for k in kept]}
 
 
 # --------------------------------------------------------------------------- finding what a request is about
@@ -367,7 +379,8 @@ SHOWN = 5
 def status(conn: sqlite3.Connection, said: Row) -> Row:
     """
     `items` are the requests to deal with, each `ready` to be carried out, to `undo` as the user took it back, to `choose` as the citation is not
-    as it was, or of a work that is `nowhere` here. `done` are the last ones carried out and still in force.
+    as it was, or of a work that is `nowhere` here. `done` are the last ones carried out and still in force, and `kept` how many old highlights
+    have something said of them there that is not known here.
     """
     items = []
     for request, work_id, state, plan, problem in _pending(conn, said["requests"]):
@@ -397,7 +410,7 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
             **{k: r[k] for k in ("id", "at", "edit_id", "work_id", "book")}, "what": r["action"], "count": len(before) or 1,
             "event_id": after[0]["id"] if after else None, "was": _row((before or after)[0]), "now": _row(after[0]) if after else None,
         })
-    return {"at": said["at"], "items": items, "done": done}
+    return {"at": said["at"], "items": items, "done": done, "kept": len(reviewing.news(conn, said.get("kept", ())))}
 
 
 def waiting(conn: sqlite3.Connection, said: Row) -> int:

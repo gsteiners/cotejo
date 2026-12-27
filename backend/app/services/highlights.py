@@ -22,7 +22,7 @@ import sqlite3
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from app.db import insert_row
 from app.services import epub_address, pdf, reviewing, zotero
@@ -480,9 +480,28 @@ def review(conn: sqlite3.Connection, highlight_ids: Sequence[int], kept: bool) -
         was = reviewing.get(conn, r["zotero_key"])
         now = (was[0], 1) if kept else (1, 0)
         if now != was:
-            reviewing.put(conn, r["zotero_key"], *now)
+            reviewing.put(conn, r["zotero_key"], *now, reviewing.moment())
             changes[r["zotero_key"]] = {"before": was, "after": now}
     return _remember(conn, rows[0]["work_id"], "review", changes) if changes else _result(conn, rows[0]["work_id"], [r["zotero_key"] for r in rows])
+
+
+def review_as_said(conn: sqlite3.Connection, said: Iterable[Mapping[str, Any]]) -> int:
+    """
+    The same, as it was said in the tablet (`reviewing.news`): one change to undo in each work. Gives how many highlights it changed. What is said of
+    one that is not here now is kept for when it comes back.
+    """
+    _begin(conn)
+    works: Dict[int, Dict[str, Any]] = {}
+    for s in reviewing.news(conn, said):
+        key, was = s["key"], reviewing.get(conn, s["key"])
+        now = (was[0], int(s["kept"]))
+        reviewing.put(conn, key, *now, s["at"])
+        row = conn.execute("SELECT d.work_id FROM highlights h JOIN documents d ON d.id = h.document_id WHERE h.zotero_key = ? AND h.embedded = 0", (key,)).fetchone()
+        if row and now != was:
+            works.setdefault(row["work_id"], {})[key] = {"before": was, "after": now}
+    for work_id, changes in works.items():
+        _remember(conn, work_id, "review", changes)
+    return sum(map(len, works.values()))
 
 
 def undoable(conn: sqlite3.Connection, work_id: int) -> Optional[Dict[str, Any]]:
@@ -513,7 +532,7 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
     if edit["action"] == "review":
         changes = json.loads(edit["changes_json"])
         for key, c in changes.items():
-            reviewing.put(conn, key, *c["before"])
+            reviewing.put(conn, key, *c["before"], reviewing.moment())
         conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit_id,))
         return _result(conn, edit["work_id"], list(changes))
     changes = {

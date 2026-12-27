@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from app.db import DATA_DIR, ROOT_DIR, db_session
-from app.services import tablet_requests
+from app.services import reviewing, tablet_requests
 from app.services.documents import size_of
 
 log = logging.getLogger(__name__)
@@ -144,7 +144,7 @@ def status(conn: sqlite3.Connection) -> Row:
     return {
         "tool": TOOL.is_file(), "looked_at": known["looked_at"], "told_at": _local(known["tablet"]["at"]) if known["tablet"] else "",
         "works": works, "used": sum(b["bytes"] for b in known["koofr"]), "progress": progress(),
-        "asked": tablet_requests.waiting(conn, asked()),
+        "asked": tablet_requests.waiting(conn, asked()), "kept": len(reviewing.news(conn, asked().get("kept", ()))),
     }
 
 

@@ -382,6 +382,8 @@ export interface Tablet {
   works: TabletWork[];
   /** Corrections of citations asked there that wait here. */
   asked: number;
+  /** Old highlights that were said there to stay as they are, or no longer, and that is not known here yet. */
+  kept: number;
   /** Bytes in Koofr. */
   used: number;
   progress: TabletProgress;
@@ -398,7 +400,7 @@ export interface AskedItem {
   was: AskedCitation; cited: AskedCited | null;
 }
 export interface AskedDone { id: string; at: string; edit_id: number; work_id: number; book: string; what: AskedItem['what']; count: number; event_id: number | null; was: AskedCitation; now: AskedCitation | null }
-export interface Asked { /** When the tablet wrote them. */ at: string; items: AskedItem[]; done: AskedDone[]; applied?: number }
+export interface Asked { /** When the tablet wrote them. */ at: string; items: AskedItem[]; done: AskedDone[]; /** As in `Tablet`. */ kept: number; applied?: number; /** How many old highlights that changed. */ reviewed?: number }
 
 /** What there is to check in the highlights of a work, by the id of each highlight. */
 export interface Checking {

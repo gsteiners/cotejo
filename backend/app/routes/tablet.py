@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import db_session
-from app.services import tablet, tablet_requests
+from app.services import highlights, tablet, tablet_requests
 
 router = APIRouter(prefix="/api/tablet", tags=["tablet"])
 
@@ -70,8 +70,9 @@ def bring_requests(said: Dict[str, Any]) -> Dict[str, Any]:
 @router.post("/requests/apply")
 def apply_requests() -> Dict[str, Any]:
     with db_session() as conn:
+        kept = highlights.review_as_said(conn, tablet.asked().get("kept", ()))
         applied = tablet_requests.apply(conn, tablet.asked())
-    return {**get_requests(), "applied": applied}
+    return {**get_requests(), "applied": applied, "reviewed": kept}
 
 
 @router.post("/requests/{request_id}/choose")
