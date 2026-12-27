@@ -340,8 +340,8 @@ export const EN: Record<string, string> = {
   'Pasta dos anexos vinculados do Zotero': 'Folder of Zotero\'s linked attachments',
   'Pasta das notas no Obsidian (opcional)': 'Folder of the notes in Obsidian (optional)',
   'C:\\Users\\...\\Cofre\\Leituras': 'C:\\Users\\...\\Vault\\Readings',
-  'Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. Nada é escrito no cofre sem você pedir.':
-    'A folder inside your vault. In File Explorer, right-click it, choose “Copy as path” and paste it here. With it, the Library and the Reader make a note for each work, with the highlights you choose. Nothing is written in the vault unless you ask for it.',
+  'Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.':
+    'A folder inside your vault. In File Explorer, right-click it, choose “Copy as path” and paste it here. With it, the Library and the Reader make a note for each work, with the highlights you choose. The Reader also shows in which drawings and notes of the vault each highlight is, and for that it reads its files. Nothing is written in the vault unless you ask for it.',
 
   // views/ObsidianNote.tsx
   'Nota no Obsidian': 'Note in Obsidian',
@@ -1093,6 +1093,14 @@ export const EN: Record<string, string> = {
   'Abrir a página em que ele estava': 'Open the page where it was',
   'Abrir a obra': 'Open the work',
 
+  // reader/Drawings.tsx
+  'Em {0} e {1}': 'In {0} and {1}',
+  '1 esquema': '1 drawing',
+  '{0} esquemas': '{0} drawings',
+  '1 nota': '1 note',
+  '{0} notas': '{0} notes',
+  'esquema': 'drawing',
+
   // reader/HighlightPanel.tsx
   'Copiar link': 'Copy link',
   'Para colar em um esquema ou em uma nota: abre este destaque no Cotejo, mesmo que a obra seja importada de novo': 'To paste in a drawing or a note: it opens this highlight in Cotejo, even if the work is imported again',
@@ -1137,6 +1145,11 @@ export const EN: Record<string, string> = {
   'Para mudar o trecho, arraste as pontas dele na página ou marque outro.': 'To change the passage, drag its ends on the page or mark another.',
 
   // reader/Marks.tsx
+  'Esquemas do Obsidian': 'Drawings in Obsidian',
+  'Em esquemas ou não': 'In drawings or not',
+  'Já está em um esquema ({0})': 'Already in a drawing ({0})',
+  'Ainda não está em um esquema ({0})': 'Not in a drawing yet ({0})',
+  'em esquema': 'in a drawing',
   'Filtrar pelo texto': 'Filter by the text',
   'Filtrar os destaques pelo texto': 'Filter the highlights by the text',
   'Com e sem código': 'With and without a code',

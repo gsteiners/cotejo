@@ -29,17 +29,19 @@ let lastMark = 0;
 
 /**
  * Those of any of the `colors`, or of all with none chosen, and, by code, those with some of `codes` (all, with `every`) or, with none chosen, what `coded` says.
- * `review` is where they stand for who goes over the old ones, and `essential` leaves only the essential ones.
+ * `review` is where they stand for who goes over the old ones, `essential` leaves only the essential ones, and `drawn` those that are in a drawing of the vault, or in none.
  */
-export interface MarkFilter { colors: string[]; coded: string; codes: string[]; every: boolean; review: Highlight['review']; essential: boolean }
+export interface MarkFilter { colors: string[]; coded: string; codes: string[]; every: boolean; review: Highlight['review']; essential: boolean; drawn: '' | 'yes' | 'no' }
 /** Values of `coded`. They cannot be codes, as nothing comes before the colon. */
 export const NO_CODE = ':none', ANY_CODE = ':any';
-export const ALL_MARKS: MarkFilter = { colors: [], coded: '', codes: [], every: false, review: '', essential: false };
+export const ALL_MARKS: MarkFilter = { colors: [], coded: '', codes: [], every: false, review: '', essential: false, drawn: '' };
 export const WITHOUT_CODE: MarkFilter = { ...ALL_MARKS, coded: NO_CODE };
 export const TO_REVIEW: MarkFilter = { ...ALL_MARKS, review: 'todo' };
-export const passes = (h: Highlight, { colors, coded, codes, every, review, essential }: MarkFilter) => {
+/** `inDrawings` has the keys of those that are in one. */
+export const passes = (h: Highlight, { colors, coded, codes, every, review, essential, drawn }: MarkFilter, inDrawings?: Set<string>) => {
   if (colors.length && !colors.includes(h.color)) return false;
   if ((review && h.review !== review) || (essential && !h.tags.some(isEssential))) return false;
+  if (drawn && inDrawings && inDrawings.has(h.zotero_key) !== (drawn === 'yes')) return false;
   const keys = keysOf(h);
   if (codes.length) return hasCodes(keys, codes, every);
   return coded === NO_CODE ? !keys.length && !h.embedded : coded === ANY_CODE ? !!keys.length : true;
@@ -62,11 +64,13 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onObsidian, children }: {
+export function HighlightList({ work, all, marks, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onObsidian, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
   marks: Highlight[];
+  /** The keys of those that are in a drawing of the user's vault. */
+  drawn: Set<string>;
   doc?: number;
   page: number;
   q: string;
@@ -100,9 +104,10 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
   const used = useMemo(() => codesOf(all), [all]);
   const without = useMemo(() => all.filter((h) => passes(h, WITHOUT_CODE)).length, [all]);
   const waiting = marks.filter((h) => !h.embedded && !h.kept && !keysOf(h).length).length;
-  const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length || filter.review || filter.essential);
+  const narrowed = !!(q.trim() || filter.colors.length || filter.coded || filter.codes.length || filter.review || filter.essential || filter.drawn);
   const standing = useMemo(() => { const n = { new: 0, todo: 0, done: 0, inside: 0 }; for (const h of all) if (h.review) n[h.review]++; return n; }, [all]);
   const essential = useMemo(() => all.filter((h) => h.tags.some(isEssential)).length, [all]);
+  const inDrawings = useMemo(() => all.filter((h) => drawn.has(h.zotero_key)).length, [all, drawn]);
   const chosen = picked.size ? marks.filter((h) => picked.has(h.id)) : [];
   const free = (hs: Highlight[]) => hs.filter((h) => !h.embedded).map((h) => h.id);
   const [codeOver, codeDrop] = useCodeDrop((e) => {
@@ -139,6 +144,13 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
             )}
             {(essential > 0 || filter.essential) && <button className="btn" aria-pressed={filter.essential} onClick={() => onFilter({ ...filter, essential: !filter.essential })}>{tr`★ Só essenciais (${essential})`}</button>}
           </div>
+        )}
+        {(inDrawings > 0 || filter.drawn) && (
+          <select className="input w-full" aria-label={tr`Esquemas do Obsidian`} value={filter.drawn} onChange={(e) => onFilter({ ...filter, drawn: e.target.value as MarkFilter['drawn'] })}>
+            <option value="">{tr`Em esquemas ou não`}</option>
+            <option value="yes">{tr`Já está em um esquema (${inDrawings})`}</option>
+            <option value="no">{tr`Ainda não está em um esquema (${all.length - inDrawings})`}</option>
+          </select>
         )}
         {filter.review === 'inside' && <p className="text-xs text-muted">{tr`Estes foram feitos em outro programa, e só podem ser revistos depois que você importar as anotações do arquivo no Zotero e sincronizar. Lá eles ganham outra chave: um cartão ou um link feito antes passa a abrir só a página.`}</p>}
         {(colors.length > 1 || filter.colors.length > 0) && (
@@ -189,7 +201,7 @@ export function HighlightList({ work, all, marks, doc, page, q, onQuery, filter,
             <a className="block flex-1 min-w-0 pl-1 pr-3 py-2.5" href={href('leitor', work.id, { h: h.id })} onClick={() => { lastMark = h.id; }}>
               <span className="block border-l-4 pl-2.5" style={{ borderColor: h.color || 'var(--color-line)' }}>
                 <span className="flex gap-2 text-xs text-muted">
-                  <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`].filter(Boolean).join(' · ')}</span>
+                  <span className="flex-1">{[h.tags.some(isEssential) && tr`★ essencial`, h.kind !== 'highlight' && HIGHLIGHT_KINDS[h.kind], h.review === 'todo' && tr`a rever`, drawn.has(h.zotero_key) && tr`em esquema`].filter(Boolean).join(' · ')}</span>
                   <span className="whitespace-nowrap">{placeLabel(h, work.documents.find((d) => d.id === h.document_id)!)}</span>
                 </span>
                 {h.area && <CropPicture id={h.id} area={h.area} width={300} className="max-h-32 mt-1" />}

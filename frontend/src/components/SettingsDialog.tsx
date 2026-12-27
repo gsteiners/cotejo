@@ -141,7 +141,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             <span className="label">{tr`Pasta das notas no Obsidian (opcional)`}</span>
             <input className="field" name="obsidian_dir" defaultValue={data.obsidian_dir} placeholder={tr`C:\\Users\\...\\Cofre\\Leituras`} />
           </label>
-          <p className="text-muted text-xs">{tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. Nada é escrito no cofre sem você pedir.`}</p>
+          <p className="text-muted text-xs">{tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.`}</p>
           <ErrorNote>{error}</ErrorNote>
           <button className="btn btn-primary" disabled={busy}>{tr`Salvar`}</button>
         </form>

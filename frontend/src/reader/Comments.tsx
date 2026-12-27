@@ -88,6 +88,7 @@ export function Comments({ spots, width, height, room, scroller, on, marked }: {
   /** What is on the screen, measured from the corner of the page. */
   const [seen, setSeen] = useState({ top: 0, bottom: 0, left: 0, right: 0 });
   const look = () => {
+    if (!scroller.current) return; // the text may come before the column, and it is measured again right after
     const [box, page] = [scroller.current!, root.current!].map((el) => el.getBoundingClientRect());
     const top = box.top - page.top;
     const left = box.left - page.left;

@@ -13,6 +13,7 @@ import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } f
 import { ClosingDialog } from '../reader/Closing';
 import { CommentsShown, Writing } from '../reader/Comments';
 import { DocumentView, nameOf } from '../reader/DocumentView';
+import { UsedIn, useDrawings } from '../reader/Drawings';
 import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
 import { MarkLink, linkIn, markLink } from '../reader/links';
@@ -187,7 +188,8 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
     () => work.citations.filter((c) => kinds[show](c) && (!stance || c.stance === stance) && matches(`${c.cited_author_name} ${c.cited_title} ${c.quote_passage} ${c.note_text}`)),
     [work, words, stance, show, isDoubtful, inMarks],
   );
-  const marks = useMemo(() => highlights.filter((h) => passes(h, only) && matches(`${h.text} ${h.comment} ${h.tags.join(' ')}`)), [highlights, words, only]);
+  const { drawn: inDrawings, usesOf, lookAgain } = useDrawings(work.id, !!obsidian && !!work.zotero_key, highlights.length);
+  const marks = useMemo(() => highlights.filter((h) => passes(h, only, inDrawings) && matches(`${h.text} ${h.comment} ${h.tags.join(' ')}`)), [highlights, words, only, inDrawings]);
   const onFile = useMemo(() => citations.filter((c) => c.document_id === file?.id), [citations, file?.id]);
 
   // ------------------------------------------------------------- where we are
@@ -506,11 +508,11 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
   const begin = (which: 'code' | 'review', filter: MarkFilter, among: Highlight[]) => {
     setOnly(filter);
     setSequence(which);
-    const queue = among.filter((h) => passes(h, filter) && (which === 'review' || !h.kept));
+    const queue = among.filter((h) => passes(h, filter, inDrawings) && (which === 'review' || !h.kept));
     const next = queue.find((h) => h.document_id === file?.id && h.page_num >= page) ?? queue[0];
     if (next) selectMark(next, null, true);
   };
-  const startSequence = (among = marks) => begin('code', { ...WITHOUT_CODE, colors: among === marks ? only.colors : [], review: among === marks ? only.review : '', essential: among === marks && only.essential }, among);
+  const startSequence = (among = marks) => begin('code', { ...WITHOUT_CODE, colors: among === marks ? only.colors : [], review: among === marks ? only.review : '', essential: among === marks && only.essential, drawn: among === marks ? only.drawn : '' }, among);
   /** Those of the filter that are still to go over or, if none is, those of the whole work. */
   const startOver = () => {
     const some = marks.some((h) => h.review === 'todo');
@@ -1046,6 +1048,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                 same={(c) => work.citations.filter((o) => o.id !== c.id && citedKey(o) === citedKey(c)).length} busy={busy}
                 onConfirm={(c) => !busy && run(() => checkHere(c, api.confirmCitation(c.id)))} onReject={(c) => !busy && run(() => checkHere(c, api.rejectCitation(c.id)))}
                 onSave={(c, body) => checkHere(c, api.updateCitation(c.id, body))} onCreate={createFrom} onComment={(n) => sayComment(n, true)} />
+              <UsedIn uses={usesOf(marked.zotero_key)} />
             </HighlightPanel>
           ) : lone && !creating ? (
             <BareNotePanel work={work.id} bare={lone} note={note?.id === lone.id ? note : null} position={lone.is_comment ? tr`só comentário` : tr`${bare.indexOf(lone) + 1} de ${bare.length}`} busy={busy} error={error}
@@ -1092,7 +1095,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
                   {!citations.length && <p className="text-muted p-4">{work.citations.length ? (show === 'doubtful' && !doubtful ? tr`Não há mais nada para conferir nesta obra.` : inHighlights && !counts[show] ? tr`Nenhuma citação cai nesses trechos.` : tr`Nenhuma citação com esse filtro.`) : whyNoCitations(work, main)}</p>}
                 </CitationList>
               ) : (
-                <HighlightList work={work} all={highlights} marks={marks} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
+                <HighlightList work={work} all={highlights} marks={marks} drawn={inDrawings} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
                   busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? cardOf(ids[0]) : setCarding(ids))} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
@@ -1118,7 +1121,7 @@ function Desk({ work, marks: all, picker, readable, version, onWork, onMarks, on
 
       {deleting && <DeleteDialog marks={highlights.filter((h) => deleting.includes(h.id))} busy={busy} error={error} onDelete={deleteMany} onClose={() => setDeleting(null)} />}
       {carding && <CardsDialog ids={carding} asked={only.codes} onClose={() => setCarding(null)} />}
-      {noting && <ObsidianDialog work={work.id} extra={noting} onClose={() => setNoting(null)} />}
+      {noting && <ObsidianDialog work={work.id} extra={noting} onClose={() => { setNoting(null); lookAgain(); }} />}
 
       {closing && checking && (
         <ClosingDialog checking={checking} unchecked={work.citations.filter((c) => !c.review).length - checking.closing.pending.length} busy={busy} error={error} onClose={() => setClosing(false)} onClosed={setClosed}

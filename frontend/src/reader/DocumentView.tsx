@@ -257,7 +257,7 @@ function Text({ content, box, citations, isDoubtful, selected, note, selection, 
   const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });
   const measure = useRef(() => {});
   measure.current = () => {
-    if (!comments || !root.current) return; // the chapter may have just gone away
+    if (!comments || !root.current || !box.current) return; // the chapter may have just gone away or, with its text already here, come before the column
     const page = root.current.getBoundingClientRect();
     const spot = (mark: Spot['mark'], start: number, end: number): Spot[] => {
       const [first, last] = [lineAt(root.current!, start), lineAt(root.current!, end - 1)];

@@ -40,7 +40,9 @@ class TestMarkdown(unittest.TestCase):
         )))
 
 
-class TestNote(HighlightCase):
+class VaultCase(HighlightCase):
+    """A vault with a folder for the notes, and a work with four highlights: a plain one, one with a comment, one with a code and an essential one."""
+
     def setUp(self):
         super().setUp()
         shutil.rmtree(VAULT, ignore_errors=True)
@@ -87,6 +89,8 @@ class TestNote(HighlightCase):
     def save(self, text):
         self.file().write_bytes(text.encode("utf-8"))
 
+
+class TestNote(VaultCase):
     def test_without_a_folder_there_is_nothing(self):
         self.assertTrue(self.call("GET", "/api/bootstrap")["obsidian"])
         self.setting("")

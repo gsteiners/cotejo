@@ -859,6 +859,12 @@ export interface ObsidianNote {
  */
 export interface ObsidianWritten { note: ObsidianPlace; wrote: boolean; ask: { seen: string; lost: string[] } | null; left: ObsidianPlace[]; kept: ObsidianPlace[]; missing: number }
 
+/**
+ * The drawings and notes of the vault where the highlights of a work are, and by the key of each highlight, which of the `files` and what
+ * goes after `#^` to open them at that place, if anything.
+ */
+export interface InVault { files: (ObsidianPlace & { drawing: boolean })[]; marks: Record<string, [file: number, at: string][]> }
+
 /** With one or a few words comes the translation of their sentence too. */
 export interface Translation { text: string; translation: string; sentence: string; source: string; target: string; engine: string }
 
