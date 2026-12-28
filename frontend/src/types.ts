@@ -893,6 +893,61 @@ export interface TextQualities {
   items: Record<string, TextQuality>;
 }
 
+/** Parts of the words that match the pictures: in the pages measured, in those of notes among them, and in all, as the reader that writes nothing reads them. */
+interface Agreement { score: number | null; notes: number | null; all: number | null }
+
+/** The copy of a PDF with its text done again. */
+export interface RescanResult {
+  pages: number;
+  redone: number;
+  size: number;
+  changes: number;
+  doubts: number;
+  /** Numbers of notes in the text. */
+  called: number;
+  before: Agreement;
+  after: Agreement;
+  judge: 'model' | 'windows' | '';
+  marks: number;
+  marks_placed: number;
+}
+
+export interface Rescan {
+  title: string;
+  /** The one of Ollama that reads the pages too; empty when there is none. */
+  model: string;
+  /** `refused`: it cannot be done, or was not worth it. `failed`: it may go on from where it stopped. */
+  state: 'waiting' | 'working' | 'ready' | 'refused' | 'failed';
+  paused: boolean;
+  problem: string;
+  doing: '' | 'looking' | 'reading' | 'building' | 'checking';
+  pages: number;
+  done: number;
+  seconds_left: number | null;
+  /** Whether that comes from the pages already read, and not from what is usual. */
+  measured: boolean;
+  /** The file is another one since the copy was made. */
+  outdated: boolean;
+  result: RescanResult | null;
+}
+
+export interface Rescans {
+  problem: string;
+  running: boolean;
+  works: Record<number, Rescan>;
+}
+
+export interface RescanOffer {
+  problem: string;
+  windows: boolean;
+  /** Empty when there is none that reads pictures. */
+  model: string;
+  pages: number;
+  size: number;
+  seconds: number;
+  seconds_with_model: number;
+}
+
 export interface ObsidianMark {
   id: number;
   zotero_key: string;

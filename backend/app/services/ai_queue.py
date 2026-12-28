@@ -2,7 +2,7 @@
 
 What is left is in the database (`notes.ai_read = 0`), so closing the program loses nothing. It runs while the
 setting `ai_review` is on, from the notes with doubtful citations to the others. When the model stops
-answering, it waits for the user, and says why. It also waits while the user is translating.
+answering, it waits for the user, and says why. It also waits while the user is translating, and while the pages of a book are being read (`ocr/queue.py`).
 """
 
 import base64
@@ -19,6 +19,7 @@ from app.services.citations.identify import zotero_index
 from app.services.citations.references import IBID_RE
 from app.services.documents import resolve_document
 from app.services.llm_provider import AIError, AIUnavailable, ai_enabled, ask_json, get_settings, installed_models, wake
+from app.services.ocr import readers
 from app.services.pages import load_pages
 
 log = logging.getLogger(__name__)
@@ -118,7 +119,7 @@ def _work_through_queue() -> None:
         cfg = get_settings(conn)
     wake(cfg)  # here and not at each note: one the user closes meanwhile stays closed
     while job := _next():
-        while translation.resting() and not _stopping.wait(1):
+        while (translation.resting() or readers.busy.is_set()) and not _stopping.wait(1):
             pass
         if _stopping.is_set():
             continue  # `_next` ends it

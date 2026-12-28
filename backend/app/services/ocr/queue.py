@@ -1,0 +1,462 @@
+"""Does the text of a scanned PDF again, in a copy: the queue, one work at a time. The original is only read.
+
+The steps, for each work:
+
+  1. `layer.look` says which pages can be done, or why the file cannot;
+  2. every page is read by Tesseract and by Windows, two at a time, and by the model, if the user wants it, one at a time (`_Lane`). What each says is kept in
+     `data/ocr/<document>`, so that closing the program, pausing or failing loses nothing: `p0012.json` has the two first and `m0012.txt` the model;
+  3. `layer.make` settles each word (`vote.py`) and writes `copia.pdf`;
+  4. the copy is only offered if nothing changed but the text (`layer.differences`), if each highlight still has text under it, and if its text agrees with
+     the pictures more than that of the original did (`_better`).
+
+`relatorio.json` has what was changed, what was taken as dirt and the doubts, page by page. The state of each work is in `ocr_jobs`.
+
+The model shares the graphics card with the translator, for which it waits, and with the review of the citations, which waits for it (`readers.busy`).
+"""
+
+import json
+import logging
+import multiprocessing
+import shutil
+import signal
+import sqlite3
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from statistics import mean
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+from app.db import DB_PATH, db_session, json_loads
+from app.services import documents, highlights, pdf, translation
+from app.services.llm_provider import AIError, AIUnavailable, get_settings, sees_pictures, wake
+from app.services.ocr import layer, quality, readers, tesseract
+
+log = logging.getLogger(__name__)
+FOLDER = DB_PATH.parent / "ocr"
+READERS = 2  # processes that draw, and pages that Tesseract reads at once: with more, the computer would be slow for who is working in it
+DRAW_SECONDS, BUILD_SECONDS = 180, 3600
+GIVE_UP = 3  # failures of the model in a row
+ROOM = 500 * 1024 * 1024  # bytes that must be left in the disk
+USUAL = {"pages": 1.2, "model": 20.0}  # seconds a page, until some are done
+KNOWN = 4  # pages done, for the time left to be told by them
+WORTH = 0.01  # how much better the copy has to be
+
+Row = Dict[str, Any]
+
+_lock = threading.Lock()
+_thread: Optional[threading.Thread] = None
+_stopping = threading.Event()
+_halt = threading.Event()  # the work being done was paused or thrown away
+_pool: Any = None
+_now = 0  # the document being done
+_doing = ""  # looking | reading | building | checking
+_lanes: Dict[str, "_Lane"] = {}
+
+JOBS = "FROM ocr_jobs j JOIN documents d ON d.id = j.document_id JOIN works w ON w.id = d.work_id"
+
+
+class _Halted(Exception):
+    """The program is closing, or the user stopped this work."""
+
+
+# --------------------------------------------------------------------------- other processes
+
+
+def _begin() -> None:
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # the server closes these processes itself
+
+
+def _apart(work: Callable[..., Any], *args: Any, seconds: int = DRAW_SECONDS) -> Any:
+    global _pool
+    with _lock:
+        if _stopping.is_set():
+            raise _Halted
+        if _pool is None:
+            _pool = multiprocessing.get_context("spawn").Pool(READERS, _begin)
+        asked = _pool.apply_async(work, args)
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return asked.get(1)
+        except multiprocessing.TimeoutError as e:
+            if _stopping.is_set():
+                raise _Halted from e
+            if time.monotonic() > until:
+                _close_pool()
+                raise ValueError("Uma página demorou demais e o trabalho foi interrompido.") from e
+
+
+def _close_pool() -> None:
+    global _pool
+    pool, _pool = _pool, None
+    if pool:
+        pool.terminate()
+
+
+# --------------------------------------------------------------------------- one page
+
+
+def _page_file(folder: Path, num: int) -> Path:
+    return folder / f"p{num:04}.json"
+
+
+def _model_file(folder: Path, num: int) -> Path:
+    return folder / f"m{num:04}.txt"
+
+
+def _write(file: Path, text: str) -> None:
+    """Whole or not at all, as one that is there is not made again."""
+    beside = file.with_suffix(".tmp")
+    beside.write_text(text, "utf-8")
+    beside.replace(file)
+
+
+class _Lane:
+    """The pages that one kind of reader has to go through, in one or more threads, and how long each takes."""
+
+    def __init__(self, todo: Sequence[int], total: int, read: Callable[[int], None], threads: int):
+        self.left, self.total, self.read = list(todo), total, read
+        self.done, self.begun, self.error = 0, time.monotonic(), None  # type: int, float, Optional[Exception]
+        self._lock = threading.Lock()
+        self.threads = [threading.Thread(target=self._work, name="ocr-page", daemon=True) for _ in range(threads)]
+
+    def _work(self) -> None:
+        while not (_stopping.is_set() or _halt.is_set() or any(lane.error for lane in _lanes.values())):
+            with self._lock:
+                if not self.left:
+                    return
+                num = self.left.pop(0)
+            try:
+                self.read(num)
+            except Exception as e:
+                self.error = self.error or e
+                return
+            with self._lock:
+                self.done += 1
+
+    def missing(self) -> int:
+        return len(self.left) + sum(t.is_alive() for t in self.threads)
+
+    def seconds(self, usual: float) -> float:
+        pace = (time.monotonic() - self.begun) / self.done if self.done >= KNOWN else usual
+        return self.missing() * pace
+
+
+def _read_page(file: Path, folder: Path, tool: tesseract.Tool, codes: Sequence[str], windows: readers.Windows, num: int) -> None:
+    picture, dpi, width = _apart(layer.picture, file, num)
+    seen = windows.read(picture)
+    lines = tesseract.read_lines(tool, picture, codes, dpi)
+    _write(_page_file(folder, num), json.dumps({"width": width, "lines": readers.kept(lines), "windows": seen}, ensure_ascii=False))
+
+
+class _ModelReader:
+    def __init__(self, file: Path, folder: Path, cfg: Dict[str, str]):
+        self.file, self.folder, self.cfg, self.failures = file, folder, cfg, 0
+
+    def __call__(self, num: int) -> None:
+        while translation.resting() and not (_stopping.wait(1) or _halt.is_set()):
+            pass
+        if _stopping.is_set() or _halt.is_set():
+            raise _Halted
+        try:
+            said = readers.ask_model(self.cfg, _apart(layer.picture, self.file, num)[0])
+            self.failures = 0
+        except AIUnavailable:
+            raise
+        except AIError:
+            self.failures += 1
+            if self.failures >= GIVE_UP:
+                raise
+            said = ""  # a page without this reader
+        _write(_model_file(self.folder, num), said)
+
+
+# --------------------------------------------------------------------------- one work
+
+
+def _marks_under(file: Path, marks: Sequence[Row]) -> List[str]:
+    """Of these highlights, the keys of those with text under them."""
+    pages = {num: pdf.read_one_page(file, num) for num in {m["page_num"] for m in marks}}
+    return [m["zotero_key"] for m in marks if (at := highlights.place_on(m, pages[m["page_num"]], None)) and at.get("end", 0) > at.get("start", 0)]
+
+
+def _agreement(file: Path, folder: Path, todo: Sequence[int]) -> Optional[Tuple[str, float]]:
+    """How much the text of a file agrees with the reader that does not write it: the model or, without it, Windows. It read all the pages, and not five."""
+    texts = pdf.texts_of(file)
+    found: Dict[str, List[float]] = {"model": [], "windows": []}
+    for num in todo:
+        read, model = layer.kept(folder, num)
+        for name, said in (("model", model), ("windows", " ".join(w[0] for w in read["windows"] or ()))):
+            if len(words := quality.words_of(said)) >= quality.FEW:
+                found[name].append(quality.agreement(quality.words_of(texts[num - 1]), words))
+    name = "model" if len(found["model"]) > len(todo) / 3 else "windows"
+    return (name, round(mean(found[name]), 3)) if found[name] else None
+
+
+def _better(before: Optional[quality.Measured], after: Optional[quality.Measured], ours: Optional[Tuple[str, float]], theirs: Optional[Tuple[str, float]]) -> bool:
+    """Whether the copy is worth having: no part of it worse than in the original, and one at least better."""
+    pairs = [(b, a) for b, a in ((before and before.score, after and after.score), (before and before.notes, after and after.notes), (ours and ours[1], theirs and theirs[1])) if b is not None and a is not None]
+    return bool(pairs) and all(a > b - WORTH for b, a in pairs) and any(a >= b + WORTH for b, a in pairs)
+
+
+def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
+    """All the steps. Gives what goes in `result_json`; raises `layer.Refused` when there is to be no copy."""
+    global _doing, _lanes
+    started = time.monotonic()
+    with db_session() as conn:
+        doc = conn.execute("SELECT d.*, w.language FROM documents d JOIN works w ON w.id = d.work_id WHERE d.id = ?", (job["document_id"],)).fetchone()
+        file, cfg = documents.resolve_document(conn, doc), get_settings(conn)
+        marks = [dict(m) for m in conn.execute("SELECT * FROM highlights WHERE document_id = ? AND kind IN ('highlight', 'underline') AND page_num > 0", (doc["id"],)).fetchall()]
+    if not file:
+        raise ValueError("O arquivo não está no caminho indicado.")
+    _doing = "looking"
+    digest, size = _apart(documents.sha256, file), file.stat().st_size
+    if doc["sha256"] and doc["sha256"] != digest:
+        raise ValueError("O arquivo mudou depois da leitura. Sincronize com o Zotero.")
+    folder = _folder(job["document_id"])
+    if job["sha256"] != digest or not folder.is_dir():  # what the readers said is of another file
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True)
+    if shutil.disk_usage(folder).free < size + ROOM:
+        raise ValueError(f"Falta espaço no disco: a cópia desta obra precisa de {(size + ROOM) // 1024**2} MB livres.")
+    look = layer.Look(job["pages"], json.loads(job["todo_json"])) if job["sha256"] == digest and job["pages"] else _apart(layer.look, file, seconds=BUILD_SECONDS)
+    todo = look.todo
+    _keep(job["document_id"], sha256=digest, pages=look.pages, todo_json=json.dumps(todo))
+    language, codes = quality.reading_in(_apart(pdf.texts_of, file), doc["language"], tool)
+
+    windows = readers.Windows(language)
+    lanes: Dict[str, _Lane] = {}
+    try:
+        _doing = "reading"
+        lanes["pages"] = _Lane([n for n in todo if not _page_file(folder, n).is_file()], len(todo), lambda n: _read_page(file, folder, tool, codes, windows, n), READERS)
+        if job["model"]:
+            wake(cfg)
+            readers.busy.set()
+            lanes["model"] = _Lane([n for n in todo if not _model_file(folder, n).is_file()], len(todo), _ModelReader(file, folder, {**cfg, "llm_model": job["model"]}), 1)
+        _lanes = lanes
+        for lane in lanes.values():
+            for t in lane.threads:
+                t.start()
+        for lane in lanes.values():
+            for t in lane.threads:
+                t.join()
+    finally:
+        readers.busy.clear()
+        windows.close()
+    if _stopping.is_set() or _halt.is_set():
+        raise _Halted
+    for lane in lanes.values():
+        if lane.error:
+            raise lane.error
+
+    _doing = "building"
+    copy = folder / "copia.pdf"
+    told = _apart(layer.make, file, folder, copy, todo, seconds=BUILD_SECONDS)
+    _write(folder / "relatorio.json", json.dumps(told["pages"], ensure_ascii=False))
+    _doing = "checking"
+    with db_session() as conn:
+        before = quality.measured(conn, digest)
+    try:
+        before = before or quality.measure(file, tool, doc["language"], _apart)
+        before = before if before.scanned else None
+        after = before and quality.measure_as(copy, tool, before, _apart)
+    except tesseract.TesseractError:  # no page of those is one to compare
+        before = after = None
+    ours, theirs = _apart(_agreement, file, folder, todo, seconds=BUILD_SECONDS), _apart(_agreement, copy, folder, todo, seconds=BUILD_SECONDS)
+    placed, kept = (set(_apart(_marks_under, f, marks, seconds=BUILD_SECONDS)) for f in (file, copy))
+    pages = told["pages"].values()
+    result = {
+        "pages": look.pages, "redone": len(todo), "windows": told["windows"], "model": told["model"], "size": copy.stat().st_size,
+        "changes": sum(len(p["changes"]) + len(p["numbered"]) for p in pages), "dropped": sum(len(p["dropped"]) for p in pages),
+        "doubts": sum(len(p["doubts"]) for p in pages), "alone": sum(d["alone"] for p in pages for d in p["doubts"]),
+        "notes": sum(len(p["notes"]) for p in pages), "called": sum(len(p["called"]) for p in pages), "lost": sum(len(p["lost"]) for p in pages),
+        "before": {"score": before and before.score, "notes": before and before.notes, "all": ours and ours[1]},
+        "after": {"score": after and after.score, "notes": after and after.notes, "all": theirs and theirs[1]}, "judge": theirs[0] if theirs else "",
+        "marks": len(marks), "marks_placed": len(kept), "seconds": round(time.monotonic() - started),
+    }
+    _keep(job["document_id"], result_json=json.dumps(result))
+    if problem := _apart(layer.differences, file, copy, todo, seconds=BUILD_SECONDS):
+        raise layer.Refused(f"A cópia não foi aceita: {problem}")
+    if lost := placed - kept:
+        raise layer.Refused(f"A cópia não foi aceita: há destaques que ficariam sem texto ({len(lost)}).")
+    if not _better(before, after, ours, theirs):
+        raise layer.Refused("O texto refeito não ficou melhor que o do PDF, e a cópia foi descartada.")
+    if _apart(documents.sha256, file) != digest:
+        raise ValueError("O arquivo mudou durante o trabalho. Sincronize com o Zotero e recomece.")
+    return result
+
+
+def _folder(document_id: int) -> Path:
+    return FOLDER / str(document_id)
+
+
+def _keep(document_id: int, **values: Any) -> None:
+    with db_session() as conn:
+        conn.execute(f"UPDATE ocr_jobs SET {', '.join(f'{k} = ?' for k in values)} WHERE document_id = ?", (*values.values(), document_id))
+
+
+# --------------------------------------------------------------------------- the queue
+
+
+def _next() -> Optional[Tuple[sqlite3.Row, tesseract.Tool]]:
+    """The next work; None ends the thread, under the lock so that `start` cannot miss it."""
+    global _thread, _now, _doing, _lanes
+    with _lock:
+        _now, _doing, _lanes = 0, "", {}
+        _halt.clear()
+        with db_session() as conn:
+            tool = quality.tool_of(conn)
+            job = None if _stopping.is_set() or tool.problem else conn.execute(
+                "SELECT * FROM ocr_jobs WHERE state IN ('waiting', 'working') AND paused = 0 ORDER BY state = 'working' DESC, asked_at, document_id LIMIT 1"
+            ).fetchone()
+            if job:
+                conn.execute("UPDATE ocr_jobs SET state = 'working' WHERE document_id = ?", (job["document_id"],))
+                _now = job["document_id"]
+                return job, tool
+        _close_pool()
+        _thread = None
+        return None
+
+
+def _work_through_queue() -> None:
+    while taken := _next():
+        job, tool = taken
+        document_id = job["document_id"]
+        ended: Dict[str, Any] = {}
+        try:
+            _do(job, tool)
+            ended = {"state": "ready", "problem": ""}
+        except _Halted:
+            pass
+        except layer.Refused as e:
+            (_folder(document_id) / "copia.pdf").unlink(missing_ok=True)
+            ended = {"state": "refused", "problem": str(e)}
+        except Exception as e:
+            if not (_stopping.is_set() or _halt.is_set()):
+                if not isinstance(e, (ValueError, AIError)):
+                    log.exception("the text of document %s", document_id)
+                ended = {"state": "failed", "problem": str(e) if isinstance(e, (ValueError, AIError)) else f"Não consegui ler o arquivo: {e or type(e).__name__}"}
+        if ended:
+            _keep(document_id, **ended, ended_at=f"{datetime.now():%Y-%m-%d %H:%M}")
+        with db_session() as conn:
+            gone = not conn.execute("SELECT 1 FROM ocr_jobs WHERE document_id = ?", (document_id,)).fetchone()
+        if gone:  # thrown away meanwhile
+            shutil.rmtree(_folder(document_id), ignore_errors=True)
+
+
+def start() -> None:
+    """Goes on with what is waiting, in the background, and stops the work being done if it was paused or thrown away. To be called after what changed is saved."""
+    global _thread
+    with _lock:
+        if _now:
+            with db_session() as conn:
+                if not conn.execute("SELECT 1 FROM ocr_jobs WHERE document_id = ? AND paused = 0", (_now,)).fetchone():
+                    _halt.set()
+        if _thread is None or not _thread.is_alive():
+            _stopping.clear()
+            _thread = threading.Thread(target=_work_through_queue, name="ocr", daemon=True)
+            _thread.start()
+
+
+def stop() -> None:
+    """When the program closes: the pages being read are read again when it opens, and those done stay."""
+    _stopping.set()
+    _halt.set()
+    tesseract.stop()
+    _close_pool()
+
+
+# --------------------------------------------------------------------------- what the user asks
+
+
+def _of_work(conn: sqlite3.Connection, work_id: int) -> sqlite3.Row:
+    job = conn.execute(f"SELECT j.* {JOBS} WHERE d.work_id = ?", (work_id,)).fetchone()
+    if not job:
+        raise ValueError("O texto desta obra não está sendo refeito.")
+    return job
+
+
+def ask(conn: sqlite3.Connection, work_id: int, with_model: bool) -> None:
+    """Puts a work in the queue, or goes on with one that failed, from where it was."""
+    if problem := quality.tool_of(conn).problem:
+        raise ValueError(problem)
+    doc = conn.execute(f"SELECT d.* {quality.MAIN} AND w.id = ?", (work_id,)).fetchone()
+    if not doc or not documents.resolve_document(conn, doc):
+        raise ValueError("Esta obra não tem um PDF lido para refazer.")
+    cfg = get_settings(conn)
+    if with_model and not sees_pictures(cfg):
+        raise ValueError("A IA está desligada, ou o modelo dela não lê imagens.")
+    job = conn.execute("SELECT * FROM ocr_jobs WHERE document_id = ?", (doc["id"],)).fetchone()
+    if job and job["state"] in ("waiting", "working"):
+        raise ValueError("O texto desta obra já está sendo refeito.")
+    conn.execute(
+        """INSERT INTO ocr_jobs (document_id, model, asked_at) VALUES (?, ?, ?)
+           ON CONFLICT (document_id) DO UPDATE SET model = excluded.model, asked_at = excluded.asked_at, state = 'waiting', paused = 0, problem = '', result_json = '{}'""",
+        (doc["id"], cfg["llm_model"] if with_model else "", f"{datetime.now():%Y-%m-%d %H:%M:%S}"),
+    )
+
+
+def pause(conn: sqlite3.Connection, work_id: int, paused: bool) -> None:
+    job = _of_work(conn, work_id)
+    conn.execute("UPDATE ocr_jobs SET paused = ? WHERE document_id = ?", (paused, job["document_id"]))
+
+
+def take_off(conn: sqlite3.Connection, work_id: int) -> int:
+    """Out of the queue. Once that is saved, `forget` deletes the copy and all that the readers said."""
+    job = _of_work(conn, work_id)
+    conn.execute("DELETE FROM ocr_jobs WHERE document_id = ?", (job["document_id"],))
+    return job["document_id"]
+
+
+def forget(document_ids: Sequence[int]) -> None:
+    """Deletes the folders of documents that are no longer in the queue. That of the one being done is deleted by its thread, when it stops."""
+    start()
+    for document_id in document_ids:
+        if document_id != _now:
+            shutil.rmtree(_folder(document_id), ignore_errors=True)
+
+
+def copy_of(conn: sqlite3.Connection, work_id: int) -> Path:
+    job = _of_work(conn, work_id)
+    file = _folder(job["document_id"]) / "copia.pdf"
+    if job["state"] != "ready" or not file.is_file():
+        raise ValueError("A cópia desta obra não está pronta.")
+    return file
+
+
+def offer(work_id: int) -> Row:
+    """What there is to say before the user asks: who can read the pages, and about how long each takes."""
+    with db_session() as conn:
+        doc = conn.execute(f"SELECT d.*, w.language, (SELECT COUNT(*) FROM pages WHERE document_id = d.id) AS pages {quality.MAIN} AND w.id = ?", (work_id,)).fetchone()
+        file = doc and documents.resolve_document(conn, doc)
+        cfg, tool = get_settings(conn), quality.tool_of(conn)
+    if not file:
+        raise ValueError("Esta obra não tem um PDF lido para refazer.")
+    windows = readers.Windows(doc["language"])
+    try:
+        there = windows.is_there()
+    finally:
+        windows.close()
+    pages = doc["pages"]
+    return {
+        "problem": tool.problem, "windows": there, "model": cfg["llm_model"] if sees_pictures(cfg) else "", "pages": pages, "size": file.stat().st_size,
+        "seconds": pages * USUAL["pages"], "seconds_with_model": pages * USUAL["model"],
+    }
+
+
+def progress(conn: sqlite3.Connection) -> Row:
+    """Each work asked for."""
+    lanes, jobs = dict(_lanes), {}
+    for j in conn.execute(f"SELECT j.*, d.work_id, d.sha256 AS now, w.title {JOBS} ORDER BY j.asked_at, j.document_id").fetchall():
+        current = j["document_id"] == _now
+        left = {name: lane.missing() for name, lane in lanes.items()} if current else {}
+        todo = len(json_loads(j["todo_json"], []))
+        jobs[j["work_id"]] = {
+            "title": j["title"], "state": j["state"], "paused": bool(j["paused"]), "problem": j["problem"], "model": j["model"], "doing": _doing if current else "",
+            "pages": todo, "done": max(0, todo - max(left.values())) if left else 0,
+            "seconds_left": round(max(lane.seconds(USUAL[name]) for name, lane in lanes.items())) if left else None,
+            "measured": bool(left) and all(lane.done >= KNOWN or not lane.missing() for lane in lanes.values()),
+            "outdated": j["state"] == "ready" and bool(j["now"]) and j["now"] != j["sha256"], "result": json_loads(j["result_json"], {}) or None, "ended_at": j["ended_at"],
+        }
+    return {"problem": quality.tool_of(conn).problem, "running": any(j["state"] in ("waiting", "working") and not j["paused"] for j in jobs.values()), "works": jobs}

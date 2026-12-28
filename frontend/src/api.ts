@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -66,6 +66,12 @@ export const api = {
   starWorks: (works: number[], starred: boolean) => call('/api/works/starred', 'PUT', { works, starred }),
   textQuality: () => call<TextQualities>('/api/text-quality'),
   measureText: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality`, 'POST'),
+  rescans: () => call<Rescans>('/api/ocr'),
+  rescanOffer: (work: number) => call<RescanOffer>(`/api/works/${work}/ocr`),
+  rescan: (work: number, with_model: boolean) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model }),
+  pauseRescan: (work: number, paused: boolean) => call<Rescans>(`/api/works/${work}/ocr/pause`, 'POST', { paused }),
+  dropRescan: (work: number) => call<Rescans>(`/api/works/${work}/ocr`, 'DELETE'),
+  rescanned: (work: number) => `/api/works/${work}/ocr/copy`,
   /** They go to the reading queue, and the answer does not wait for them. */
   rereadWorks: (works: number[]) => call<{ queued: number; reading: Reading }>('/api/works/reread', 'POST', { works }),
   deleteWorks: (works: number[]) => call<{ deleted: number }>('/api/works/delete', 'POST', { works }),

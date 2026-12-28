@@ -31,6 +31,7 @@ TEXT_FLAGS = pymupdf.TEXT_PRESERVE_WHITESPACE | pymupdf.TEXT_MEDIABOX_CLIP
 INVISIBLE = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"}
 MAX_WIDTH = 3200  # pixels
 LARGE = 4_000_000  # points of an image: a smaller one takes no time to read
+SCANNED = 0.6  # of a page covered by images
 LOOK_SECONDS = 240  # for a whole book: some have pictures of 100 megapixels
 DIGIT_FONTS = ("times.ttf", "georgia.ttf", "GARA.TTF", "cambria.ttc", "pala.ttf", "CENTURY.TTF", "CENSCBK.TTF", "BASKVILL.TTF", "sylfaen.ttf")
 
@@ -150,17 +151,21 @@ def _hex(color: Sequence[float]) -> str:
     return "#" + "".join(f"{round(255 * min(1, max(0, v))):02x}" for v in color) if len(color) == 3 else ""
 
 
+def covered_by_images(page: Any) -> float:
+    """How much of a page its images, together, cover."""
+    cells = np.zeros((50, 50), bool)
+    across, down = 50 / page.rect.width, 50 / page.rect.height
+    for i in page.get_image_info():
+        box = (pymupdf.Rect(i["bbox"]) * page.rotation_matrix).normalize() & page.rect
+        if not box.is_empty:
+            cells[round(box.y0 * down):round(box.y1 * down), round(box.x0 * across):round(box.x1 * across)] = True
+    return float(cells.mean())
+
+
 def is_scanned(file: Path, num: int) -> bool:
     """Whether a page is a picture: its images, together, cover most of it."""
-    cells = np.zeros((50, 50), bool)
     with _open(file) as doc, _lock:
-        page = doc[num - 1]
-        across, down = 50 / page.rect.width, 50 / page.rect.height
-        for i in page.get_image_info():
-            box = (pymupdf.Rect(i["bbox"]) * page.rotation_matrix).normalize() & page.rect
-            if not box.is_empty:
-                cells[round(box.y0 * down):round(box.y1 * down), round(box.x0 * across):round(box.x1 * across)] = True
-    return bool(cells.mean() > 0.6)
+        return covered_by_images(doc[num - 1]) > SCANNED
 
 
 def picture_to_read(file: Path, num: int, width: int = 2000) -> Tuple[bytes, int]:

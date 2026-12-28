@@ -99,34 +99,64 @@ def choose(texts: Sequence[str]) -> Tuple[List[List[int]], List[int]]:
     return spread, [n for n in sorted(counts, key=lambda n: -counts[n]) if counts[n] >= 2 and n not in first_ones][:2]
 
 
-def measure(file: Path, tool: tesseract.Tool, language: str = "", apart: Callable[..., Any] = lambda work, *args: work(*args)) -> Measured:
-    """Reads the pages and compares. `language` is the one Zotero says, for a file whose own text does not tell. `apart` runs what draws in another process."""
+Apart = Callable[..., Any]  # runs what draws in another process
+
+
+def _here(work: Callable[..., Any], *args: Any) -> Any:
+    return work(*args)
+
+
+def reading_in(texts: Sequence[str], language: str, tool: tesseract.Tool) -> Tuple[str, List[str]]:
+    """The language of a book, by its own text or by what Zotero says, and those that Tesseract is to read it in."""
+    language = language_of("\n".join(texts[len(texts) // 4:])[:60000]) or language
+    if language and tesseract.CODES.get(language) not in tool.languages:
+        raise tesseract.TesseractError(f"Falta no Tesseract o idioma desta obra: {NAMES.get(language, language)}.")
+    wanted = {tesseract.CODES[language], "eng"} if language else {"por", "eng"}
+    return language, sorted(wanted & tool.languages, key=lambda c: c != tesseract.CODES.get(language)) or sorted(tool.languages)[:1]
+
+
+def _look(file: Path, tool: tesseract.Tool, codes: Sequence[str], text: str, num: int, for_notes: bool, apart: Apart) -> Optional[Tuple[int, float, bool, int, int]]:
+    """A page read again from its picture, and compared. None when it says nothing."""
+    if not apart(pdf.is_scanned, file, num):
+        return None
+    picture, dpi = apart(pdf.picture_to_read, file, num)
+    seen = tesseract.read(tool, picture, codes, dpi)
+    ours, theirs = words_of(text), words_of(_written(seen))
+    if len(theirs) < FEW or median(w.sure for w in seen) < UNSURE:
+        return None
+    return (num, round(agreement(ours, theirs), 3), for_notes, len(ours), len(theirs))
+
+
+def measure(file: Path, tool: tesseract.Tool, language: str = "", apart: Apart = _here) -> Measured:
+    """Reads the pages and compares. `language` is the one Zotero says, for a file whose own text does not tell."""
     texts = apart(pdf.texts_of, file)
     spread, noted = choose(texts)
     if not any(apart(pdf.is_scanned, file, some[0]) for some in spread):
         return Measured(False)
-    middle = "\n".join(texts[len(texts) // 4:])[:60000]
-    language = language_of(middle) or language
-    if language and tesseract.CODES.get(language) not in tool.languages:
-        raise tesseract.TesseractError(f"Falta no Tesseract o idioma desta obra: {NAMES.get(language, language)}.")
-    wanted = {tesseract.CODES[language], "eng"} if language else {"por", "eng"}
-    codes = sorted(wanted & tool.languages, key=lambda c: c != tesseract.CODES.get(language)) or sorted(tool.languages)[:1]
+    language, codes = reading_in(texts, language, tool)
 
     def look(num: int, for_notes: bool) -> Optional[Tuple[int, float, bool, int, int]]:
-        if not apart(pdf.is_scanned, file, num):
-            return None
-        picture, dpi = apart(pdf.picture_to_read, file, num)
-        seen = tesseract.read(tool, picture, codes, dpi)
-        ours, theirs = words_of(texts[num - 1]), words_of(_written(seen))
-        if len(theirs) < FEW or median(w.sure for w in seen) < UNSURE:
-            return None
-        return (num, round(agreement(ours, theirs), 3), for_notes, len(ours), len(theirs))
+        return _look(file, tool, codes, texts[num - 1], num, for_notes, apart)
 
     pages = [p for some in spread if (p := next((found for n in some if (found := look(n, False))), None))]
     if not pages:
         raise tesseract.TesseractError("Não achei nas imagens deste PDF páginas com texto que eu possa comparar.")
-    notes = [p for n in noted if n not in {q[0] for q in pages} and (p := look(n, True))]
-    return Measured(True, median(p[1] for p in pages), mean(p[1] for p in notes) if notes else None, sorted(pages + notes), language)
+    return _summed(pages + [p for n in noted if n not in {q[0] for q in pages} and (p := look(n, True))], language)
+
+
+def _summed(pages: Sequence[Tuple[int, float, bool, int, int]], language: str) -> Measured:
+    notes = [p[1] for p in pages if p[2]]
+    return Measured(True, median(p[1] for p in pages if not p[2]), mean(notes) if notes else None, sorted(pages), language)
+
+
+def measure_as(file: Path, tool: tesseract.Tool, before: Measured, apart: Apart = _here) -> Measured:
+    """Measures a copy in the same pages as the original was, so that the two may be compared."""
+    texts = apart(pdf.texts_of, file)
+    codes = reading_in((), before.language, tool)[1]
+    pages = [p for num, _, noted, *_ in before.pages if (p := _look(file, tool, codes, texts[num - 1], num, bool(noted), apart))]
+    if not any(not p[2] for p in pages):
+        raise tesseract.TesseractError("Não achei nas imagens deste PDF páginas com texto que eu possa comparar.")
+    return _summed(pages, before.language)
 
 
 # --------------------------------------------------------------------------- what is known
@@ -156,6 +186,12 @@ def _told(conn: sqlite3.Connection, row: Any, document_id: int = 0) -> Row:
 
 def _known(conn: sqlite3.Connection, digest: str) -> Optional[sqlite3.Row]:
     return conn.execute("SELECT * FROM text_quality WHERE sha256 = ? AND version = ?", (digest, VERSION)).fetchone()
+
+
+def measured(conn: sqlite3.Connection, digest: str) -> Optional[Measured]:
+    """What was measured of a file, if it was."""
+    row = _known(conn, digest)
+    return Measured(bool(row["scanned"]), row["score"], row["notes"], json.loads(row["pages_json"]), row["language"]) if row else None
 
 
 def _keep(conn: sqlite3.Connection, digest: str, m: Measured) -> None:
@@ -274,10 +310,10 @@ def _do(job: Job, tool: tesseract.Tool) -> None:
         if doc and doc["sha256"] and doc["sha256"] != digest:
             raise ValueError("O arquivo mudou depois da leitura. Sincronize com o Zotero.")
         known = None if job.again else _known(conn, digest)
-    measured = None if known else measure(job.file, tool, job.language, _apart)
+    found = None if known else measure(job.file, tool, job.language, _apart)
     with db_session() as conn:
-        if measured:
-            _keep(conn, digest, measured)
+        if found:
+            _keep(conn, digest, found)
         conn.execute("UPDATE documents SET sha256 = ? WHERE id = ? AND sha256 = ''", (digest, job.document_id))  # of one sent by the user it was not known
     if not job.document_id:
         _answers[job.key] = digest

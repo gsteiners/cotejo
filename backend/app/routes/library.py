@@ -16,6 +16,7 @@ from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
 from app.services.llm_provider import ai_enabled, get_settings
 from app.services.ocr import quality
+from app.services.ocr.queue import forget as forget_copies
 from app.services.zotero_sync import drop_unused_authors
 
 router = APIRouter(prefix="/api", tags=["library"])
@@ -291,7 +292,13 @@ def delete_work(work_id: int) -> Dict[str, Any]:
     """
     with db_session() as conn:
         w = _get_work(conn, work_id)
-        return {"title": w["title"], **_delete(conn, [w])}
+        files, done = _files(conn, [w]), {"title": w["title"], **_delete(conn, [w])}
+    forget_copies(files)
+    return done
+
+
+def _files(conn: sqlite3.Connection, works: Sequence[sqlite3.Row]) -> List[int]:
+    return [r[0] for w in works for r in conn.execute("SELECT id FROM documents WHERE work_id = ?", (w["id"],))]
 
 
 def _delete(conn: sqlite3.Connection, works: Sequence[sqlite3.Row]) -> Dict[str, Any]:
@@ -352,7 +359,9 @@ def delete_works(req: Works) -> Dict[str, Any]:
     """All or none, each as in `delete_work`."""
     with db_session() as conn:
         works = conn.execute("SELECT * FROM works WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(req.works),)).fetchall()
-        return {"deleted": len(works), **_delete(conn, works)}
+        files, done = _files(conn, works), {"deleted": len(works), **_delete(conn, works)}
+    forget_copies(files)
+    return done
 
 
 @router.get("/authors/{thinker_id}")

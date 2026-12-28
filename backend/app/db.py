@@ -291,6 +291,21 @@ CREATE TABLE IF NOT EXISTS text_quality (
     measured_at TEXT DEFAULT ''
 );
 
+-- The PDFs whose text is being done again, in a copy, and those that have one: see services/ocr/queue.py. What each reader said, and the copy, are in data/ocr.
+CREATE TABLE IF NOT EXISTS ocr_jobs (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    sha256 TEXT DEFAULT '', -- of the original
+    state TEXT NOT NULL DEFAULT 'waiting', -- waiting | working | ready | refused (it cannot be done, or was not worth it) | failed (it may be tried again)
+    paused INTEGER DEFAULT 0,
+    model TEXT DEFAULT '', -- the one of Ollama that reads the pages too, if the user wants it
+    pages INTEGER DEFAULT 0,
+    todo_json TEXT DEFAULT '[]', -- the pages to be done again; the others stay as they are
+    problem TEXT DEFAULT '',
+    result_json TEXT DEFAULT '{}',
+    asked_at TEXT DEFAULT '',
+    ended_at TEXT DEFAULT ''
+);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

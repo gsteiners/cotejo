@@ -14,6 +14,7 @@ import { ObsidianDialog } from './ObsidianNote';
 import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
+import { RescanOf, Rescans, useRescans } from './Rescan';
 import { Known, Qualities, QualityOf, faultOf, isFaulty, useTextQuality } from './TextQuality';
 
 /** What is written, a moment after the last letter. */
@@ -81,6 +82,7 @@ export function Library() {
   /** Only the works with old highlights to go over, or with some still inside the PDF. */
   const [marks, setMarks] = useState<'' | 'todo' | 'inside'>('');
   const quality = useTextQuality();
+  const rescans = useRescans();
   const [faulty, setFaulty] = useState(false);
   const items = data?.items.filter((w) => {
     if (faulty && !isFaulty(quality.data?.works[w.id]?.state)) return false;
@@ -142,6 +144,7 @@ export function Library() {
         <p className="text-xs text-muted mt-1">{tr`Corrigir ou juntar uma obra em todas as que a citam.`}</p>
         <OldMarks old={old.data} error={old.error} shown={marks} onShow={setMarks} onChange={old.set} />
         <Qualities known={quality} shown={faulty} onShow={setFaulty} />
+        <Rescans known={rescans} />
         <h2 className="font-semibold mt-6 mb-1">Tablet</h2>
         <a className="link" href={href('biblioteca', 'tablet')}>{tr`Livros no tablet`}</a>
         <p className="text-xs text-muted mt-1">{tr`Enviar várias obras de uma vez, e ver as que já estão lá.`}</p>
@@ -233,7 +236,7 @@ export function Library() {
       </section>
 
       <aside className="p-4 border-l border-line overflow-y-auto">
-        {authorId ? <AuthorPanel id={authorId} /> : id ? <WorkPanel key={id} id={Number(id)} closed={closed?.[Number(id)]} old={old.data?.works[Number(id)]} tablet={tablet} quality={quality} turn={turn} onChange={changed} /> : <p className="text-muted">{tr`Escolha uma obra para ver os detalhes.`}</p>}
+        {authorId ? <AuthorPanel id={authorId} /> : id ? <WorkPanel key={id} id={Number(id)} closed={closed?.[Number(id)]} old={old.data?.works[Number(id)]} tablet={tablet} quality={quality} rescans={rescans} turn={turn} onChange={changed} /> : <p className="text-muted">{tr`Escolha uma obra para ver os detalhes.`}</p>}
       </aside>
     </div>
   );
@@ -258,7 +261,7 @@ function BundleBar({ id, name, onDeleted }: { id: number; name: string; onDelete
   );
 }
 
-function WorkPanel({ id, closed, old, tablet, quality, turn, onChange }: { id: number; closed?: Closed; old?: OldHighlights['works'][number]; tablet: Tablet; quality: Known; turn: number; onChange: () => Promise<void> }) {
+function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }: { id: number; closed?: Closed; old?: OldHighlights['works'][number]; tablet: Tablet; quality: Known; rescans: ReturnType<typeof useRescans>; turn: number; onChange: () => Promise<void> }) {
   const { bundles, counts, obsidian, reading, watchReading, watchReview } = useShared();
   const { data: w, error: loadError, reload } = useData(() => api.work(id), [id, counts.citations, reading?.read, turn]);
   const [confirming, setConfirming] = useState<'delete' | 'reread' | 'obsidian' | null>(null);
@@ -306,6 +309,7 @@ function WorkPanel({ id, closed, old, tablet, quality, turn, onChange }: { id: n
         </section>
       )}
       <QualityOf id={id} known={quality} />
+      <RescanOf id={id} known={rescans} faulty={isFaulty(quality.data?.works[id]?.state)} />
       <TabletOf id={id} tablet={tablet} />
 
       {bundles.length > 0 && (

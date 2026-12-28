@@ -6,6 +6,7 @@ generator like `_ollama` and register it in PROVIDERS, and a function like `_oll
 """
 
 import asyncio
+import base64
 import json
 import sqlite3
 import threading
@@ -143,7 +144,8 @@ class AIUnavailable(AIError):
     """No question would be answered now: the program is closed, or does not have the model."""
 
 
-def _ask_ollama(cfg: Dict[str, str], body: Dict[str, Any]) -> str:
+def _ask_ollama(cfg: Dict[str, str], body: Dict[str, Any], whole: bool = False) -> str:
+    """With `whole`, an answer that was cut for being too long is none."""
     try:
         with httpx.Client(timeout=httpx.Timeout(TIMEOUT_SECONDS, connect=5)) as client:
             resp = client.post(f"{check_ollama_url(cfg['ollama_base_url'])}/api/chat", json={"stream": False, **body})
@@ -156,6 +158,8 @@ def _ask_ollama(cfg: Dict[str, str], body: Dict[str, Any]) -> str:
         raise AIError(f"A IA falhou: {e or type(e).__name__}") from e
     if resp.status_code != 200 or answer.get("error"):
         raise AIError(f"A IA falhou: {answer.get('error') or resp.status_code}")
+    if whole and answer.get("done_reason") == "length":
+        return ""
     return str(answer.get("message", {}).get("content", ""))
 
 
@@ -173,6 +177,22 @@ def ask_text(cfg: Dict[str, str], model: str, prompt: str, longest: int) -> str:
         "model": model, "messages": [{"role": "user", "content": prompt}], "keep_alive": "15m",
         "options": {"temperature": 0, "num_ctx": 8192, "num_predict": longest},
     }).strip()
+
+
+def sees_pictures(cfg: Dict[str, str]) -> bool:
+    """Whether the AI is on, with a model that reads pictures."""
+    name = cfg["llm_model"]
+    return ai_enabled(cfg) and any(m["sees"] for m in installed_models(cfg["ollama_base_url"]) if m["name"] in (name, f"{name}:latest"))
+
+
+def read_picture(cfg: Dict[str, str], prompt: str, picture: bytes, longest: int) -> str:
+    """What the model of the AI reads in a picture, or nothing when it takes more than `longest` tokens, as one that repeats itself for ever."""
+    if not ai_enabled(cfg):
+        raise AIUnavailable("A IA está desligada nas configurações.")
+    return _ask_ollama(cfg, {
+        "model": cfg["llm_model"], "messages": [{"role": "user", "content": prompt, "images": [base64.b64encode(picture).decode()]}], "keep_alive": "10m",
+        "options": {"temperature": 0, "num_ctx": 8192, "num_predict": longest},
+    }, whole=True).strip()
 
 
 JSON_PROVIDERS: Dict[str, Callable[[Dict[str, str], Sequence[Dict[str, Any]], Dict[str, Any]], str]] = {"ollama": _ollama_json}

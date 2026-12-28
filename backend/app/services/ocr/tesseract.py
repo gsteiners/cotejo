@@ -1,18 +1,21 @@
 """Reads the picture of a page with Tesseract, which the user installs, with its languages: nothing is downloaded here.
 
 It runs in a process of its own for each page, with one thread and less priority than the rest of the computer. The picture goes and the words come through
-its pipes, and nothing is written on the disk.
+its pipes, and nothing is written on the disk. `read` gives the words, to compare them with a text, and `read_lines` also how each line lies on the page, to
+write them there again.
 """
 
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
 import threading
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
-from typing import FrozenSet, List, NamedTuple, Optional, Sequence
+from typing import FrozenSet, List, NamedTuple, Sequence, Set, Tuple
 
 log = logging.getLogger(__name__)
 SECONDS = 180  # a page takes from 2 to 15
@@ -22,7 +25,7 @@ SCOOP = Path.home() / "scoop" / "apps"
 CODES = {"PT": "por", "EN": "eng", "ES": "spa", "FR": "fra", "DE": "deu", "IT": "ita"}
 
 _lock = threading.Lock()
-_child: Optional[subprocess.Popen] = None
+_children: Set[subprocess.Popen] = set()
 
 
 class TesseractError(ValueError):
@@ -39,6 +42,17 @@ class Seen(NamedTuple):
     x1: float
     y1: float
     line: str  # the same for the words of one line
+
+
+class Line(NamedTuple):
+    """A line in the picture, with its words. Its baseline is `y = y1 + offset + slope * (x - x0)`."""
+
+    box: Tuple[int, int, int, int]
+    slope: float
+    offset: float
+    size: float  # the height of its letters, from the lowest to the highest
+    angle: int  # 90 when it is read upwards, and 270 downwards: then the baseline is not given
+    words: List[Seen]
 
 
 @dataclass(frozen=True)
@@ -80,9 +94,17 @@ def find(chosen: str = "") -> Tool:
 
 def read(tool: Tool, picture: bytes, languages: Sequence[str], dpi: int) -> List[Seen]:
     """The words of a page, in the order in which Tesseract reads them. `picture` is a PNG."""
-    global _child
+    return _words(_run(tool, picture, languages, dpi, "tsv"))
+
+
+def read_lines(tool: Tool, picture: bytes, languages: Sequence[str], dpi: int) -> List[Line]:
+    """The same, line by line."""
+    return _lines(_run(tool, picture, languages, dpi, "hocr"))
+
+
+def _run(tool: Tool, picture: bytes, languages: Sequence[str], dpi: int, answer: str) -> str:
     how = [tool.program, "stdin", "stdout", "--tessdata-dir", tool.folder, "-l", "+".join(languages), "--dpi", str(max(70, min(2400, dpi))), "--psm", "3",
-           "-c", "tessedit_create_tsv=1"]  # and not `tsv`, which is a file that a folder with only the languages does not have
+           "-c", f"tessedit_create_{answer}=1"]  # and not `tsv` or `hocr`, which are files that a folder with only the languages does not have
     flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS if sys.platform == "win32" else 0
     try:
         child = subprocess.Popen(
@@ -92,7 +114,7 @@ def read(tool: Tool, picture: bytes, languages: Sequence[str], dpi: int) -> List
         raise TesseractError("O Tesseract não abriu.") from e
     with child:
         with _lock:
-            _child = child
+            _children.add(child)
         try:
             said, problems = child.communicate(picture, SECONDS)
         except subprocess.TimeoutExpired as e:
@@ -100,11 +122,11 @@ def read(tool: Tool, picture: bytes, languages: Sequence[str], dpi: int) -> List
             raise TesseractError("O Tesseract demorou demais em uma página e foi interrompido.") from e
         finally:
             with _lock:
-                _child = None
+                _children.discard(child)
     if child.returncode:
         log.error("tesseract ended with %s: %s", child.returncode, problems.decode("utf-8", "replace")[-1000:])
         raise TesseractError("O Tesseract não conseguiu ler uma página.")
-    return _words(said.decode("utf-8", "replace"))
+    return said.decode("utf-8", "replace")
 
 
 def _words(tsv: str) -> List[Seen]:
@@ -119,8 +141,34 @@ def _words(tsv: str) -> List[Seen]:
     return words
 
 
+def _lines(hocr: str) -> List[Line]:
+    """hOCR is XHTML in which the measures of each thing are in its title."""
+    try:
+        root = ET.fromstring(re.sub(r"<!DOCTYPE.*?>", "", hocr, count=1, flags=re.S))
+    except ET.ParseError as e:
+        raise TesseractError("O Tesseract não conseguiu ler uma página.") from e
+
+    def measure(node: ET.Element, name: str, usual: Sequence[float] = ()) -> List[float]:
+        found = re.search(rf"\b{name} ([-\d. ]+)", node.get("title", ""))
+        return [float(v) for v in found[1].split()] if found else list(usual)
+
+    lines = []
+    for paragraph in (n for n in root.iter() if n.get("class") == "ocr_par"):
+        for node in paragraph:  # `ocr_line`, `ocr_header`, `ocr_caption`, `ocr_textfloat`
+            words = []
+            for w in node:
+                if text := "".join(w.itertext()).strip():
+                    words.append(Seen(text, *measure(w, "x_wconf", [0]), *map(int, measure(w, "bbox")), str(len(lines))))
+            if words:
+                box = tuple(map(int, measure(node, "bbox")))
+                slope, offset = measure(node, "baseline", (0, 0))
+                lines.append(Line(box, slope, offset, *measure(node, "x_size", [box[3] - box[1]]), int(*measure(node, "textangle", [0])), words))
+    return lines
+
+
 def stop() -> None:
-    """When the program closes."""
+    """When the program closes, or what was being read is not wanted any more."""
     with _lock:
-        if _child and _child.poll() is None:
-            _child.kill()
+        for child in _children:
+            if child.poll() is None:
+                child.kill()
