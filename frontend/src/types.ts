@@ -410,6 +410,8 @@ export interface Checking {
   /** Highlights whose passage is not in the text the citations were read from. */
   unplaced: number[];
   notes: BareNote[];
+  /** What the user said of figures and of notes that are not in the text any more: the caption of each figure with the ids of its areas, and `drawn` when it was not taken off. */
+  lost: { figures: { ids: number[]; page: number; text: string; drawn: boolean }[]; comments: { key: string; number: string }[] };
   /** What is missing to close it: highlights without a code, citations not checked in those that have one, changes Zotero has not received. */
   closing: Closed & { marks: number; uncoded: number[]; pending: number[]; unsent: number; reading: boolean };
 }

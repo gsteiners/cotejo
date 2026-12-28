@@ -8,7 +8,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 
 from app.db import PDF_DIR, insert_row, rebuild_fts, stored_pdf_path
-from app.services import ai_review, corrections, epub_pictures
+from app.services import ai_review, carry, corrections, epub_pictures
 from app.services.citations import engine, identify, store
 from app.services.epub import read_epub
 from app.services.llm_provider import get_settings
@@ -108,10 +108,15 @@ def parse_document(file: Path, cites: bool = True) -> Dict[str, Any]:
 
 
 def store_reading(conn: sqlite3.Connection, work_id: int, document_id: int, parsed: Dict[str, Any]) -> Dict[str, Any]:
-    """Keeps what was read in a document and replaces the citations of its work, except those the user reviewed. Without a `reading`, there are none to put in their place."""
+    """
+    Keeps what was read in a document and replaces the citations of its work, except those the user reviewed. Without a `reading`, there are none to put in
+    their place. What the user did over the old text goes to the new one (`carry.py`), which has to know the old before it is replaced.
+    """
     from app.services import checking  # which imports this module
 
     pages, outline = parsed["pages"], parsed["outline"]
+    before = carry.Before(conn, work_id, document_id, pages)
+    carry.note_texts(conn, before)
     conn.execute("UPDATE works SET full_text = ? WHERE id = ?", (parsed["full_text"], work_id))
     conn.execute("UPDATE documents SET outline_json = ? WHERE id = ?", (json.dumps(outline, ensure_ascii=False), document_id))
     save_pages(conn, document_id, pages)
@@ -121,9 +126,10 @@ def store_reading(conn: sqlite3.Connection, work_id: int, document_id: int, pars
     conn.execute("UPDATE works SET reading_only = ? WHERE id = ?", (parsed["reading"] is None, work_id))
     if parsed["reading"] is None:  # nobody looked at how it cites
         conn.execute("UPDATE documents SET profile_json = '{}' WHERE id = ?", (document_id,))
-    corrections.reapply(conn, work_id, document_id, pages)
+    carried = corrections.reapply(conn, work_id, document_id, pages, before)
+    carry.take(conn, work_id, before)
     ai_review.after_reading(conn, work_id)
-    checking.after_reading(conn, work_id)
+    checking.after_reading(conn, work_id, carried)
     identify.drop_unused(conn)
     rebuild_fts(conn, work_id)
     return stats

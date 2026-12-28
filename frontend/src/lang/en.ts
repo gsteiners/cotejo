@@ -1003,7 +1003,22 @@ export const EN: Record<string, string> = {
   'na outra citação': 'the other citation',
   'nas outras {0} citações': 'the {0} other citations',
 
+  // reader/Lost.tsx
+  'ajuste seu ficou sem lugar no texto': 'adjustment of yours has no place in the text',
+  'ajustes seus ficaram sem lugar no texto': 'adjustments of yours have no place in the text',
+  'O texto desta obra mudou, e não encontrei nele o que está aqui. Nada foi apagado: faça de novo o que ainda servir, e depois mande esquecer.': 'The text of this work changed, and what is here could not be found in it. Nothing was deleted: do again what is still of use, and then have it forgotten.',
+  'Figura que você ajustou, na página {0} do arquivo': 'Figure you adjusted, on page {0} of the file',
+  'Figura que você tirou, na página {0} do arquivo': 'Figure you took off, on page {0} of the file',
+  'Ver a página': 'See the page',
+  'Esquecer o que você disse desta figura?': 'Forget what you said of this figure?',
+  'Nota {0}, que você disse que é só comentário': 'Note {0}, which you said is only a comment',
+  'Esquecer o que você disse desta nota?': 'Forget what you said of this note?',
+  'Esquecer os {0} ajustes que ficaram sem lugar?': 'Forget the {0} adjustments left without a place?',
+  'Esquecer todos': 'Forget all',
+
   // reader/Closing.tsx
+  '{0}, que mudou.': '{0}, which changed.',
+  'Ver no painel': 'See in the panel',
   'Obra fechada': 'Work closed',
   'Fechar a obra': 'Close the work',
   'Você fechou esta obra em {0}. Se um destaque ou uma citação dos trechos codificados mudar, ela reabre sozinha.': 'You closed this work on {0}. If a highlight or a citation in the coded passages changes, it reopens by itself.',

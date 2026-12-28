@@ -7,6 +7,10 @@ When a file is read again, the citations the user reviewed stay as they are and 
 Each citation knows its origins: the extracted ones it stands for, by page, note and text of the reference.
 A new citation that matches an origin of something the user already dealt with is dropped, so what was
 corrected does not come back wrong, and what was rejected does not come back at all.
+
+When only the text of a scan was done again, the old and the new words may have nothing in common, and it is the
+place in the page that tells (`carry.py`). Then the rows of `citation_edits` are rewritten too, with what they
+say in the new text: undoing puts back a citation as it is in the text that is there.
 """
 
 import json
@@ -17,10 +21,13 @@ from bisect import bisect_left
 from datetime import datetime
 from difflib import SequenceMatcher
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from app.db import index_passages, insert_row
 from app.services.pages import Flow, Page, Position, flow, load_pages, passage_text
+
+if TYPE_CHECKING:
+    from app.services import carry  # which imports this module
 
 Row = Dict[str, Any]
 MAX_PASSAGE = 6000  # characters
@@ -152,15 +159,20 @@ def _place(conn: sqlite3.Connection, document_id: int, start: Position, end: Pos
     pages = load_pages(conn, document_id, start[0], end[0])
     if not pages or pages[0].num != start[0] or pages[-1].num != end[0]:
         raise CorrectionError("O texto deste arquivo ainda não foi lido. Leia as citações dele primeiro.")
-    quote = passage_text(pages, start, end)
-    if not quote:
+    place = columns_of(pages, document_id, start, end)
+    if not place["quote_passage"]:
         raise CorrectionError("O trecho está vazio.")
-    if len(quote) > MAX_PASSAGE:
+    if len(place["quote_passage"]) > MAX_PASSAGE:
         raise CorrectionError("O trecho é grande demais. Marque só o que se apoia na citação.")
+    return place
+
+
+def columns_of(pages: Sequence[Page], document_id: int, start: Position, end: Position) -> Row:
+    """The same, whatever the passage is, from the pages it is in."""
     first, last = pages[0], pages[-1]
     return {
         "document_id": document_id, "start_page": start[0], "start_pos": start[1], "end_page": end[0], "end_pos": min(end[1], len(last.text)),
-        "page_num": end[0], "printed_page": last.printed_at(end[1] - 1), "quote_passage": quote,
+        "page_num": end[0], "printed_page": last.printed_at(end[1] - 1), "quote_passage": passage_text(pages, start, end),
         "context_before": passage_text([first], (first.num, max(first.body_start, start[1] - 300)), start) if start[1] > first.body_start else "",
         "context_after": passage_text([last], end, (last.num, end[1] + 300)) if end[1] < last.body_end else "",
     }
@@ -410,10 +422,10 @@ _letters = lru_cache(maxsize=None)(fold)  # of a single character
 
 
 class Searchable:
-    """The text of a document, to find in it a passage written a little differently."""
+    """The text of a document, or another one, to find in it a passage written a little differently."""
 
-    def __init__(self, pages: Sequence[Page]):
-        self.flow: Flow = flow(pages, markers=False)
+    def __init__(self, pages: Sequence[Page] = (), text: Optional[Flow] = None):
+        self.flow: Flow = text or flow(pages, markers=False)
         letters, self._index = [], []
         for i, c in enumerate(self.flow.text):
             for letter in _letters(c):
@@ -428,9 +440,10 @@ class Searchable:
         found = [i for i in (before, after) if i >= 0]
         return min(found, key=lambda i: abs(i - near)) if found else -1
 
-    def find(self, passage: str, near: Position = (0, 0)) -> Optional[Tuple[Position, Position]]:
+    def find(self, passage: str, near: Position = (0, 0), least: int = 12) -> Optional[Tuple[Position, Position]]:
+        """Where it is, or nothing when it has less than `least` letters, as what is short may be anywhere."""
         wanted = fold(passage)
-        if len(wanted) < 12:
+        if len(wanted) < least:
             return None
         around = bisect_left(self._index, self.flow.index(near))
         start = self._nearest(wanted, around)
@@ -466,6 +479,19 @@ class _Finder:
 
     def settle(self, row: Row, document_id: Optional[int] = None) -> Row:
         """The same citation, with the place its passage has now, or none if the passage is not there any more."""
+        row = self.placed(row, document_id)
+        note = self.conn.execute("SELECT id FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
+        if row["quote_passage"] and not note and row["note_text"] and self.pages(row["document_id"] or 0):
+            number, _, text = row["note_text"].partition("] ")
+            same = self.conn.execute(
+                "SELECT id FROM notes WHERE document_id = ? AND number = ? ORDER BY substr(text, 1, 40) != ?, abs(marker_page - ?) LIMIT 1",
+                (row["document_id"], number.lstrip("["), text[:40], row["page_num"]),
+            ).fetchone()
+            row = {**row, "note_id": same["id"] if same else None}
+        return row
+
+    def placed(self, row: Row, document_id: Optional[int] = None) -> Row:
+        """The same, without looking at its note."""
         if not document_id:
             main = self.conn.execute("SELECT id FROM documents WHERE work_id = ? ORDER BY is_main DESC, id LIMIT 1", (row["citing_work_id"],)).fetchone()
             document_id = row["document_id"] if self.pages(row["document_id"] or 0) else main["id"] if main else 0
@@ -485,14 +511,6 @@ class _Finder:
                     start_page=start[0], start_pos=start[1], end_page=end[0], end_pos=end[1],
                     page_num=end[0], printed_page=pages[end[0] - 1].printed_at(end[1] - 1),
                 )
-        note = self.conn.execute("SELECT id FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
-        if not note and row["note_text"]:
-            number, _, text = row["note_text"].partition("] ")
-            same = self.conn.execute(
-                "SELECT id FROM notes WHERE document_id = ? AND number = ? ORDER BY substr(text, 1, 40) != ?, abs(marker_page - ?) LIMIT 1",
-                (document_id, number.lstrip("["), text[:40], row["page_num"]),
-            ).fetchone()
-            row = {**row, "note_id": same["id"] if same else None}
         return row
 
 
@@ -516,40 +534,95 @@ def how_alike(origin: Row, new: Row, claimed: Row) -> int:
 PASSAGE = ("document_id", "page_num", "printed_page", "start_page", "start_pos", "end_page", "end_pos", "quote_passage", "context_before", "context_after")
 
 
-def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Sequence[Page]) -> None:
-    """Called when the citations of a work have just been extracted again: gives precedence to the user's."""
+def _key(origin: Row, row: Row) -> Tuple[str, bool]:
+    """What an extracted citation is known by. A source and the work it is quoted in (`Carta de 1850, citada em …`) come from one reference, and only the first has a `via`."""
+    return json.dumps(origin, sort_keys=True), bool(row["via_source_id"])
+
+
+def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Sequence[Page], before: "Optional[carry.Before]" = None) -> List[Tuple[Row, Row]]:
+    """
+    Called when the citations of a work have just been extracted again: gives precedence to the user's. `before` is what there was, which tells where
+    each thing is now when only the text of the pages changed. Gives the citations that were taken to the new text so, as they were and as they are.
+    """
+    from app.services import carry  # which imports this module
+
     kept = [dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? AND review != ''", (work_id,))]
-    handled = kept + [r for e in edits_of(conn, work_id) for r in e["before"]]
-    if not handled:
-        return
+    edits = edits_of(conn, work_id)
+    handled = kept + [r for e in edits for r in e["before"]]
+    if not handled and not edits:
+        return []
     place = _Finder(conn, pages, document_id)
-    resized = {r["id"] for e in edits_of(conn, work_id) if e["action"] == "resize" for r in e["after"]}
-    lost: Dict[int, Row] = {}  # the user's whose passage is not in the text any more, though the reference may be
-    claims: Dict[str, Tuple[Row, Row]] = {}  # by origin, so that each claims a single citation
-    for n, row in enumerate(handled):
-        now = place.settle(row, document_id)
-        if n < len(kept) and now != row:
-            _write(conn, now)
-        if n < len(kept) and row["start_page"] and not now["start_page"] and row["id"] not in resized:
-            lost[row["id"]] = now
-        moved = now["page_num"] - row["page_num"] if now["start_page"] else 0
+    resized = {r["id"] for e in edits if e["action"] == "resize" for r in e["after"]}
+    over: Dict[Optional[int], Optional[carry.Carried]] = {}  # by the document each citation was read in
+
+    def settled(row: Row) -> Tuple[Row, Optional[carry.Carried]]:
+        if row["document_id"] not in over:
+            over[row["document_id"]] = carry.carried(conn, work_id, before, row["document_id"])
+        same = over[row["document_id"]]
+        return place.settle(same.row(row) if same else row, document_id), same
+
+    now: List[Row] = []
+    claims: Dict[Tuple[str, bool], Tuple[carry.Claim, Optional[carry.Carried]]] = {}  # by origin, so that each claims a single citation
+    for row in handled:
+        row_now, same = settled(row)
+        now.append(row_now)
+        moved = row_now["page_num"] - row["page_num"] if row_now["start_page"] else 0
         for origin in json.loads(row["origins_json"]):
-            claims.setdefault(json.dumps(origin, sort_keys=True), ({**origin, "page": origin["page"] + moved}, now))
+            if (key := _key(origin, row)) not in claims:
+                claims[key] = (same.claim(origin, row, row_now) if same else carry.Claim({**origin, "page": origin["page"] + moved}, row_now), same)
 
     fresh = {
-        r["id"]: json.loads(r["origins_json"])[0]
-        for r in conn.execute("SELECT id, origins_json FROM citation_events WHERE citing_work_id = ? AND review = '' AND origins_json != '[]'", (work_id,))
+        r["id"]: (json.loads(r["origins_json"])[0], dict(r))
+        for r in conn.execute("SELECT id, note_id, origins_json, via_source_id FROM citation_events WHERE citing_work_id = ? AND review = '' AND origins_json != '[]'", (work_id,))
     }
-    pairs = sorted(
-        (-likeness, abs(new["page"] - origin["page"]), abs(new["pos"] - origin["pos"]), event_id, key)
-        for key, (origin, row) in claims.items()
-        for event_id, new in fresh.items()
-        if abs(new["page"] - origin["page"]) <= 1 and (likeness := how_alike(origin, new, row))
-    )
-    for _, _, _, event_id, key in pairs:  # the surest first
-        if event_id in fresh and key in claims:
-            for row in [r for r in lost.values() if key in {json.dumps(o, sort_keys=True) for o in json.loads(r["origins_json"])}]:
-                here = conn.execute(f"SELECT {', '.join(PASSAGE)} FROM citation_events WHERE id = ?", (event_id,)).fetchone()
-                _write(conn, {**lost.pop(row["id"]), **dict(here)})
+    pairs = []
+    quoted = before.quoted if before else set()
+    for key, (claim, same) in claims.items():
+        for event_id, (new, event) in fresh.items():
+            via = bool(event["via_source_id"])
+            if key[1] != via and (key[0], via) in claims:  # the other one of the two is spoken for
+                continue
+            near = abs(new["page"] - claim.origin["page"])
+            likeness, common = same.likeness(claim, new, event) if same else (how_alike(claim.origin, new, claim.row) if near <= 1 else 0, 0.0)
+            if likeness:
+                pairs.append((-likeness, -common, key[1] != via and (key[1] or key[0] in quoted), near, abs(new["pos"] - claim.origin["pos"]), event_id, key))
+    found: Dict[Tuple[str, bool], Row] = {}  # the citation that each origin is of, as it was extracted now
+    for *_, event_id, key in sorted(pairs):  # the surest first
+        if event_id in fresh and key not in found:
+            found[key] = get(conn, event_id)
             conn.execute("DELETE FROM citation_events WHERE id = ?", (event_id,))
-            del fresh[event_id], claims[key]
+            del fresh[event_id]
+
+    def final(row: Row, row_now: Row, same: Optional[carry.Carried]) -> Row:
+        origins = {_key(o, row): o for o in json.loads(row["origins_json"])}
+        twin = next((found[key] for key in found if key in origins), None)
+        if twin and row["start_page"] and not row_now["start_page"] and row["id"] not in resized:  # the passage is not in the text any more, but the reference is
+            row_now = {**row_now, **{k: twin[k] for k in PASSAGE}}
+        if same:
+            if twin and not row_now["note_text"]:
+                row_now = {**row_now, "note_id": twin["note_id"], "note_text": twin["note_text"]}
+            new = [json.loads(found[k]["origins_json"])[0] if k in found else same.origin(claims[k][0] if k in claims else same.claim(o, row, row_now)) for k, o in origins.items()]
+            row_now = {**row_now, "origins_json": json.dumps([o for n, o in enumerate(new) if o not in new[:n]], ensure_ascii=False)}
+        return row_now
+
+    carried = []
+    for row, row_now in zip(kept, now):
+        last = final(row, row_now, over[row["document_id"]])
+        if last != row:
+            _write(conn, last)
+        if over[row["document_id"]] and row_now["start_page"]:
+            carried.append((row, last))
+
+    def rewritten(row: Row) -> Row:
+        """A row of an edit in the new text. One that nobody had touched is now what the program reads there."""
+        row_now, same = settled(row)
+        if not same:
+            return row
+        twin = next((found[key] for o in json.loads(row["origins_json"]) if (key := _key(o, row)) in found), None)
+        return {**twin, "id": row["id"]} if twin and not row["review"] else final(row, row_now, same)
+
+    for e in edits:
+        sides = [[rewritten(r) for r in e[side]] for side in ("before", "after")]
+        if sides != [e["before"], e["after"]]:
+            conn.execute("UPDATE citation_edits SET before_json = ?, after_json = ? WHERE id = ?", (*(json.dumps(rows, ensure_ascii=False) for rows in sides), e["id"]))
+    return carried

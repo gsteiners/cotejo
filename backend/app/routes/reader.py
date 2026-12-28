@@ -681,6 +681,17 @@ def set_comment(work_id: int, note_id: int, req: Comment) -> Dict[str, Any]:
     return _correct(lambda conn: checking.set_comment(conn, work_id, note_id, req.is_comment) or checking.within(conn, work_id))
 
 
+class Lost(BaseModel):
+    figures: List[int] = Field(default=[], max_length=1000)  # the ids of the areas
+    comments: List[Annotated[str, Field(max_length=200)]] = Field(default=[], max_length=1000)
+
+
+@router.post("/works/{work_id}/checking/forget")
+def forget_lost(work_id: int, req: Lost) -> Dict[str, Any]:
+    """The user does not want any more what they had said of a figure or a note that is not in the text now."""
+    return _correct(lambda conn: checking.forget(conn, work_id, req.figures, req.comments) or checking.within(conn, work_id))
+
+
 @router.get("/closed")
 def get_closed() -> Dict[int, Any]:
     with db_session() as conn:

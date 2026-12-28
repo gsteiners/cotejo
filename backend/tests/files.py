@@ -1,6 +1,7 @@
 """Small invented files to read: a PDF book with endnotes, an EPUB whose notes are links, and a chapter in .docx."""
 
 import io
+import re
 import struct
 import zipfile
 import zlib
@@ -76,6 +77,35 @@ def scanned(pdf: bytes, raised: float = 6, read: Callable[[str], str] = lambda t
             for s in spans:
                 text = "^" * len(s["text"]) if s["size"] <= raised and s["origin"][1] < 400 else read(s["text"])
                 copy.insert_text(s["origin"], text, fontsize=s["size"], render_mode=3)
+    return doc.tobytes()
+
+
+BAD = str.maketrans("aeionrtlsdmuvcp", "oceauvftzbwnrgq")
+
+
+def misread(word: str) -> str:
+    """What a very bad reading makes of a word: other letters, and hardly one in its place. The numbers, the capitals and the signs stay."""
+    return word.translate(BAD)
+
+
+def retold(pdf: bytes, read: Callable[[str], str] = misread) -> bytes:
+    """The same pages with what `read` makes of each word, written in the place of that word: as before the text of a scan was done again. Nothing is written for an empty one."""
+    doc = pymupdf.open()
+    for page in pymupdf.open(stream=pdf, filetype="pdf"):
+        copy = doc.new_page(width=page.rect.width, height=page.rect.height)
+        for block in page.get_text("rawdict")["blocks"]:
+            for line in block.get("lines", []):
+                for span in line["spans"]:
+                    for m in re.finditer(r"\S+", "".join(c["c"] for c in span["chars"])):
+                        first, last = span["chars"][m.start()], span["chars"][m.end() - 1]
+                        if said := read(m[0]):
+                            at = pymupdf.Point(first["origin"])
+                            up = line["dir"][1] < -0.5  # a line on its side, read upwards
+                            wide = (first["bbox"][3] - last["bbox"][1] if up else last["bbox"][2] - first["bbox"][0]) / pymupdf.get_text_length(said, fontsize=span["size"])
+                            copy.insert_text(at, said, fontsize=span["size"], rotate=90 if up else 0, morph=(at, pymupdf.Matrix(1, wide) if up else pymupdf.Matrix(wide, 1)))
+    toc = pymupdf.open(stream=pdf, filetype="pdf").get_toc()
+    if toc:
+        doc.set_toc(toc)
     return doc.tobytes()
 
 

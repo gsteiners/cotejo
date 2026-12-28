@@ -186,8 +186,25 @@ def _cited(source: Source, known: Optional[Known], event: Optional[Row]) -> Row:
     return said
 
 
+def _of_note(note: Row) -> str:
+    return f"{note['number']}|{_packed(note['text'])[:60]}|"
+
+
 def _dismissal(note: Row, cited: Row) -> str:
-    return f"{note['number']}|{_packed(note['text'])[:60]}|{_packed(cited['cited_author_name'])}|{_packed(cited['cited_title'])[:60]}"
+    return f"{_of_note(note)}{_packed(cited['cited_author_name'])}|{_packed(cited['cited_title'])[:60]}"
+
+
+def carry(conn: sqlite3.Connection, work_id: int, pairs: Sequence[Tuple[Row, Row]]) -> None:
+    """The text of the notes was done again: what the user dismissed in each is known by what it says now. `pairs` has each note as it was and as it is."""
+    dismissed = [r["key"] for r in conn.execute("SELECT key FROM ai_dismissed WHERE work_id = ?", (work_id,))]
+    if not dismissed:
+        return
+    for old, new in pairs:
+        before, after = _of_note(old), _of_note(new)
+        for key in dismissed if before != after else ():
+            if key.startswith(before):
+                conn.execute("DELETE FROM ai_dismissed WHERE work_id = ? AND key = ?", (work_id, key))
+                conn.execute("INSERT OR IGNORE INTO ai_dismissed (work_id, key) VALUES (?, ?)", (work_id, after + key[len(before):]))
 
 
 class _Opinions:
@@ -205,6 +222,11 @@ class _Opinions:
         self.rejected = [r for e in corrections.edits_of(conn, work_id) if e["action"] == "reject" for r in e["before"]]
         self.dismissed = {r["key"] for r in conn.execute("SELECT key FROM ai_dismissed WHERE work_id = ?", (work_id,))}
 
+    def _is_dismissed(self, note: Row, cited: Row) -> bool:
+        """Also when a letter of the name or of the title is another, as when the text of the note was done again."""
+        key, of_note = _dismissal(note, cited), _of_note(note)
+        return key in self.dismissed or any(k.startswith(of_note) and SequenceMatcher(None, k[len(of_note):], key[len(of_note):], autojunk=False).ratio() >= 0.85 for k in self.dismissed)
+
     def write(self, note: Row) -> None:
         self.conn.execute("DELETE FROM ai_opinions WHERE note_id = ?", (note["id"],))
         answer = self.conn.execute("SELECT answer FROM ai_answers WHERE key = ?", (key_of(note["text"]),)).fetchone()
@@ -220,7 +242,7 @@ class _Opinions:
             cited = _cited(o.source, o.known, event) if o.source and o.kind in ("fix", "add") else {}
             if o.kind == "fix" and event and all(event[k] == cited[k] for k in ("cited_author_name", "cited_title", "cited_year", "cited_kind")):
                 o.kind, cited = "agrees", {}
-            if o.kind == "add" and o.source and (any(_agrees(r, o.source) for r in refused) or _dismissal(note, cited) in self.dismissed):
+            if o.kind == "add" and o.source and (any(_agrees(r, o.source) for r in refused) or self._is_dismissed(note, cited)):
                 continue
             insert_row(self.conn, "ai_opinions", {
                 "work_id": self.work_id, "note_id": note["id"], "event_id": o.event_id, "kind": o.kind,

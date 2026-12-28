@@ -8,7 +8,7 @@ import { Dialog, ErrorNote } from '../ui';
 export const dayOf = (at: string) => at.slice(0, 10).split('-').reverse().join('/');
 
 /** What is missing for a work to be closed, each with the way to deal with it. */
-export function ClosingDialog({ checking, unchecked, busy, error, onSequence, onCheck, onBare, onClosed, onClose }: {
+export function ClosingDialog({ checking, unchecked, busy, error, onSequence, onCheck, onBare, onList, onClosed, onClose }: {
   checking: Checking;
   /** The citations out of the coded highlights that nobody checked, and that do not have to be. */
   unchecked: number;
@@ -17,10 +17,13 @@ export function ClosingDialog({ checking, unchecked, busy, error, onSequence, on
   onSequence: () => void;
   onCheck: () => void;
   onBare: () => void;
+  /** To the list of the panel, which has what was left without a place. */
+  onList: () => void;
   onClosed: (closed: boolean) => void;
   onClose: () => void;
 }) {
   const { closing: c, notes, unplaced } = checking;
+  const lost = checking.lost.figures.length + checking.lost.comments.length;
   const bare = notes.filter((n) => !n.is_comment).length;
   const left = c.uncoded.length + c.pending.length + c.unsent + (c.reading ? 1 : 0);
   const isClosed = !!c.closed_at && !c.reopened;
@@ -39,12 +42,13 @@ export function ClosingDialog({ checking, unchecked, busy, error, onSequence, on
         </ul>
       )}
       {!left && !isClosed && <p className="mt-4">{tr`Não falta nada.`}</p>}
-      {(bare > 0 || unplaced.length > 0) && (
+      {(bare > 0 || unplaced.length > 0 || lost > 0) && (
         <>
           <h3 className="font-semibold mt-4 mb-1">{tr`Vale olhar, mas não impede de fechar`}</h3>
           <ul className="divide-y divide-line">
             {bare > 0 && <Item action={tr`Ver as notas`} onGo={onBare}>{tr`${times(bare, tr`nota chamada`, tr`notas chamadas`)} nos seus destaques, sem nenhuma citação reconhecida.`}</Item>}
             {unplaced.length > 0 && <Item>{tr`${times(unplaced.length, tr`destaque não foi encontrado`, tr`destaques não foram encontrados`)} no texto de onde vêm as citações, e não sei quais estão ${unplaced.length === 1 ? tr`nele` : tr`neles`}.`}</Item>}
+            {lost > 0 && <Item action={tr`Ver no painel`} onGo={onList}>{tr`${times(lost, tr`ajuste seu ficou sem lugar no texto`, tr`ajustes seus ficaram sem lugar no texto`)}, que mudou.`}</Item>}
           </ul>
         </>
       )}

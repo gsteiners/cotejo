@@ -21,6 +21,7 @@ import { UsedIn, useDrawings } from '../reader/Drawings';
 import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
 import { MarkLink, linkIn, markLink } from '../reader/links';
+import { LostThings } from '../reader/Lost';
 import { ALL_MARKS, DeleteDialog, HighlightList, JoinDialog, MarkFilter, NO_CODE, TO_REVIEW, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
@@ -764,6 +765,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   });
 
   const [closing, setClosing] = useState(false);
+  const forgetLost = (figures: number[], comments: string[]) => run(async () => settleChecking(await api.forgetLost(work.id, figures, comments)));
   const setClosed = (closed: boolean) => run(async () => { settleChecking(await api.setClosed(work.id, closed)); if (closed) setClosing(false); });
 
   // What only the model saw. The suggestions of a note are made again when it changes, so the next one is known by what it says.
@@ -1163,6 +1165,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           ) : !creating && (
             <>
               <ErrorNote>{error}</ErrorNote>
+              {checking && <LostThings lost={checking.lost} busy={busy} onPage={(p) => leap(p, null)} onForget={forgetLost} />}
               {note && (
                 <div className={`p-3 border-b border-line overflow-y-auto shrink-0 ${fromNote === note.id ? 'max-h-[75%]' : 'max-h-48'}`}>
                   <p className="text-xs text-muted mb-1">{tr`Nota ${note.number === '?' ? tr`sem número legível` : note.number}. Nenhuma citação foi lida nela.`}</p>
@@ -1228,7 +1231,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
       {closing && checking && (
         <ClosingDialog checking={checking} unchecked={work.citations.filter((c) => !c.review).length - checking.closing.pending.length} busy={busy} error={error} onClose={() => setClosing(false)} onClosed={setClosed}
           onSequence={() => { setClosing(false); setPanel(true); setQ(''); setTab('highlights'); startSequence(highlights.filter((h) => checking.closing.uncoded.includes(h.id))); }}
-          onCheck={() => startReview('coded')} onBare={() => { setClosing(false); setPanel(true); setTab('bare'); selectBare(null, 'stay'); }} />
+          onCheck={() => startReview('coded')} onBare={() => { setClosing(false); setPanel(true); setTab('bare'); selectBare(null, 'stay'); }} onList={() => { setClosing(false); setPanel(true); select(null, 'stay'); }} />
       )}
 
       {rereading && file && (

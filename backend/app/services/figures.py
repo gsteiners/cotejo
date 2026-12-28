@@ -13,13 +13,16 @@ figure. Without a caption that the program knows, it is the passage that stands 
 
 The same may be said in the tablet (`take`), which says it by the caption, as the ids of citations change. Of the two sides the last word counts, so
 `figure_dates` has when each caption was last spoken of.
+
+A caption is known by its text, so when only the text of a scan was done again both tables are rewritten with what it says now (`carry`). What is of
+a caption that is not in the text any more is kept, and `lost` gives it.
 """
 
 import json
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from app.services import epub_pictures, held, highlights, pdf_pictures, reviewing
 from app.services.documents import resolve_document
@@ -214,7 +217,12 @@ def _place(conn: sqlite3.Connection, item: str) -> Tuple[sqlite3.Row, Position, 
 
 
 def _text(conn: sqlite3.Connection, document_id: int, start: Position, end: Position) -> str:
-    return "\n".join(p.text[slice(*_on(p, start, end))] for p in load_pages(conn, document_id, start[0], end[0]))
+    return _written(load_pages(conn, document_id, start[0], end[0]), start, end)
+
+
+def _written(pages: Sequence[Page], start: Position, end: Position) -> str:
+    """The text between two places, as `figure_areas` keeps it. `pages` are those it is in."""
+    return "\n".join(p.text[slice(*_on(p, start, end))] for p in pages)
 
 
 def _areas(conn: sqlite3.Connection, document_id: int, near: Iterable[int]) -> List[Dict[str, Any]]:
@@ -241,11 +249,72 @@ def _moved(conn: sqlite3.Connection, document_id: int, rows: Sequence[sqlite3.Ro
 
 def _located(conn: sqlite3.Connection, document_id: int, start: Position, end: Position, text: str) -> Optional[Tuple[Position, Position]]:
     """Where a caption is now: a new file in the place of the old one may have it a little off."""
-    if _text(conn, document_id, start, end) == text:
+    return _seek(load_pages(conn, document_id, start[0], end[0]), start, end, text)
+
+
+def _seek(pages: Sequence[Page], start: Position, end: Position, text: str) -> Optional[Tuple[Position, Position]]:
+    if _written(pages, start, end) == text:
         return start, end
-    page = next(iter(load_pages(conn, document_id, start[0], start[0])), None)
-    at = page.text.find(text) if page and start[0] == end[0] else -1
+    at = pages[0].text.find(text) if pages and start[0] == end[0] else -1
     return ((start[0], at), (start[0], at + len(text))) if at >= 0 else None
+
+
+def carry(conn: sqlite3.Connection, document_id: int, old: Sequence[Page], new: Sequence[Page], place: Callable[[Position, Position], Optional[Tuple[Position, Position]]]) -> None:
+    """
+    Takes what the user said of the figures of a scan to its new text, in which `place` says where a passage of the old one is. A caption goes to the one
+    that the program finds there, letter by letter, or its own figure would be shown beside the one the user drew.
+    """
+    known: Dict[Tuple[Tuple[Position, Position], str], Tuple[Position, Position, int]] = {}
+    areas, said = ([dict(r) for r in conn.execute(f"SELECT * FROM {table} WHERE document_id = ? ORDER BY id", (document_id,))] for table in ("figure_areas", "figure_dates"))
+    for row in [*areas, *said]:  # the areas first, as they say whether it is a caption
+        key = _span(row), row["text"]
+        if key in known:
+            continue
+        there = _seek(old[row["start_page"] - 1:row["end_page"]], *key[0], row["text"])
+        now = place(*there) if there else None
+        if not now:
+            continue
+        (first, a), (last, b) = now
+        labelled = row.get("labelled", 0)
+        for x, y in pdf_pictures.captions(new[first - 1]) if first == last else ():
+            if 2 * (min(b, y) - max(a, x)) > (min if labelled else max)(b - a, y - x):
+                a, b, labelled = x, y, 1
+                break
+        known[key] = (first, a), (last, b), labelled
+    for row in areas:
+        if now := known.get((_span(row), row["text"])):
+            conn.execute(
+                "UPDATE figure_areas SET start_page = ?, start_pos = ?, end_page = ?, end_pos = ?, text = ?, labelled = ? WHERE id = ?",
+                (*now[0], *now[1], _written(new[now[0][0] - 1:now[1][0]], now[0], now[1]), now[2], row["id"]),
+            )
+    last_said: Dict[Tuple[Position, Position], str] = {}
+    for row in said:  # of one caption only the last word stays: what was a passage and what was a caption may be the same now
+        if now := known.get((_span(row), row["text"])):
+            conn.execute("DELETE FROM figure_dates WHERE id = ?", (row["id"],))
+            last_said[now[:2]] = max(row["at"], last_said.get(now[:2], ""))
+    conn.executemany(
+        "INSERT INTO figure_dates (document_id, start_page, start_pos, end_page, end_pos, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(document_id, *start, *end, _written(new[start[0] - 1:end[0]], start, end), at) for (start, end), at in last_said.items()],
+    )
+
+
+def lost(conn: sqlite3.Connection, work_id: int) -> List[Dict[str, Any]]:
+    """What the user drew for captions that are not in the text of their page any more: one for each caption, with the ids of its areas and the page of the first."""
+    found: Dict[Tuple[int, Tuple[Position, Position], str], Dict[str, Any]] = {}
+    for doc in conn.execute("SELECT id FROM documents WHERE work_id = ? AND status = 'read'", (work_id,)).fetchall():
+        for area, placed in _moved(conn, doc["id"], conn.execute("SELECT * FROM figure_areas WHERE document_id = ? ORDER BY id", (doc["id"],)).fetchall()):
+            if not placed:
+                one = found.setdefault((doc["id"], _span(area), area["text"]), {"ids": [], "page": area["page_num"], "text": " ".join(area["text"].split())[:200], "drawn": bool(area["box_json"])})
+                one["ids"].append(area["id"])
+    return list(found.values())
+
+
+def forget(conn: sqlite3.Connection, work_id: int, ids: Sequence[int]) -> None:
+    """The user does not want what `lost` gave. It is said now, as whatever is said of a caption, for the tablet not to bring it back."""
+    rows = [dict(r) for r in conn.execute("SELECT f.* FROM figure_areas f JOIN documents d ON d.id = f.document_id WHERE d.work_id = ? AND f.id IN (SELECT value FROM json_each(?))", (work_id, json.dumps(ids)))]
+    conn.executemany("DELETE FROM figure_areas WHERE id = ?", [(r["id"],) for r in rows])
+    for document_id, (start, end), text in {(r["document_id"], _span(r), r["text"]) for r in rows}:
+        _date(conn, document_id, start, end, text, reviewing.moment())
 
 
 def _common(pages: Dict[int, Page], start: Position, end: Position, first: Position, last: Position) -> int:

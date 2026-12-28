@@ -124,6 +124,7 @@ def note_made(conn: sqlite3.Connection, key: str) -> None:
 def note_moved(conn: sqlite3.Connection, key: str, to: str) -> None:
     """A highlight goes on with another key."""
     conn.execute("INSERT OR REPLACE INTO highlight_reviews (zotero_key, added_at, old, kept, kept_at) SELECT ?, added_at, old, kept, kept_at FROM highlight_reviews WHERE zotero_key = ?", (to, key))
+    conn.execute("INSERT OR REPLACE INTO highlight_texts (zotero_key, said, file_text, edited) SELECT ?, said, file_text, edited FROM highlight_texts WHERE zotero_key = ?", (to, key))
 
 
 def same_place(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:

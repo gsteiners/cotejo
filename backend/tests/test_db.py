@@ -101,6 +101,16 @@ class TestMigrations(unittest.TestCase):
             self.assertEqual([r[0] for r in conn.execute("SELECT key FROM boards")], keys)
         self.assertEqual((len(set(keys)), {len(k) for k in keys}), (2, {32}))
 
+    def test_deleting_a_source_does_not_go_through_all_the_citations(self):
+        self._old_database("")
+        db.init_db()
+        with db.db_session() as conn:
+            columns = [r["from"] for r in conn.execute("PRAGMA foreign_key_list(citation_events)") if r["table"] == "cited_sources"]
+            self.assertEqual(sorted(columns), ["cited_source_id", "via_source_id"])
+            for column in columns:
+                plan = " ".join(r["detail"] for r in conn.execute(f"EXPLAIN QUERY PLAN SELECT id FROM citation_events WHERE {column} = 1"))
+                self.assertIn("USING", plan, column)
+
     def test_unused_tables_go_only_when_empty(self):
         self._old_database("")
         conn = sqlite3.connect(self.dir / "t.db")

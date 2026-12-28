@@ -1,6 +1,7 @@
 """Checking while reading: of the citations of a book, only those in what the user highlighted need to be checked.
 
   within       the citations in each highlight, and the notes called inside it where none was read
+  lost         what the user said of a figure or of a note that is not in the text any more
   left, close  what is missing for a work to be closed: highlights without a code that the user did not say to keep so, citations not checked in those that
                have one, and changes that Zotero has not received
   cited        the works most cited in the library, with the ways each was written, to correct in all the works at once
@@ -15,11 +16,12 @@ that, because finding them again in every closed work would take too long for a 
 import hashlib
 import json
 import sqlite3
+from collections import defaultdict
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple
 
 from app.language import say
-from app.services import bridge, corrections, held, highlights, reviewing
+from app.services import bridge, corrections, figures, held, highlights, reviewing
 from app.services.citations.identify import Index
 from app.services.codebook import is_code, key_of
 from app.services.corrections import CorrectionError, fold
@@ -59,7 +61,7 @@ def _comments(conn: sqlite3.Connection, work_id: int) -> Set[str]:
 def within(conn: sqlite3.Connection, work_id: int) -> Row:
     """
     What there is to check in the highlights of a work: `marks` has, by highlight, the ids of its `citations` and of the
-    notes `missed`; `notes`, those notes; and `closing`, what is missing to close the work.
+    notes `missed`; `notes`, those notes; `lost`, what has no place any more; and `closing`, what is missing to close the work.
     """
     marks, doc = _marks(conn, work_id), held.main(conn, work_id)
     places = held.places(conn, doc, marks) if doc and marks else {}
@@ -73,8 +75,37 @@ def within(conn: sqlite3.Connection, work_id: int) -> Row:
             {**{k: n[k] for k in ("id", "number", "text", "marker_page", "marker_start")}, "is_comment": _note_key(n["number"], n["text"]) in comments}
             for n in sorted(notes.values(), key=lambda n: (n["marker_page"], n["marker_start"]))
         ],
+        "lost": lost(conn, work_id),
         "closing": {**_left(conn, work_id, marks, inside), **closed(conn, [work_id]).get(work_id, {"closed_at": "", "reopened": ""})},
     }
+
+
+def carry(conn: sqlite3.Connection, work_id: int, pairs: Sequence[Tuple[Row, Row]]) -> None:
+    """The text of the notes was done again: those that the user said are only comments are known by what they say now. `pairs` has each as it was and as it is."""
+    now: Dict[str, Set[str]] = defaultdict(set)
+    for old, new in pairs:
+        now[_note_key(old["number"], old["text"])].add(_note_key(new["number"], new["text"]))
+    known = {r["key"] for r in conn.execute("SELECT key FROM comment_notes WHERE work_id = ?", (work_id,))}
+    keys = {k for key in known for k in now.get(key, {key})}
+    conn.executemany("DELETE FROM comment_notes WHERE work_id = ? AND key = ?", [(work_id, k) for k in known - keys])
+    conn.executemany("INSERT INTO comment_notes (work_id, key) VALUES (?, ?)", [(work_id, k) for k in keys - known])
+
+
+def lost(conn: sqlite3.Connection, work_id: int) -> Row:
+    """
+    What the user said of things that are not in the text any more, as after a file was changed for another: figures that they drew, and notes that they said
+    are only comments. It is kept until they see to it. The citations without a place are not here, as they are among the others.
+    """
+    keys = {r["key"] for r in conn.execute("SELECT key FROM comment_notes WHERE work_id = ?", (work_id,))}
+    notes = conn.execute("SELECT n.number, n.text FROM notes n JOIN documents d ON d.id = n.document_id WHERE d.work_id = ?", (work_id,)).fetchall() if keys else []
+    here = {_note_key(n["number"], n["text"]) for n in notes}
+    return {"figures": figures.lost(conn, work_id), "comments": sorted(({"key": k, "number": k.partition("|")[0]} for k in keys - here), key=lambda c: c["key"]) if notes else []}
+
+
+def forget(conn: sqlite3.Connection, work_id: int, figure_ids: Sequence[int], comments: Sequence[str]) -> None:
+    """What `lost` gave, and the user does not want any more."""
+    figures.forget(conn, work_id, figure_ids)
+    conn.executemany("DELETE FROM comment_notes WHERE work_id = ? AND key = ?", [(work_id, key) for key in comments])
 
 
 def set_comment(conn: sqlite3.Connection, work_id: int, note_id: int, is_comment: bool) -> None:
@@ -112,7 +143,7 @@ def _look(mark: sqlite3.Row) -> str:
     return _seal(mark["kind"], mark["color"], mark["text"], mark["comment"])
 
 
-def _said(c: sqlite3.Row) -> str:
+def _said(c: Mapping[str, Any]) -> str:
     """What the user checked in a citation. Which work it is of the library is left out, as it may be found later."""
     return _seal(c["cited_kind"], c["cited_author_name"], c["cited_title"], c["cited_year"], c["stance"], c["engagement_depth"], c["quote_passage"])
 
@@ -172,12 +203,18 @@ def _update(conn: sqlite3.Connection, work_id: int, state: Row) -> None:
     conn.execute("UPDATE closings SET state_json = ? WHERE work_id = ?", (json.dumps(state, ensure_ascii=False), work_id))
 
 
-def after_reading(conn: sqlite3.Connection, work_id: int) -> None:
-    """The text of a work was read again: the highlights of a closed one may be in other places of it, or in another file."""
+def after_reading(conn: sqlite3.Connection, work_id: int, carried: Sequence[Tuple[Row, Row]] = ()) -> None:
+    """
+    The text of a work was read again: the highlights of a closed one may be in other places of it, or in another file. `carried` has the citations whose
+    passage says something else only because the text was done again, as they were and as they are: that does not open the work.
+    """
     row = conn.execute("SELECT state_json FROM closings WHERE work_id = ?", (work_id,)).fetchone()
     doc = held.main(conn, work_id)
     if row and doc:
         state = json.loads(row[0])
+        for old, new in carried:
+            if state["cited"].get(str(old["id"])) == _said(old):
+                state["cited"][str(old["id"])] = _said(new)
         _update(conn, work_id, {**state, "document": doc["id"], "places": held.places(conn, doc, [m for m in _marks(conn, work_id) if state["codes"].get(m["zotero_key"])])})
 
 

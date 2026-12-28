@@ -237,6 +237,14 @@ CREATE TABLE IF NOT EXISTS highlight_reviews (
     kept INTEGER DEFAULT 0 -- the user went over it and left it as it is; a migration adds `kept_at`, when that was last said, in UTC as the tablet writes it
 );
 
+-- The highlights whose text in Zotero is not that of the file they are in, since the text of the file was done again (`carry.note_texts`)
+CREATE TABLE IF NOT EXISTS highlight_texts (
+    zotero_key TEXT PRIMARY KEY,
+    said TEXT NOT NULL, -- the text in Zotero at that moment: if it is another now, this says nothing of it
+    file_text TEXT NOT NULL, -- what the old file said there
+    edited INTEGER NOT NULL -- 1 when the two were not the same: somebody changed it by hand, or Zotero had it from another file
+);
+
 -- Where the figure of a caption is in a PDF, when the user said so: see services/figures.py. One that goes on in another page has a row for each part.
 CREATE TABLE IF NOT EXISTS figure_areas (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -861,6 +869,11 @@ def _m18_boards_have_a_key(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE UNIQUE INDEX idx_boards_key ON boards(key)")
 
 
+def _m19_index_of_where_a_source_was_read(conn: sqlite3.Connection) -> None:
+    """For each source deleted, SQLite looks for the citations that point to it: without this index it went through all of them, and a reading that changed many took a minute."""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_ce_via_source ON citation_events(via_source_id)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -880,6 +893,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m16_when_a_highlight_was_kept,
     _m17_reading_notes_have_a_tag,
     _m18_boards_have_a_key,
+    _m19_index_of_where_a_source_was_read,
 ]
 
 

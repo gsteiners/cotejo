@@ -15,7 +15,7 @@ points of the page as it is seen, as those of its words.
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 import numpy as np
 
@@ -302,21 +302,39 @@ def _room(size: Tuple[float, float], lines: Sequence[_Line], body: Sequence[bool
     return left, top + 1, right, bottom - 1
 
 
-def _find(file: Path, page: Page) -> List[Dict[str, Any]]:
-    scale = min(1.0, TALL / max(page.width, page.height, 1))
+def _read(page: Page, scale: float) -> Iterator[Tuple[int, List[_Line], List[_Line], List[bool], List[_Caption]]]:
+    """The captions of a page, by how they are read: its lines as they are and in the page turned, which of them are text, and the captions."""
     seen = (page.width * scale, page.height * scale)
     every = _lines(page, scale)
-    turns = {li.turn for li in every if LABEL_RE.match(page.text, li.start, li.end)}
-    found: List[Dict[str, Any]] = []
-    images = [_scaled(i, scale) for i in pdf.images_on(file, page.num)] if turns else []
-    marks: Optional[np.ndarray] = None
-    for turn in sorted(turns):
-        size = seen[::-1] if turn else seen
+    for turn in sorted({li.turn for li in every if LABEL_RE.match(page.text, li.start, li.end)}):
         lines = [li._replace(box=_turned(li.box, turn, *seen), turn=0 if li.turn == turn else li.turn or 9) for li in every]
-        body = _bodies(page, every, lines, size, seen[1])
-        captions = _captions(page, lines, body)
-        if len(captions) > MANY and sum(bool(LISTED_RE.search(page.text[c.start:c.end])) for c in captions) > 0.5 * len(captions):
-            continue
+        body = _bodies(page, every, lines, seen[::-1] if turn else seen, seen[1])
+        found = _captions(page, lines, body)
+        if len(found) <= MANY or sum(bool(LISTED_RE.search(page.text[c.start:c.end])) for c in found) <= 0.5 * len(found):
+            yield turn, every, lines, body, found
+
+
+def _scale(page: Page) -> float:
+    return min(1.0, TALL / max(page.width, page.height, 1))
+
+
+def captions(page: Page) -> List[Tuple[int, int]]:
+    """Where the captions of figures are in the text of a page, without looking at the file: those of `pictures`, and of figures that it does not find."""
+    if not labels(page):
+        return []
+    return [(c.start, c.end) for *_, some in _read(page, _scale(page)) for c in some if not TABLE_RE.match(page.text, c.start)]
+
+
+def _find(file: Path, page: Page) -> List[Dict[str, Any]]:
+    scale = _scale(page)
+    seen = (page.width * scale, page.height * scale)
+    found: List[Dict[str, Any]] = []
+    images: Optional[List[Box]] = None
+    marks: Optional[np.ndarray] = None
+    for turn, every, lines, body, captions in _read(page, scale):
+        size = seen[::-1] if turn else seen
+        if images is None:
+            images = [_scaled(i, scale) for i in pdf.images_on(file, page.num)]
         here = _whole([b for b in (_turned(i, turn, *seen) for i in images) if not any(_over(b, c.box) for c in captions)])
         boxes = [_of_file(c, captions, here) for c in captions]
         left = [n for n, c in enumerate(captions) if not boxes[n] and not TABLE_RE.match(page.text, c.start)]

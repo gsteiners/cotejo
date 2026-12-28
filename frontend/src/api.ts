@@ -162,6 +162,7 @@ export const api = {
   createFromNote: (note: number, body: Partial<Cited>) => call<Correction>(`/api/notes/${note}/citations`, 'POST', body),
   checking: (work: number) => call<Checking>(`/api/works/${work}/checking`),
   sayComment: (work: number, note: number, is_comment: boolean) => call<Checking>(`/api/works/${work}/notes/${note}/comment`, 'PUT', { is_comment }),
+  forgetLost: (work: number, figures: number[], comments: string[]) => call<Checking>(`/api/works/${work}/checking/forget`, 'POST', { figures, comments }),
   setClosed: (work: number, closed: boolean) => call<Checking>(`/api/works/${work}/closed`, 'PUT', { closed }),
   /** The works that were closed, by id. */
   closed: () => call<Record<number, Closed>>('/api/closed'),
