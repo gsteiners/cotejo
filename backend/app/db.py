@@ -379,6 +379,15 @@ CREATE TABLE IF NOT EXISTS board_versions (
     UNIQUE (board_id, revision)
 );
 
+-- What was told of each board to the devices, and heard of them: see services/board_sync.py.
+CREATE TABLE IF NOT EXISTS board_shares (
+    key TEXT PRIMARY KEY, -- of `boards`, where it may not be any more
+    versions BLOB NOT NULL, -- the newest, and those from which somebody may have gone on, as in the files of Koofr (services/board_share.py)
+    revision TEXT NOT NULL, -- that of the file in the vault then
+    stem TEXT NOT NULL, -- and its name
+    deleted INTEGER NOT NULL DEFAULT 0 -- the file was not in the vault any more
+);
+
 -- Every change the user made to a highlight, to undo it.
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.services import highlights, tablet, tablet_requests
+from app.services.obsidian import ObsidianError
 
 router = APIRouter(prefix="/api/tablet", tags=["tablet"])
 
@@ -45,6 +46,34 @@ def start(req: Task) -> Dict[str, Any]:
     try:
         return tablet.start(req.action, req.works)
     except tablet.TabletError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+# --------------------------------------------------------------------------- the boards
+
+
+class Fate(BaseModel):
+    keep: bool
+
+
+@router.get("/boards")
+def get_boards() -> Dict[str, Any]:
+    return tablet.boards()
+
+
+@router.post("/boards")
+def sync_boards() -> Dict[str, Any]:
+    try:
+        return tablet.sync_boards()
+    except (tablet.TabletError, ObsidianError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/boards/{key}")
+def choose_board(key: str, req: Fate) -> Dict[str, Any]:
+    try:
+        return tablet.choose_board(key, req.keep)
+    except (tablet.TabletError, ObsidianError) as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 

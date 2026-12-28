@@ -7,6 +7,8 @@ in another process, and it keeps the password of Koofr, which never comes here.
   status   the works that may go, and how each one is; it asks nobody, and says what was known the last time
   look     asks Koofr, and so the tablet
   start    sends works, sends again what changed, or takes works away from Koofr, in the background; `progress` follows it
+  boards   the boards of the user, which go and come beside the books: `board_sync.py` joins them with the vault, from a copy of what is in
+           Koofr (`data/quadros`). `look` only brings that copy; `sync_boards` and `choose_board`, on the user's click, write in the vault
   asked    the corrections that the user asked for in the tablet, which come from Koofr with the rest, or from a file (`bring`):
            `tablet_requests.py` deals with them
 
@@ -22,10 +24,10 @@ import sys
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.db import DATA_DIR, ROOT_DIR, db_session
-from app.services import reviewing, tablet_requests
+from app.services import board_sync, obsidian, reviewing, tablet_requests
 from app.services.documents import size_of
 
 log = logging.getLogger(__name__)
@@ -168,9 +170,51 @@ def look() -> None:
     if not _lock.acquire(blocking=False):
         return
     try:
-        _keep(_run(["look"], lambda said: None))
+        with db_session() as conn:
+            drawing = bool(obsidian.chosen(conn))
+        _keep(_run(["look", *([str(_folder())] if drawing else [])], lambda said: None))
     finally:
         _lock.release()
+
+
+# --------------------------------------------------------------------------- the boards
+
+
+def _folder() -> Path:
+    return KNOWN.with_name("quadros")
+
+
+def boards() -> Row:
+    with db_session() as conn:
+        return board_sync.status(conn, _folder())
+
+
+def _boards(work: Callable[[sqlite3.Connection], Any]) -> Tuple[Any, str]:
+    """Does it in the vault, and sends what waits then. Gives also why it did not go: what is in the vault is there all the same, and it goes the next time."""
+    if not _lock.acquire(timeout=30):
+        raise TabletError("Já há livros sendo enviados. Espere terminar.")
+    try:
+        with db_session() as conn:
+            done = work(conn)
+        if any((_folder() / board_sync.OUT).glob("*.stacks")):
+            _run(["boards", str(_folder())], lambda said: None)
+        return done, ""
+    except TabletError as e:
+        return done, str(e)
+    finally:
+        _lock.release()
+
+
+def sync_boards() -> Row:
+    if not boards()["ready"]:
+        return {"made": 0, "changed": 0, "failed": [], "error": "", **boards()}
+    done, error = _boards(lambda conn: board_sync.sync(conn, _folder()))
+    return {**done, "error": error, **boards()}
+
+
+def choose_board(key: str, keep: bool) -> Row:
+    _, error = _boards(lambda conn: board_sync.choose(conn, _folder(), key, keep))
+    return {"error": error, **boards()}
 
 
 def start(action: str, works: Sequence[int]) -> Row:

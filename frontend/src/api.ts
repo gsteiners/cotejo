@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -171,6 +171,10 @@ export const api = {
   lookTablet: () => call<Tablet>('/api/tablet/look', 'POST'),
   tabletProgress: () => call<TabletProgress>('/api/tablet/progress'),
   startTablet: (action: TabletAction, works: number[]) => call<TabletProgress>('/api/tablet', 'POST', { action, works }),
+  tabletBoards: () => call<SharedBoards>('/api/tablet/boards'),
+  /** Writes in the vault: only on the user's click. */
+  syncTabletBoards: () => call<SharedBoards>('/api/tablet/boards', 'POST'),
+  chooseTabletBoard: (key: string, keep: boolean) => call<SharedBoards>(`/api/tablet/boards/${key}`, 'POST', { keep }),
   tabletRequests: () => call<Asked>('/api/tablet/requests'),
   bringTabletRequests: (said: object) => call<Asked>('/api/tablet/requests', 'POST', said),
   applyTabletRequests: () => call<Asked>('/api/tablet/requests/apply', 'POST'),

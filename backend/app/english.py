@@ -474,6 +474,11 @@ ENGLISH: Dict[str, str] = {
     "Não encontrei este projeto. Escreva o caminho inteiro de um arquivo .mqda ou .mx24.": "I could not find this project. Write the whole path of an .mqda or .mx24 file.",
     "Falta a subpasta {} desta exportação, que diz de que código é cada trecho. Exporte de novo.": "The subfolder {} of this export is missing, which says what code each passage has. Export again.",
 
+    # the boards that go to the tablet
+    "O quadro “{}” tem um texto que não pode ser gravado em um arquivo.": "The board “{}” has a text that cannot be written in a file.",
+    "Este quadro mudou de novo. Veja como ele está agora.": "This board changed again. See how it is now.",
+    "Um aparelho guardou este quadro com uma versão mais nova do leitor. Atualize o Cotejo.": "A device kept this board with a newer version of the reader. Update Cotejo.",
+
     # the tablet; the last ones are said by the program of `cotejo-android`
     "Falta a senha de aplicativo do Koofr. Na pasta cotejo-android, rode `bun run koofr 20` uma vez.": "The Koofr app password is missing. In the cotejo-android folder, run `bun run koofr 20` once.",
     "Não encontrei a pasta cotejo-android, ao lado da pasta do Cotejo. É o programa que prepara os livros para o tablet.": "I could not find the cotejo-android folder, beside Cotejo's folder. It is the program that prepares the books for the tablet.",
@@ -490,6 +495,7 @@ ENGLISH: Dict[str, str] = {
     "O leitor do tablet é de outra versão. Atualize-o, ou este programa.": "The reader in the tablet is of another version. Update it, or this program.",
     "A lista de livros não chegou inteira ao Koofr. Tente de novo.": "The list of books did not reach Koofr whole. Try again.",
     "“{}” não chegou inteiro ao Koofr. Tente de novo.": "“{}” did not reach Koofr whole. Try again.",
+    "Um quadro não chegou inteiro ao Koofr. Tente de novo.": "A board did not reach Koofr whole. Try again.",
     "Esta obra não está no Koofr.": "This work is not in Koofr.",
     "A conexão com o Koofr caiu: {}": "The connection with Koofr dropped: {}",
 }

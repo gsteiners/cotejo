@@ -7,6 +7,7 @@ elements, whose ids nobody else gives (`_where`).
   every   those there are, the last changed first
   make    a new one, empty or, when the file of another changed on both sides, with what was drawn here (`copy`)
   read    what is in the file, and its `revision`, the digest of it
+  born    one that was made in a device, or that comes back (`board_sync.py`)
   save    writes it, to the letter. If the file is not the one that was read, as it was changed in Obsidian, the two are joined (`board_merge.py`)
 
 What is drawn is of the page (`frontend/src/board`): here it is a text that must be a drawing.
@@ -161,6 +162,37 @@ def _taken(vault: Path) -> Set[str]:
     return {name.lower().removesuffix(".md") for _, _, names in obsidian._walk(vault) for name in names}
 
 
+def _named(name: str) -> str:
+    return " ".join(re.sub(r'[\\/:*?"<>|#^\[\]\x00-\x1f]', " ", name).split())[:LONGEST_NAME].strip(" .")
+
+
+def born(conn: sqlite3.Connection, name: str, text: str, key: str) -> Path:
+    """The file of a board that has its key already. If the vault has a drawing with its name, it gets a number."""
+    folder, vault = obsidian._folder(conn)
+    taken, name = _taken(vault), _named(name) or language.of("Quadro", "Board")
+    name = next(n for n in (name, *(f"{name} ({i})" for i in range(2, 10000))) if f"{n}{SUFFIX}".lower() not in taken)
+    file, drawn = folder / f"{name}{SUFFIX}", _checked(text)
+    obsidian._put(file, text.encode("utf-8"), None)
+    conn.execute("DELETE FROM boards WHERE file = ? COLLATE NOCASE AND key != ?", (str(file), key))
+    conn.execute("INSERT INTO boards (file, key) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET file = ?1", (str(file), key))
+    board_id = conn.execute("SELECT id FROM boards WHERE key = ?", (key,)).fetchone()[0]
+    _keep(conn, board_id, file, _ids(drawn))
+    _remember(conn, board_id, _revision(text.encode("utf-8")), drawn)
+    return file
+
+
+def replace(conn: sqlite3.Connection, board_id: int, file: Path, before: bytes, data: bytes, parent: Optional[str] = None) -> str:
+    """Writes a drawing over the file as it was read, and gives its revision."""
+    if data != before:
+        obsidian._put(file, data, before)
+    now, there = _revision(data), _revision(before)
+    scene = _scene(data.decode("utf-8"))
+    _keep(conn, board_id, file, _ids(scene))
+    if now != there:
+        _remember(conn, board_id, now, scene, parent=there if parent is None else parent)
+    return now
+
+
 def make(conn: sqlite3.Connection, name: str, copy: Optional[int] = None, scene: Optional[str] = None) -> Dict[str, Any]:
     """A new board, with the name given or, if it is a copy, with that of the other and what tells them apart."""
     folder, vault = obsidian._folder(conn)
@@ -169,7 +201,7 @@ def make(conn: sqlite3.Connection, name: str, copy: Optional[int] = None, scene:
         first = f"{Path(_board(conn, copy)['file']).stem} ({language.of('cópia', 'copy')}"
         name = next(n for n in (f"{first})", *(f"{first} {i})" for i in range(2, 10000))) if f"{n}{SUFFIX}".lower() not in taken)
     else:
-        name = " ".join(re.sub(r'[\\/:*?"<>|#^\[\]\x00-\x1f]', " ", name).split())[:LONGEST_NAME].strip(" .")
+        name = _named(name)
         if not name:
             raise ObsidianError("Dê um nome ao quadro.")
         if f"{name}{SUFFIX}".lower() in taken:
@@ -246,10 +278,5 @@ def save(conn: sqlite3.Connection, board_id: int, scene: str, revision: str, bac
         scene = json.dumps(mine, indent=2, ensure_ascii=False)
         data = scene.encode("utf-8")
         joined = {"scene": scene, "theirs": text, **told}
-    if data != before:
-        obsidian._put(file, data, before)
-    now = _revision(data)
-    _keep(conn, board_id, file, _ids(mine))
-    if now != there:
-        _remember(conn, board_id, now, mine, parent="" if back else there)
+    now = replace(conn, board_id, file, before, data, parent="" if back else None)
     return {"revision": now, "ask": "", "joined": joined}

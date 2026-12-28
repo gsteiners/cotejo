@@ -38,8 +38,8 @@ bash scripts/check.sh                                # all of these but `measure
 The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
 
 - **Zotero** is the user's library. Read only: never write to `zotero.sqlite`, and never move, change or delete a file there. The program changes only two things in it, on the user's action and by asking Zotero itself (`zotero_write.py`): highlights with their codes, and the reading notes made here. The notes the user made there are only shown.
-- **The Obsidian vault** is the user's too. The program writes there only on their click and in the folder of the setting `obsidian_dir`: in a note, only what is between its marks; of the pictures, only those of crops that it made and nobody changed (`obsidian.py`); of the drawings, only the boards made here (`boards.py`). It deletes nothing there. `drawings.py` reads the whole vault and writes nothing.
-- **What leaves the computer.** The works, the dissertation and the notes stay here, with these exceptions: the OpenAlex import; for who chose DeepL, the passage to translate with the text around it; and the works sent to the tablet, through the user's own Koofr. Each goes only when the user asks for it. Opening a screen that shows the tablet asks Koofr what is there, and changes nothing. Any other way out is the user's decision.
+- **The Obsidian vault** is the user's too. The program writes there only on their click and in the folder of the setting `obsidian_dir`: in a note, only what is between its marks; of the pictures, only those of crops that it made and nobody changed (`obsidian.py`); of the drawings, only the boards made here or in the reader (`boards.py`, `board_sync.py`). It deletes nothing there. `drawings.py` reads the whole vault and writes nothing.
+- **What leaves the computer.** The works, the dissertation and the notes stay here, with these exceptions: the OpenAlex import; for who chose DeepL, the passage to translate with the text around it; and the works sent to the tablet and the boards made here, with their pictures, through the user's own Koofr. Each goes only when the user asks for it. Opening a screen that shows the tablet asks Koofr what is there, and changes nothing. Any other way out is the user's decision.
 - **The chapters** of the dissertation are read where they are, in a folder of the user: never write there. A chapter given to review is not kept, only its findings.
 - **Tesseract** and its languages are installed by the user: the program downloads nothing, and says how in the settings.
 - Delete a file of a work only through `db.resolve_upload`, which accepts nothing outside `data/pdfs`: the others belong to Zotero.
@@ -143,8 +143,9 @@ Those that are not published are looked for beside this folder; without them, th
 
 ### The reader for Android (`cotejo-android`)
 
-- Its `pack` makes the packages and only reads from here. It imports `db` (`db_session`, `DB_PATH`, `MIGRATIONS`), `documents.resolve_document`, `zotero.open_library`, `llm_provider.get_settings`, `highlights.place_on`, `pages.load_pages`, `abnt.records`, `abnt.citation`, `epub_pictures.pictures`, `pdf_pictures.pictures`, `figures._areas`, `figures.dates` and, in its test, `tests`. After changing one of these, or a table or column of pages, notes, highlights, citations, `figure_areas`, `figure_dates` or `tablet_requests`, run `bun run test:pack` there.
-- `tablet.py` runs `pack/send.py` in another process; the password of Koofr never comes here. `data/tablet.json` is a copy that may be lost.
+- Its `pack` makes the packages and only reads from here. It imports `db` (`db_session`, `DB_PATH`, `MIGRATIONS`), `documents.resolve_document`, `zotero.open_library`, `llm_provider.get_settings`, `highlights.place_on`, `pages.load_pages`, `abnt.records`, `abnt.citation`, `epub_pictures.pictures`, `pdf_pictures.pictures`, `figures._areas`, `figures.dates` and, in its test, `tests`. After changing one of these, or a table or column of pages, notes, highlights, citations, `figure_areas`, `figure_dates` or `tablet_requests`, run `bun run test:pack` there. Its `computer.test.ts` tries the routes of the boards with two devices.
+- `tablet.py` runs `pack/send.py` in another process; the password of Koofr never comes here. `data/tablet.json` and `data/quadros` are copies that may be lost.
+- The boards (`board_sync.py`): each device, and this computer, writes only its own file of each board, and joins those of the others. What was deleted is told by the versions that go with the newest (`board_share.py`), and not by the file in the vault. `board_shares` has those of this computer: without it, what was deleted here comes back. Only *Sincronizar* and the answer to a board that was deleted write in the vault. A format that the reader could not understand raises `board_share.FORMAT` and that of `src/boards.ts`, together.
 - Nothing asked in the tablet changes a citation until the user clicks. `tablet_requests` keeps what was dealt with, which the next package tells the tablet: never delete its rows.
 
 ### Rules written twice
@@ -160,6 +161,7 @@ These must stay the same on both sides. When a change here touches one that has 
 | `reading_notes.py` | `src/notes.ts` |
 | `note_html.py` and `reader/noteSchema.ts`, which must also agree with each other: what one lets through, the other knows | `src/noteHtml.ts`, `src/noteSchema.ts` |
 | `tablet_requests.py` | `src/requests.ts` |
+| `board_merge.py`, `board_share.py` | `src/boards.ts`, compared by its `boards.test.ts` |
 | `cards/draw.ts` | `src/cards.ts`, compared by its `cards.test.ts` |
 | `reader/line.ts`, and the pictures of the tools (`icons.tsx`) | the reader |
 | `codebook.py` | `qda-codes.js`, of the plugin QDA Codes (`zotero-qda-codes`), and the tablet app |

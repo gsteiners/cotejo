@@ -9,6 +9,7 @@ import { announce } from '../sync';
 import type { Tablet as Found, TabletAction, TabletState, TabletWork } from '../types';
 import { yearLabel } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
+import { TabletBoards as Boards, boardsFailed, boardsSaid } from './TabletBoards';
 import { TabletRequests } from './TabletRequests';
 
 const STATES: Record<Exclude<TabletState, ''>, { label: string; title: string; style: string }> = {
@@ -33,17 +34,21 @@ export function useTablet(quiet = false) {
   const { refresh } = useShared();
   /** What the last synchronising did, in words. */
   const [came, setCame] = useState('');
+  /** What did not work with the boards. */
+  const [boards, setBoards] = useState('');
   const running = !!data?.progress.running;
   const tool = !!data?.tool;
   const { run } = asking;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const look = useCallback(() => run(async () => { looked = Date.now(); set(await api.lookTablet()); }), [set]);
   /**
-   * Both ways: does what the tablet asked, except what the user has to choose, and then sends the works of Koofr that changed here.
+   * Both ways: does what the tablet asked, except what the user has to choose, joins the boards of the vault with those of the devices, and then sends
+   * the works of Koofr that changed here.
    * Only on a click: `look` alone changes nothing.
    */
   const sync = () => run(async () => {
     setCame('');
+    setBoards('');
     looked = Date.now();
     let now = await api.lookTablet();
     let [applied, reviewed, framed, unplaced] = [0, 0, 0, 0];
@@ -55,7 +60,9 @@ export function useTablet(quiet = false) {
       if (framed) figuresChanged();
     }
     set(now);
-    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && !reviewed && !framed && !unplaced && tr`O tablet não tinha correções novas.`, reviewed && `${times(reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, ...figuresSaid(framed, unplaced), now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`].filter(Boolean).join(' '));
+    const drawn = await api.syncTabletBoards();
+    setBoards(boardsFailed(drawn));
+    setCame([applied ? tr`${times(applied, tr`correção do tablet aplicada`, tr`correções do tablet aplicadas`)} aqui.` : !now.asked && !reviewed && !framed && !unplaced && tr`O tablet não tinha correções novas.`, reviewed && `${times(reviewed, tr`destaque antigo revisto no tablet`, tr`destaques antigos revistos no tablet`)}.`, ...figuresSaid(framed, unplaced), now.asked && tr`${times(now.asked, tr`espera`, tr`esperam`)} você decidir.`, ...boardsSaid(drawn)].filter(Boolean).join(' '));
     if (applied) await refresh();
     if (now.works.some((w) => w.sent_at)) set({ ...now, progress: await api.startTablet('update', []) });
   });
@@ -66,7 +73,7 @@ export function useTablet(quiet = false) {
     return () => clearTimeout(timer);
   }, [data, running, reload, set]);
   const start = (action: TabletAction, works: number[] = []) => doing.run(async () => { const progress = await api.startTablet(action, works); if (data) set({ ...data, progress }); });
-  return { data, error, running, reload, sync, came, looking: asking.busy, failed: asking.error, start, busy: doing.busy || running, problem: doing.error || (!running && data?.progress.error) || (quiet ? '' : asking.error) };
+  return { data, error, running, reload, sync, came, boards, looking: asking.busy, failed: asking.error, start, busy: doing.busy || running, problem: doing.error || boards || (!running && data?.progress.error) || (quiet ? '' : asking.error) };
 }
 
 /** What became of the figures adjusted there, in words. */
@@ -79,7 +86,7 @@ export const figuresSaid = (framed = 0, unplaced = 0) => [
 export function TabletSync({ tablet }: { tablet: Tablet }) {
   /** Whether it was asked here: the search made when a screen opens fails in silence. */
   const [asked, setAsked] = useState(false);
-  const { data, sync, came, looking, running, busy, failed } = tablet;
+  const { data, sync, came, looking, running, busy, failed, boards } = tablet;
   if (!data?.tool) return null;
   return (
     <div>
@@ -87,7 +94,7 @@ export function TabletSync({ tablet }: { tablet: Tablet }) {
       {came && <p role="status" className="text-xs mt-1">{came} <a className="link" href={href('biblioteca', 'tablet')}>{tr`Ver`}</a></p>}
       {asked && running && <Going data={data} />}
       {came && <Outcome data={data} plain />}
-      {asked && !looking && !running && <ErrorNote>{failed || data.progress.error}</ErrorNote>}
+      {asked && !looking && !running && <ErrorNote>{failed || boards || data.progress.error}</ErrorNote>}
     </div>
   );
 }
@@ -163,7 +170,7 @@ export function TabletBooks() {
       <a className="link text-xs" href={href('biblioteca')}>{tr`← Biblioteca`}</a>
       <div className="flex flex-wrap items-center gap-3 mt-1 mb-3">
         <h1 className="title flex-1">{tr`Livros no tablet`}</h1>
-        <button className="btn" disabled={looking || busy || !data.tool} title={tr`Traz e aplica o que você corrigiu no tablet, e envia o que mudou aqui`} onClick={sync}>{looking ? tr`Sincronizando…` : tr`Sincronizar`}</button>
+        <button className="btn" disabled={looking || busy || !data.tool} title={tr`Traz e aplica o que você corrigiu no tablet, junta os quadros com os do cofre, e envia o que mudou aqui`} onClick={sync}>{looking ? tr`Sincronizando…` : tr`Sincronizar`}</button>
       </div>
       {came && <p role="status" className="card p-3 mb-3">{came}</p>}
       <p className="text-xs text-muted mb-4">
@@ -173,6 +180,7 @@ export function TabletBooks() {
       <ErrorNote>{problem}</ErrorNote>
       <Outcome data={data} />
       <TabletRequests turn={data.looked_at + data.asked + came} onChange={reload} />
+      <Boards turn={data.looked_at + came + looking} />
 
       {([[tr`No tablet`, ['here', 'behind']], [tr`Esperando no Koofr`, ['waiting']]] as [string, TabletState[]][]).map(([title, states]) => list(states).length > 0 && (
         <section key={title} className="card p-4 mb-3">

@@ -47,10 +47,10 @@ export interface BoardUse {
   /** After it is written. */
   written: React.RefObject<(() => void) | null>;
 }
-/** What came from Obsidian, in one line; empty when nothing did. */
+/** What came from the vault, where Obsidian and the devices (`services/board_sync.py`) also write, in one line; empty when nothing did. */
 function toldOf({ came, changed, gone, twice, kept }: BoardJoined) {
   return [
-    came > 0 && (came === 1 ? tr`1 elemento veio do Obsidian` : tr`${came} elementos vieram do Obsidian`),
+    came > 0 && (came === 1 ? tr`1 elemento veio do cofre` : tr`${came} elementos vieram do cofre`),
     changed > 0 && (changed === 1 ? tr`1 mudou com o que foi feito lá` : tr`${changed} mudaram com o que foi feito lá`),
     gone > 0 && (gone === 1 ? tr`1 foi excluído lá` : tr`${gone} foram excluídos lá`),
     twice > 0 && (twice === 1 ? tr`1 texto ficou em duas versões, lado a lado` : tr`${twice} textos ficaram em duas versões, lado a lado`),
@@ -278,8 +278,8 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
       )}
       {opened?.joined && !clash && (
         <div role="status" className="px-3 py-2 border-b border-line text-xs flex flex-wrap items-center gap-2">
-          <p className="basis-full">{tr`O quadro também tinha mudado no Obsidian, e as duas versões foram juntadas: ${toldOf(opened.joined.told)}.`}</p>
-          <button className="btn" disabled={busy || !kept.current} onClick={() => { const { joined } = opened; if (dirty) setLeaving({ then: () => undo(joined!), only: 'undo' }); else undo(joined!); }} title={tr`O arquivo volta a ser o do Obsidian, e aqui volta o que você tinha, sem salvar`}>{tr`Desfazer`}</button>
+          <p className="basis-full">{tr`O quadro também tinha mudado no cofre, e as duas versões foram juntadas: ${toldOf(opened.joined.told)}.`}</p>
+          <button className="btn" disabled={busy || !kept.current} onClick={() => { const { joined } = opened; if (dirty) setLeaving({ then: () => undo(joined!), only: 'undo' }); else undo(joined!); }} title={tr`O arquivo volta a ser como estava no cofre, e aqui volta o que você tinha, sem salvar`}>{tr`Desfazer`}</button>
           <button className="btn" disabled={busy} onClick={() => { const { mine } = opened.joined!; careful(() => saveCopy(mine)); }} title={tr`Um arquivo novo, com o que estava aqui antes de juntar`}>{tr`Salvar como cópia`}</button>
           <CloseButton name={tr`Fechar o aviso`} onClick={() => setOpened({ ...opened, joined: undefined })} />
         </div>

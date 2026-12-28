@@ -391,6 +391,14 @@ export interface Tablet {
   progress: TabletProgress;
 }
 
+/**
+ * A board that goes to the devices: `came`, one of them changed it; `goes`, it changed here; `both`; `ask`, it was deleted in the vault and somebody
+ * changed it without knowing; empty, all have the same.
+ */
+export interface SharedBoard { key: string; name: string; gone: boolean; state: 'came' | 'goes' | 'both' | 'ask' | ''; problem: string }
+/** `ready` is false without a folder of the notes. The rest is of the last synchronising: how many were made and changed in the vault, and what did not work. */
+export interface SharedBoards { ready: boolean; boards: SharedBoard[]; made?: number; changed?: number; failed?: { name: string; what: string }[]; error?: string }
+
 interface AskedCited { author: string; title: string; year: number; kind: string }
 type AskedCitation = AskedCited & { page_num: number; printed_page: string; review: Citation['review']; quote_passage: string };
 /** A correction asked in the tablet: `ready` to be made, to `undo` as it was taken back there, to `choose` as the citation is not as it was, or of a book that is `nowhere` here. */

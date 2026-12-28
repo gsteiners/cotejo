@@ -377,6 +377,23 @@ class Hand:
                     e[k] = {"elementId": e[k]["elementId"], "mode": "orbit", "fixedPoint": [0.5, 0.5001]}
 
 
+def any_scene(dice):
+    """Values that no program would write together, with versions that often tie."""
+
+    def any_of(i):
+        kind = dice.choice(("rectangle", "text", "arrow", "stickynote", "diamond"))
+        ref = lambda: dice.choice((None, *"abcdef"))  # noqa: E731
+        e = text(i, dice.choice(("um", "dois", "três")), ref()) if kind == "text" else arrow(i, ref(), ref(), [[0, 0], [dice.randrange(9), 5]]) if kind == "arrow" else {**rect(i), "type": kind}
+        e.update(x=dice.randrange(3), y=dice.random(), version=dice.randrange(1, 4), versionNonce=dice.randrange(3), groupIds=dice.sample(["g", "h"], dice.randrange(2)),
+                 frameId=ref(), width=dice.choice((50, 80)), height=dice.choice((20, 80)))
+        return e
+
+    there = [any_of(i) for i in dice.sample("abcdef", dice.randrange(7))]
+    for e, n in zip(there, sorted(dice.sample(range(10, 40), len(there)))):
+        e["index"] = f"a{n}"
+    return {"type": "excalidraw", "elements": there, "appState": {"grid": dice.randrange(3)}, "files": {}}
+
+
 class TestWhateverHappens(MergeCase):
     maxDiff = 2000
 
@@ -415,26 +432,10 @@ class TestWhateverHappens(MergeCase):
                 self.nothing_lost(base, one, two, self.join(base, one.scene, two.scene))
 
     def test_any_values(self):
-        """Values that no program would write together, with versions that often tie."""
         for seed in range(PAIRS):
             dice = random.Random(seed)
-
-            def any_of(i):
-                kind = dice.choice(("rectangle", "text", "arrow", "stickynote", "diamond"))
-                ref = lambda: dice.choice((None, *"abcdef"))  # noqa: E731
-                e = text(i, dice.choice(("um", "dois", "três")), ref()) if kind == "text" else arrow(i, ref(), ref(), [[0, 0], [dice.randrange(9), 5]]) if kind == "arrow" else {**rect(i), "type": kind}
-                e.update(x=dice.randrange(3), y=dice.random(), version=dice.randrange(1, 4), versionNonce=dice.randrange(3), groupIds=dice.sample(["g", "h"], dice.randrange(2)),
-                         frameId=ref(), width=dice.choice((50, 80)), height=dice.choice((20, 80)))
-                return e
-
-            def any_scene():
-                there = [any_of(i) for i in dice.sample("abcdef", dice.randrange(7))]
-                for e, n in zip(there, sorted(dice.sample(range(10, 40), len(there)))):
-                    e["index"] = f"a{n}"
-                return {"type": "excalidraw", "elements": there, "appState": {"grid": dice.randrange(3)}, "files": {}}
-
             with self.subTest(seed=seed):
-                self.join(dice.choice((None, any_scene())), any_scene(), any_scene())
+                self.join(dice.choice((None, any_scene(dice))), any_scene(dice), any_scene(dice))
 
     def test_a_pile_out_of_order(self):
         """Without good indexes the order may not be kept by joining again, but no element is lost and the two sides still agree."""
