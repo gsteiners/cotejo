@@ -128,7 +128,7 @@ export const api = {
   board: (id: number, seen = '') => call<BoardFile>(`/api/boards/${id}?${query({ seen })}`),
   /** A new one or, with `copy_of`, one with what was drawn over another. */
   makeBoard: (body: { name: string } | { copy_of: number; scene: string }) => call<BoardFile>('/api/boards', 'POST', body),
-  saveBoard: (body: { id: number; scene: string; revision: string }) => call<BoardSaved>('/api/boards', 'PUT', body),
+  saveBoard: (body: { id: number; scene: string; revision: string; back?: boolean }) => call<BoardSaved>('/api/boards', 'PUT', body),
   outbox: () => call<Outbox>('/api/highlight-queue'),
   askZotero: () => call<Outbox>('/api/highlight-queue/permission', 'POST'),
   retryHighlights: () => call<Outbox>('/api/highlight-queue/retry', 'POST'),

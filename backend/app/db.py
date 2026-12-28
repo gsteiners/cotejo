@@ -358,6 +358,17 @@ CREATE TABLE IF NOT EXISTS boards (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     file TEXT NOT NULL UNIQUE COLLATE NOCASE, -- where it was the last time
     elements_json TEXT NOT NULL DEFAULT '[]' -- the ids of what is drawn in it, by which it is found under another name
+    -- a migration adds `key`, which is always the same and no other board has, here or in another device
+);
+
+-- The last versions of each board, for two that were changed apart to be joined: see services/boards.py.
+CREATE TABLE IF NOT EXISTS board_versions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- the last one read or written is the highest
+    board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL, -- the digest of the file
+    parent TEXT NOT NULL DEFAULT '', -- the revision it was written over, empty when it was not written here
+    scene BLOB NOT NULL, -- the drawing without its pictures, compressed
+    UNIQUE (board_id, revision)
 );
 
 -- Every change the user made to a highlight, to undo it.
@@ -843,6 +854,13 @@ def _m17_reading_notes_have_a_tag(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE reading_notes ADD COLUMN added TEXT DEFAULT ''")
 
 
+def _m18_boards_have_a_key(conn: sqlite3.Connection) -> None:
+    """The file of a board may have another name, and its number is only of this database: the key says which it is wherever it goes."""
+    conn.execute("ALTER TABLE boards ADD COLUMN key TEXT NOT NULL DEFAULT ''")
+    conn.execute("UPDATE boards SET key = lower(hex(randomblob(16)))")
+    conn.execute("CREATE UNIQUE INDEX idx_boards_key ON boards(key)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -861,6 +879,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m15_captions_are_no_place_for_notes,
     _m16_when_a_highlight_was_kept,
     _m17_reading_notes_have_a_tag,
+    _m18_boards_have_a_key,
 ]
 
 

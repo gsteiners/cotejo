@@ -72,11 +72,12 @@ class NewBoard(BaseModel):
 
 
 class Board(BaseModel):
-    """`revision` is that of what was read. The address has no id, as only a whole one may have a body this large (`security.UPLOADS`)."""
+    """`revision` is that of what was read, and `back` undoes a joining. The address has no id, as only a whole one may have a body this large (`security.UPLOADS`)."""
 
     id: int
     scene: str
     revision: str = Field(max_length=100)
+    back: bool = False
 
 
 def _of_boards(work: Callable[[sqlite3.Connection], Dict[str, Any]]) -> Dict[str, Any]:
@@ -106,4 +107,4 @@ def make_board(req: NewBoard) -> Dict[str, Any]:
 
 @router.put("/boards")
 def save_board(req: Board) -> Dict[str, Any]:
-    return _of_boards(lambda conn: boards.save(conn, req.id, req.scene, req.revision))
+    return _of_boards(lambda conn: boards.save(conn, req.id, req.scene, req.revision, req.back))

@@ -86,6 +86,21 @@ class TestMigrations(unittest.TestCase):
             self.assertEqual([tuple(r) for r in conn.execute("SELECT is_main, status FROM documents ORDER BY id")],
                              [(1, "pending"), (0, "stored"), (1, "pending"), (0, "stored")])
 
+    def test_the_boards_there_are_get_a_key(self):
+        self._old_database("")
+        conn = sqlite3.connect(self.dir / "t.db")
+        conn.executescript(db.SCHEMA_SQL)
+        conn.executemany("INSERT INTO boards (file) VALUES (?)", [("a",), ("b",)])
+        conn.commit()
+        conn.close()
+        db.init_db()
+        with db.db_session() as conn:
+            keys = [r[0] for r in conn.execute("SELECT key FROM boards")]
+        db.init_db()
+        with db.db_session() as conn:
+            self.assertEqual([r[0] for r in conn.execute("SELECT key FROM boards")], keys)
+        self.assertEqual((len(set(keys)), {len(k) for k in keys}), (2, {32}))
+
     def test_unused_tables_go_only_when_empty(self):
         self._old_database("")
         conn = sqlite3.connect(self.dir / "t.db")

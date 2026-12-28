@@ -6,7 +6,7 @@ import { CloseButton, IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
 import { MarkLink, markLink, outward } from '../reader/links';
 import { openAddress } from '../reader/ReadingNote';
-import type { Board as Listed, BoardFile } from '../types';
+import type { Board as Listed, BoardFile, BoardJoined } from '../types';
 import { Dialog, ErrorNote, Loading, useAction } from '../ui';
 import type { Drawing, default as Canvas } from './Canvas';
 import { MARK_TYPE, marksIn } from './drag';
@@ -14,16 +14,19 @@ import { Scene, strange } from './scene';
 
 /**
  * A drawing of Excalidraw in the place of the second view, whose file is in the user's vault (`services/boards.py`). It is written only when
- * asked for, over the file that was read: if somebody else changed it, the user chooses.
+ * asked for. If it was also changed in Obsidian, saving joins the two versions, and says what came: undoing puts back the file as it was, and
+ * here what was drawn, still to be saved.
  *
  * It belongs to the Reader and not to a work, so it stays as it is from one work to another: `useBoard` makes the element where it is drawn, and
  * the screen of each work puts that element in its place (`BoardPlace`).
  */
 const OPEN = 'cotejo.quadro';
 
-type File = Omit<BoardFile, 'scene'>;
+type File = Omit<BoardFile, 'scene' | 'behind'>;
 /** One that is open: a new object is drawn again. */
-interface Opened { file: File; scene: Scene; saved: boolean; view?: ReturnType<Drawing['view']> }
+interface Opened { file: File; scene: Scene; saved: boolean; view?: ReturnType<Drawing['view']>; joined?: Joined }
+/** What was joined, with what was here before: its text and the revision it began with. */
+interface Joined { told: BoardJoined; mine: string; revision: string }
 
 /** What was not saved when the user left the Reader. */
 let held: Opened | null = null;
@@ -44,6 +47,17 @@ export interface BoardUse {
   /** After it is written. */
   written: React.RefObject<(() => void) | null>;
 }
+/** What came from Obsidian, in one line; empty when nothing did. */
+function toldOf({ came, changed, gone, twice, kept }: BoardJoined) {
+  return [
+    came > 0 && (came === 1 ? tr`1 elemento veio do Obsidian` : tr`${came} elementos vieram do Obsidian`),
+    changed > 0 && (changed === 1 ? tr`1 mudou com o que foi feito lá` : tr`${changed} mudaram com o que foi feito lá`),
+    gone > 0 && (gone === 1 ? tr`1 foi excluído lá` : tr`${gone} foram excluídos lá`),
+    twice > 0 && (twice === 1 ? tr`1 texto ficou em duas versões, lado a lado` : tr`${twice} textos ficaram em duas versões, lado a lado`),
+    kept > 0 && (kept === 1 ? tr`1 excluído de um lado ficou, porque mudou no outro` : tr`${kept} excluídos de um lado ficaram, porque mudaram no outro`),
+  ].filter(Boolean).join('; ');
+}
+
 type Acts = Pick<BoardUse, 'put' | 'save'> & { close: () => void };
 
 export function useBoard(allowed: boolean): { use: BoardUse; board: React.ReactNode } {
@@ -72,9 +86,9 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
   const [opened, setOpened] = useState<Opened | null>(held);
   const [list, setList] = useState<{ folder: string; boards: Listed[] } | null>(null);
   const [dirty, setDirty] = useState(!!held);
-  const [clash, setClash] = useState<'changed' | 'gone' | null>(null);
+  const [clash, setClash] = useState<'changed' | 'behind' | 'broken' | 'gone' | null>(null);
   /** What the user asked for with something still to be saved. */
-  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null);
+  const [leaving, setLeaving] = useState<{ then: () => void; only?: 'undo' } | null>(null);
   const [over, setOver] = useState(false);
   const [note, setNote] = useState('');
   const [failed, setFailed] = useState('');
@@ -96,13 +110,13 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
   useEffect(() => { onReady(ready); return () => onReady(false); }, [ready]);
   useEffect(() => { unsaved = dirty; }, [dirty]);
 
-  const show = ({ scene, ...file }: BoardFile, view?: Opened['view']) => {
+  const show = ({ scene, behind, ...file }: BoardFile, view?: Opened['view'], joined?: Joined) => {
     sessionStorage.setItem(OPEN, String(file.id));
     setClash(null);
     setDirty(false);
     setNote('');
     clear();
-    setOpened({ file, scene: JSON.parse(scene!), saved: true, view });
+    setOpened({ file, scene: JSON.parse(scene!), saved: true, view, joined });
   };
   const open = (id: number) => run(async () => show(await api.board(id)));
   const leave = () => { sessionStorage.setItem(OPEN, ''); setOpened(null); setDirty(false); setClash(null); clear(); look().catch(() => {}); };
@@ -131,28 +145,46 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
   const receive = (d: Drawing | null) => { if (d) kept.current = d; setDrawing(d); };
 
   const saving = useRef<Promise<boolean> | null>(null);
-  /** Writes it, and says whether it did. */
-  const save = (): Promise<boolean> => {
+  /** Writes it, and says whether it did. `anyway`: also when nothing was drawn, to join it to what is in the file. */
+  const save = (anyway = false): Promise<boolean> => {
     const { opened, drawing } = latest.current;
-    if (!opened || !drawing || locked || !dirty) return Promise.resolve(!dirty);
+    if (!opened || !drawing || locked || !(dirty || anyway)) return Promise.resolve(!dirty);
     return (saving.current ??= (async () => {
       let done = false;
       await run(async () => {
         const { text, written: settle } = drawing.take();
-        const { revision, ask } = await api.saveBoard({ id: opened.file.id, scene: text, revision: opened.file.revision });
+        const { revision, ask, joined } = await api.saveBoard({ id: opened.file.id, scene: text, revision: opened.file.revision });
         if (ask) return setClash(ask);
+        written.current?.();
+        if (joined) {
+          // What was drawn meanwhile is not in it: with the revision it had, saving again joins it too.
+          if (latest.current.opened !== opened || !settle()) { setDirty(true); return setNote(tr`Você desenhou enquanto o quadro era juntado. Salve de novo.`); }
+          root.current?.querySelector<HTMLElement>('.excalidraw-wysiwyg')?.blur(); // a text being written is closed first: Excalidraw fails if it goes away open
+          show({ ...opened.file, revision, scene: joined.scene, behind: false }, drawing.view(), toldOf(joined) ? { told: joined, mine: text, revision: opened.file.revision } : undefined);
+          done = true;
+          return;
+        }
         opened.file.revision = revision; // the same drawing goes on, and is not drawn again
         settle();
+        if (opened.joined) setOpened((o) => (o === opened ? { ...o, joined: undefined } : o));
         setClash(null);
         done = true;
-        written.current?.();
       });
       saving.current = null;
       return done;
     })());
   };
-  const saveCopy = () => run(async () => {
-    const { text } = drawing!.take();
+  /** What was here before joining goes back to the screen, and the file to what it was, if nobody changed it since. */
+  const undo = ({ told, mine, revision }: Joined) => run(async () => {
+    const { file } = opened!;
+    const { ask } = await api.saveBoard({ id: file.id, scene: told.theirs, revision: file.revision, back: true });
+    setOpened({ file: { ...file, revision }, scene: JSON.parse(mine), saved: false, view: kept.current?.view() });
+    setDirty(true);
+    setClash(ask === 'gone' ? 'gone' : 'changed');
+    if (ask === 'changed') setNote(tr`O arquivo mudou de novo no cofre e ficou como está. Aqui voltou o que era seu.`);
+    written.current?.();
+  });
+  const saveCopy = (text = drawing!.take().text) => run(async () => {
     show(await api.makeBoard({ copy_of: opened!.file.id, scene: text }), drawing!.view());
     written.current?.();
     look().catch(() => {});
@@ -169,7 +201,7 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
       if (!there || now.opened !== opened || opened.file.revision !== revision || saving.current) return;
       if (there === 'gone') setClash('gone');
       else if (there.scene === null) { if (there.name !== opened.file.name) setOpened({ ...opened, file: { ...opened.file, name: there.name, place: there.place, url: there.url } }); }
-      else if (now.dirty) setClash('changed');
+      else if (now.dirty || there.behind) setClash(now.dirty ? 'changed' : 'behind');
       else show(there, now.drawing?.view());
     };
     addEventListener('focus', back);
@@ -226,16 +258,30 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
           {list?.boards.map((b) => <option key={b.id} value={b.id}>{b.id === file?.id ? file.name : b.name}</option>)}
         </select>
         {file && <span className="text-muted">{locked ? tr`só para ver` : busy ? '…' : dirty ? tr`não salvo` : tr`salvo`}</span>}
-        {file && !locked && <IconButton picture="save" className={dirty ? 'btn-primary' : ''} name={tr`Salvar`} hint={tr`Grava o quadro no cofre do Obsidian (Ctrl+S)`} disabled={busy || !dirty} onClick={save} />}
-        {file && <IconLink picture="obsidian" name={tr`Abrir no Obsidian`} hint={dirty ? tr`Como está no cofre, sem o que falta salvar` : tr`Não mude o mesmo quadro nos dois ao mesmo tempo`} href={file.url} />}
+        {file && !locked && <IconButton picture="save" className={dirty ? 'btn-primary' : ''} name={tr`Salvar`} hint={tr`Grava o quadro no cofre do Obsidian (Ctrl+S)`} disabled={busy || !dirty} onClick={() => save()} />}
+        {file && <IconLink picture="obsidian" name={tr`Abrir no Obsidian`} hint={dirty ? tr`Como está no cofre, sem o que falta salvar` : tr`Se mudar nos dois, as versões são juntadas ao salvar aqui`} href={file.url} />}
         <CloseButton name={tr`Fechar o quadro`} onClick={close} />
       </div>
       {(error || failed) && <div className="px-3 pt-2"><ErrorNote>{error || failed}</ErrorNote></div>}
       {clash && (
         <div role="alert" className="px-3 py-2 border-b border-line text-xs flex flex-wrap items-center gap-2">
-          <p className="basis-full">{clash === 'gone' ? tr`O arquivo deste quadro não está mais na pasta das notas. O que você vê continua aqui, sem salvar.` : tr`O arquivo deste quadro mudou no cofre desde que foi aberto aqui. Nada foi gravado por cima dele.`}</p>
-          {!locked && <button className="btn btn-primary" disabled={busy} onClick={saveCopy} title={tr`Um arquivo novo, com o que está nesta tela`}>{tr`Salvar como cópia`}</button>}
-          {clash === 'changed' ? <button className="btn" disabled={busy} onClick={() => open(file!.id)} title={tr`O que você desenhou aqui e não salvou se perde`}>{tr`Abrir a versão do cofre`}</button> : <button className="btn" disabled={busy} onClick={leave}>{tr`Fechar sem salvar`}</button>}
+          <p className="basis-full">{{
+            gone: tr`O arquivo deste quadro não está mais na pasta das notas. O que você vê continua aqui, sem salvar.`,
+            changed: tr`O arquivo deste quadro também mudou no cofre. Ao salvar, as duas versões são juntadas.`,
+            behind: tr`O arquivo mudou no cofre e não tem o que você salvou aqui por último. Isso acontece quando o Obsidian grava por cima a versão que tinha aberta.`,
+            broken: tr`O arquivo deste quadro no cofre está incompleto ou não é um desenho. Nada foi gravado por cima dele.`,
+          }[clash]}</p>
+          {!locked && (clash === 'changed' || clash === 'behind') && <button className="btn btn-primary" disabled={busy || !drawing} onClick={() => save(true)}>{tr`Juntar e salvar`}</button>}
+          {!locked && <button className={`btn ${clash === 'gone' || clash === 'broken' ? 'btn-primary' : ''}`} disabled={busy || !drawing} onClick={() => saveCopy()} title={tr`Um arquivo novo, com o que está nesta tela`}>{tr`Salvar como cópia`}</button>}
+          {clash === 'broken' ? null : clash !== 'gone' ? <button className="btn" disabled={busy} onClick={() => open(file!.id)} title={tr`O que você desenhou aqui e não salvou se perde`}>{tr`Abrir a versão do cofre`}</button> : <button className="btn" disabled={busy} onClick={leave}>{tr`Fechar sem salvar`}</button>}
+        </div>
+      )}
+      {opened?.joined && !clash && (
+        <div role="status" className="px-3 py-2 border-b border-line text-xs flex flex-wrap items-center gap-2">
+          <p className="basis-full">{tr`O quadro também tinha mudado no Obsidian, e as duas versões foram juntadas: ${toldOf(opened.joined.told)}.`}</p>
+          <button className="btn" disabled={busy || !kept.current} onClick={() => { const { joined } = opened; if (dirty) setLeaving({ then: () => undo(joined!), only: 'undo' }); else undo(joined!); }} title={tr`O arquivo volta a ser o do Obsidian, e aqui volta o que você tinha, sem salvar`}>{tr`Desfazer`}</button>
+          <button className="btn" disabled={busy} onClick={() => { const { mine } = opened.joined!; careful(() => saveCopy(mine)); }} title={tr`Um arquivo novo, com o que estava aqui antes de juntar`}>{tr`Salvar como cópia`}</button>
+          <CloseButton name={tr`Fechar o aviso`} onClick={() => setOpened({ ...opened, joined: undefined })} />
         </div>
       )}
       {locked && <p className="px-3 py-2 border-b border-line text-xs">{tr`Este quadro tem elementos que o Excalidraw do Cotejo ainda não conhece (${kinds.join(', ')}). Para não perder nada, aqui ele só pode ser visto. Mude-o no Obsidian.`}</p>}
@@ -246,11 +292,11 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
       ) : opened || !list ? (!error && !failed && <Loading />) : <Choose list={list} busy={busy} onOpen={open} onMake={(name) => run(async () => { show(await api.makeBoard({ name })); look().catch(() => {}); })} />}
       <p role="status" className={note ? 'absolute z-20 bottom-20 left-1/2 -translate-x-1/2 w-max max-w-[calc(100%-2rem)] card shadow-lg px-3 py-1.5 text-xs pointer-events-none' : 'sr-only'}>{note}</p>
       {leaving && (
-        <Dialog title={tr`Salvar o quadro antes?`} onClose={() => setLeaving(null)}>
-          <p className="mb-4">{tr`“${file?.name}” tem mudanças que não foram salvas.`}</p>
+        <Dialog title={leaving.only ? tr`Desfazer a junção?` : tr`Salvar o quadro antes?`} onClose={() => setLeaving(null)}>
+          <p className="mb-4">{leaving.only ? tr`O que você desenhou depois de juntar se perde.` : tr`“${file?.name}” tem mudanças que não foram salvas.`}</p>
           <div className="flex flex-wrap gap-2">
-            {!clash && <button data-first className="btn btn-primary" disabled={busy} onClick={async () => { const { then } = leaving; const done = await save(); setLeaving(null); if (done) then(); }}>{tr`Salvar`}</button>}
-            <button className="btn btn-danger" disabled={busy} onClick={() => { const { then } = leaving; setLeaving(null); then(); }}>{tr`Descartar as mudanças`}</button>
+            {clash !== 'gone' && clash !== 'broken' && !leaving.only && <button data-first className="btn btn-primary" disabled={busy} onClick={async () => { const { then } = leaving; const done = await save(); setLeaving(null); if (done) then(); }}>{tr`Salvar`}</button>}
+            <button className="btn btn-danger" disabled={busy} onClick={() => { const { then } = leaving; setLeaving(null); then(); }}>{leaving.only ? tr`Desfazer` : tr`Descartar as mudanças`}</button>
           </div>
         </Dialog>
       )}

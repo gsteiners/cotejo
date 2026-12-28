@@ -176,7 +176,8 @@ These must stay the same on both sides. When a change here touches one that has 
 
 - A note is found by the key in its first mark, which also has the digest of what was written: if somebody changed it, nothing is written until the user has seen what would be lost. Writing twice must change nothing, so nothing that varies by itself, as a date, may go between the marks. A change to what is written there makes every note change at its next update.
 - The name of a new note is never that of another in the vault, or links that exist would change where they go. The picture of a crop is written before its note.
-- A board is saved only over the file that was read (`revision`), and its scene is kept to the letter. One with elements that our version of Excalidraw does not know is only shown, as `restoreElements` would drop them. The file cannot say that it is ours: the table `boards` does.
+- A board is saved over the file that was read (`revision`), and its scene is kept to the letter. If the file is another by then, both are joined (`board_merge.py`) from the last version they had in common, which `board_versions` keeps by revision. Without that version nothing counts as deleted. A file that shows no sign of our last writing is an old one, as the plugin may write over ours the scene it had open: what it lacks was not deleted there. A board with elements that our version of Excalidraw does not know goes through the joining whole, but is only shown, as `restoreElements` would drop them. The file cannot say that it is ours: the table `boards` does.
+- `board_merge.py` has no database, joins groups of fields and not whole elements, and must give the same in either order and when done again. `tests/test_board_merge.py` draws pairs of changes by lot: `BOARD_PAIRS` says how many, so try more after changing a rule.
 
 ### MAXQDA
 

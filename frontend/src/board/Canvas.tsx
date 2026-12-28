@@ -16,8 +16,8 @@ const markOf = (e: ExcalidrawElement): MarkLink | undefined => e.customData?.cot
 
 /** What the board asks of the drawing. */
 export interface Drawing {
-  /** The text of the file, and what to say when it is written. */
-  take: () => { text: string; written: () => void };
+  /** The text of the file, and what to say when it is written, which answers whether nothing was drawn since. */
+  take: () => { text: string; written: () => boolean };
   /** Puts cards where the mouse is or, without it, in a free place of what is on the screen. */
   put: (cards: Drawn, at?: { x: number; y: number }) => void;
   /** What is on the screen, for when the drawing is opened again. */
@@ -64,7 +64,7 @@ export default function Canvas({ scene, view, saved, locked, onReady, onDirty, o
       const ours = JSON.parse(serializeAsJSON(elements, appState, files, 'local'));
       // What the plugin of Obsidian keeps besides the drawing goes back as it came.
       const text = JSON.stringify({ ...scene, ...ours, appState: { ...scene.appState, ...ours.appState } }, null, 2);
-      return { text, written: () => { known.current = version; tell(); } };
+      return { text, written: () => { known.current = version; tell(); return !said.current; } };
     },
     view: () => { const { scrollX, scrollY, zoom } = now.current!.appState; return { scrollX, scrollY, zoom }; },
     put: ({ elements: cards, files }, at) => {

@@ -7,41 +7,51 @@ elements, whose ids nobody else gives (`_where`).
   every   those there are, the last changed first
   make    a new one, empty or, when the file of another changed on both sides, with what was drawn here (`copy`)
   read    what is in the file, and its `revision`, the digest of it
-  save    writes it, if the file is still the one that was read. If not, nothing is written, and the user chooses
+  save    writes it, to the letter. If the file is not the one that was read, as it was changed in Obsidian, the two are joined (`board_merge.py`)
 
-What is drawn is of the page (`frontend/src/board`): here it is a text that must be a drawing, and is kept to the letter.
+What is drawn is of the page (`frontend/src/board`): here it is a text that must be a drawing.
+
+To join two versions one has to know the last that both had. `board_versions` keeps the last ones of each board by their revision, and the page
+says which it began with, as two windows may have begun with different ones. One that is not known any more is no base, and then all stays.
+
+The plugin of Obsidian saves by itself, and one that was saving when we wrote may write what it had from before over ours. What we had put in
+the drawing is then not in the file, and would be taken for deleted there. So a file that has nothing of what our last version brought is of
+who never saw it, and the base is the version before that (`_base`).
 """
 
 import hashlib
 import json
 import re
 import sqlite3
+import zlib
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from app import language
-from app.services import obsidian
+from app.services import board_merge, obsidian
 from app.services.obsidian import ObsidianError
 
 SUFFIX = ".excalidraw"
 EMPTY = {"type": "excalidraw", "version": 2, "source": "cotejo", "elements": [], "appState": {"viewBackgroundColor": "#ffffff"}, "files": {}}
 LONGEST_NAME = 100
+VERSIONS = 20  # of each board
 
 
 class BoardGone(LookupError):
     """It is not in the folder any more; the message is for the user."""
 
 
-def _elements(text: str) -> List[Dict[str, Any]]:
-    """The elements of a drawing that were not deleted. `ValueError` when it is not one."""
-    scene = json.loads(text)
+def _scene(text: str) -> Dict[str, Any]:
+    """A drawing. `ValueError` when it is not one."""
+    scene = json.loads(text.removeprefix("\ufeff"))
     if not isinstance(scene, dict) or scene.get("type") != "excalidraw" or not isinstance(scene.get("elements"), list) or not all(isinstance(e, dict) for e in scene["elements"]):
         raise ValueError
-    return [e for e in scene["elements"] if not e.get("isDeleted")]
+    return scene
 
 
-def _ids(text: str) -> List[str]:
-    return [str(e["id"]) for e in _elements(text) if e.get("id")]
+def _ids(scene: Dict[str, Any]) -> List[str]:
+    """Of what was not deleted."""
+    return [str(e["id"]) for e in scene["elements"] if e.get("id") and not e.get("isDeleted")]
 
 
 def _bytes(file: Path) -> bytes:
@@ -59,6 +69,46 @@ def _keep(conn: sqlite3.Connection, board_id: int, file: Path, ids: List[str]) -
     conn.execute("UPDATE boards SET file = ?, elements_json = ? WHERE id = ?", (str(file), json.dumps(ids), board_id))
 
 
+def _remember(conn: sqlite3.Connection, board_id: int, revision: str, scene: Dict[str, Any], parent: str = "") -> None:
+    """Keeps a version, and forgets the oldest. One that is there goes on with its parent."""
+    lean = zlib.compress(json.dumps({**scene, "files": {}}, ensure_ascii=False).encode("utf-8", "surrogatepass"))
+    old = conn.execute("SELECT parent FROM board_versions WHERE board_id = ? AND revision = ?", (board_id, revision)).fetchone()
+    conn.execute("INSERT OR REPLACE INTO board_versions (board_id, revision, parent, scene) VALUES (?, ?, ?, ?)", (board_id, revision, old["parent"] or parent if old else parent, lean))
+    conn.execute("DELETE FROM board_versions WHERE board_id = ?1 AND id NOT IN (SELECT id FROM board_versions WHERE board_id = ?1 ORDER BY id DESC LIMIT ?2)", (board_id, VERSIONS))
+
+
+def _version(conn: sqlite3.Connection, board_id: int, revision: str) -> Optional[Tuple[Dict[str, Any], str]]:
+    row = conn.execute("SELECT scene, parent FROM board_versions WHERE board_id = ? AND revision = ?", (board_id, revision)).fetchone()
+    return (json.loads(zlib.decompress(row["scene"]).decode("utf-8", "surrogatepass")), row["parent"]) if row else None
+
+
+def _saw(before: Dict[str, Any], ours: Dict[str, Any], there: Dict[str, Any]) -> bool:
+    """
+    Whether who wrote `there` had `ours`, which was written over `before`: there is in it something of what changed then. What was new says it
+    best. Of what was only changed, another change may be of who never saw ours, but then its version is seldom higher in all of them.
+    """
+    was, now, theirs = (board_merge.elements(s) for s in (before, ours, there))
+    if new := now.keys() - was.keys():
+        return not new.isdisjoint(theirs)
+    if put := [i for i in now if i in theirs and board_merge.changed(was[i], now[i])]:
+        version = [(theirs[i].get("version") or 0) - (now[i].get("version") or 0) for i in put]
+        return any(not board_merge.changed(now[i], theirs[i]) for i in put) or min(version) > 0
+    gone = was.keys() - now.keys()
+    return not gone or not gone <= theirs.keys()
+
+
+def _base(conn: sqlite3.Connection, board_id: int, revision: str, there: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The last version that the one of `revision` and what is in the file both come from, and its revision."""
+    version, seen = _version(conn, board_id, revision), {revision}
+    while version and version[1] and version[1] not in seen:
+        before = _version(conn, board_id, version[1])
+        if not before or _saw(before[0], version[0], there):
+            break
+        revision, version = version[1], before
+        seen.add(revision)
+    return (version[0] if version else None), revision
+
+
 def _where(conn: sqlite3.Connection, board: sqlite3.Row, folder: Path) -> Optional[Path]:
     """Its file, or None. Under another name, it is the one that has most of its elements."""
     file = Path(board["file"])
@@ -74,7 +124,7 @@ def _where(conn: sqlite3.Connection, board: sqlite3.Row, folder: Path) -> Option
             if str(other).lower() in known:
                 continue
             try:
-                same = len(mine & set(_ids(_bytes(other).decode("utf-8-sig"))))
+                same = len(mine & set(_ids(_scene(_bytes(other).decode("utf-8")))))
             except ValueError:  # `ObsidianError` too: one that cannot be read is not taken for it
                 continue
             if same > most:
@@ -125,24 +175,29 @@ def make(conn: sqlite3.Connection, name: str, copy: Optional[int] = None, scene:
         if f"{name}{SUFFIX}".lower() in taken:
             raise ObsidianError(f"Já existe no cofre um desenho com o nome “{name}”. Escolha outro.")
     text = json.dumps(EMPTY, indent=2) if scene is None else scene
-    ids = _checked(text)
+    drawn = _checked(text)
     file = folder / f"{name}{SUFFIX}"
     obsidian._put(file, text.encode("utf-8"), None)
     conn.execute("DELETE FROM boards WHERE file = ? COLLATE NOCASE", (str(file),))  # one that had this name, and is not there any more
-    board_id = conn.execute("INSERT INTO boards (file, elements_json) VALUES (?, ?)", (str(file), json.dumps(ids))).lastrowid
-    return {"id": board_id, **obsidian._shown(file, vault), "revision": _revision(text.encode("utf-8")), "scene": text}
+    board_id = int(conn.execute("INSERT INTO boards (file, elements_json, key) VALUES (?, ?, lower(hex(randomblob(16))))", (str(file), json.dumps(_ids(drawn)))).lastrowid)
+    revision = _revision(text.encode("utf-8"))
+    _remember(conn, board_id, revision, drawn)
+    return {"id": board_id, **obsidian._shown(file, vault), "revision": revision, "scene": text, "behind": False}
 
 
-def _checked(scene: str) -> List[str]:
+def _checked(scene: str) -> Dict[str, Any]:
     try:
         scene.encode("utf-8")
-        return _ids(scene)
+        return _scene(scene)
     except ValueError as e:
         raise ObsidianError("O que chegou para salvar não é um desenho do Excalidraw. Nada foi gravado.") from e
 
 
 def read(conn: sqlite3.Connection, board_id: int, seen: str = "") -> Dict[str, Any]:
-    """The board as it is in the vault. `scene` is None when it is still the one that was `seen`."""
+    """
+    The board as it is in the vault. `scene` is None when it is still the one that was `seen`, and `behind` says that who wrote it did not have
+    that one, so that what is there is not all that was saved here.
+    """
     folder, vault = obsidian._folder(conn)
     file = _where(conn, _board(conn, board_id), folder)
     if not file:
@@ -150,30 +205,51 @@ def read(conn: sqlite3.Connection, board_id: int, seen: str = "") -> Dict[str, A
     data = _bytes(file)
     shown = {"id": board_id, **obsidian._shown(file, vault), "revision": _revision(data)}
     if shown["revision"] == seen:
-        return {**shown, "scene": None}
+        return {**shown, "scene": None, "behind": False}
     try:
         text = data.decode("utf-8-sig")
-        ids = _ids(text)
+        scene = _scene(text)
     except ValueError as e:
         raise ObsidianError(f"O arquivo do quadro “{file.stem}” está incompleto ou não é um desenho do Excalidraw. Veja no Obsidian o que há nele.") from e
-    _keep(conn, board_id, file, ids)
-    return {**shown, "scene": text}
+    _keep(conn, board_id, file, _ids(scene))
+    _remember(conn, board_id, shown["revision"], scene)
+    return {**shown, "scene": text, "behind": bool(seen) and _base(conn, board_id, seen, scene)[1] != seen}
 
 
-def save(conn: sqlite3.Connection, board_id: int, scene: str, revision: str) -> Dict[str, Any]:
+def save(conn: sqlite3.Connection, board_id: int, scene: str, revision: str, back: bool = False) -> Dict[str, Any]:
     """
-    Writes the board over the file that was read, whose digest is `revision`. When it is another, or is not there, nothing is written, and `ask`
-    says which: `changed` or `gone`.
+    Writes the board over the file that was read, whose digest is `revision`. When the file is another, what is written is the two joined, and
+    `joined` has it, with what was there and what to tell the user. `ask` is why nothing was written: `gone`, or `broken` if what is there is
+    not a drawing.
+
+    With `back`, joining is undone: `scene` is what was in the file, and is only written if nobody changed it since. If not, `ask` is `changed`.
     """
-    ids = _checked(scene)
+    mine = _checked(scene)
     folder, _ = obsidian._folder(conn)
     file = _where(conn, _board(conn, board_id), folder)
     if not file:
-        return {"revision": revision, "ask": "gone"}
-    before, data = _bytes(file), scene.encode("utf-8")
-    if _revision(before) != revision:
-        return {"revision": revision, "ask": "changed"}
+        return {"revision": revision, "ask": "gone", "joined": None}
+    before, data, joined = _bytes(file), scene.encode("utf-8"), None
+    there = _revision(before)
+    if there != revision:
+        if back:
+            return {"revision": revision, "ask": "changed", "joined": None}
+        try:
+            text = before.decode("utf-8")
+            theirs = _scene(text)
+        except ValueError:
+            return {"revision": revision, "ask": "broken", "joined": None}
+        _remember(conn, board_id, there, theirs)
+        done = board_merge.merge(_base(conn, board_id, revision, theirs)[0], mine, theirs)
+        told = board_merge.brought(mine, done)
+        mine = done.scene
+        scene = json.dumps(mine, indent=2, ensure_ascii=False)
+        data = scene.encode("utf-8")
+        joined = {"scene": scene, "theirs": text, **told}
     if data != before:
         obsidian._put(file, data, before)
-    _keep(conn, board_id, file, ids)
-    return {"revision": _revision(data), "ask": ""}
+    now = _revision(data)
+    _keep(conn, board_id, file, _ids(mine))
+    if now != there:
+        _remember(conn, board_id, now, mine, parent="" if back else there)
+    return {"revision": now, "ask": "", "joined": joined}

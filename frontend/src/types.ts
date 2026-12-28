@@ -1059,10 +1059,15 @@ export interface ObsidianWritten { note: ObsidianPlace; wrote: boolean; ask: { s
 
 /** A drawing made here, in the vault. */
 export interface Board extends ObsidianPlace { id: number }
-/** As it is in its file, whose digest is `revision`; `scene` is null when it is still the one that was seen. */
-export interface BoardFile extends Board { revision: string; scene: string | null }
-/** `ask` is why nothing was written: the file is not as it was read, or is not there. */
-export interface BoardSaved { revision: string; ask: '' | 'changed' | 'gone' }
+/** As it is in its file, whose digest is `revision`; `scene` is null when it is still the one that was seen. `behind`: who wrote it did not have that one. */
+export interface BoardFile extends Board { revision: string; scene: string | null; behind: boolean }
+/**
+ * What was written when the file had changed in Obsidian: both versions in one. `theirs` is what the file had, and the numbers are of what came
+ * from there, of the texts that are now twice and of what one side had deleted and stays.
+ */
+export interface BoardJoined { scene: string; theirs: string; came: number; changed: number; gone: number; twice: number; kept: number }
+/** `ask` is why nothing was written: the file is not there, is not a drawing or, when undoing, is not what was written. */
+export interface BoardSaved { revision: string; ask: '' | 'changed' | 'gone' | 'broken'; joined: BoardJoined | null }
 
 /**
  * The drawings and notes of the vault where the highlights of a work are, and by the key of each highlight, which of the `files` and what
