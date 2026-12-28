@@ -210,7 +210,7 @@ These must stay the same on both sides. When a change here touches one that has 
 
 ## Tests
 
-- `backend/tests/__init__.py` isolates the tests from the real data, Zotero, DeepL and Tesseract: keep it so. `tests/test_zotero.py` builds a small fake library, and `tests/files.py` the PDFs and EPUB.
+- `backend/tests/__init__.py` isolates the tests from the real data, Zotero, DeepL and Tesseract: keep it so. It refuses to load after `app.db`, which would have the real database already: import `tests` before anything of `app`, also in the `pack` of the reader. `tests/test_zotero.py` builds a small fake library, and `tests/files.py` the PDFs and EPUB.
 - `embedded.start` is off in the tests: call `embedded._work()`. Those of MAXQDA, of the real Tesseract and of the example dissertation are skipped without them.
 
 ## Origin

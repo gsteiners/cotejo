@@ -54,7 +54,7 @@ def is_running(pid: int) -> bool:
             return True
         except OSError:
             return False
-    return f'"{pid}"' in subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True, text=True).stdout
+    return f'"{pid}"' in subprocess.run(["tasklist", "/fi", f"PID eq {pid}", "/fo", "csv", "/nh"], capture_output=True, text=True, errors="replace").stdout
 
 
 class TestOpening(unittest.TestCase):

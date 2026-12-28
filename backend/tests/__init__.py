@@ -1,10 +1,15 @@
 """Everything here runs against a throwaway data folder, never the real one.
 
-Run from backend/ with `uv run python -m unittest`.
+Run from backend/ with `uv run python -m unittest`. Whoever uses these tests from outside, as the `pack` of the reader for Android, imports `tests`
+before anything of `app`: `app.db` reads once where the data are, when it is imported, and after that nothing here could take it elsewhere.
 """
 
 import os
+import sys
 import tempfile
+
+if "app.db" in sys.modules:
+    raise RuntimeError(f"`app.db` was imported before `tests`, and the tests would run on {sys.modules['app.db'].DB_PATH}: import `tests` first")
 
 os.environ["COTEJO_DATA_DIR"] = tempfile.mkdtemp(prefix="cotejo_test_")
 os.environ.pop("COTEJO_DB_PATH", None)
