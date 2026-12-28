@@ -1,0 +1,2 @@
+# With the line endings of Windows, bash does not run them.
+*.sh text eol=lf

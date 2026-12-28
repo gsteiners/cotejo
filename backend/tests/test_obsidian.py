@@ -4,6 +4,7 @@ import json
 import re
 import shutil
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import pymupdf
@@ -203,7 +204,7 @@ class TestNote(VaultCase):
         self.write()
         (FOLDER / "Teatro").mkdir()
         self.file().rename(FOLDER / "Teatro" / "Meu nome.md")
-        self.assertEqual((self.look()["note"]["name"], self.look()["note"]["place"].split("\\")[-1]), ("Meu nome", "Teatro"))
+        self.assertEqual((self.look()["note"]["name"], Path(self.look()["note"]["place"]).name), ("Meu nome", "Teatro"))
         self.write(self.keys(self.said))
         self.assertEqual(self.file().stem, "Meu nome")
         shutil.copy(self.file(), FOLDER / "Meu nome.sync-conflict-1.md")

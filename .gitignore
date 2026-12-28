@@ -10,5 +10,8 @@ __pycache__/
 *.log
 *.tsbuildinfo
 .env
+.env.*
 # Notes for Claude of whoever develops it, which stay in their computer.
 CLAUDE.local.md
+# Settings of Claude Code for one computer only; those for everybody are in .claude/settings.json.
+.claude/settings.local.json
