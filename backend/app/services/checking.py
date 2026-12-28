@@ -139,7 +139,7 @@ def _seal(*said: Any) -> str:
     return hashlib.sha1(json.dumps(said, ensure_ascii=False).encode()).hexdigest()[:16]
 
 
-def _look(mark: sqlite3.Row) -> str:
+def _look(mark: Mapping[str, Any]) -> str:
     return _seal(mark["kind"], mark["color"], mark["text"], mark["comment"])
 
 
@@ -216,6 +216,15 @@ def after_reading(conn: sqlite3.Connection, work_id: int, carried: Sequence[Tupl
             if state["cited"].get(str(old["id"])) == _said(old):
                 state["cited"][str(old["id"])] = _said(new)
         _update(conn, work_id, {**state, "document": doc["id"], "places": held.places(conn, doc, [m for m in _marks(conn, work_id) if state["codes"].get(m["zotero_key"])])})
+
+
+def follow_texts(conn: sqlite3.Connection, work_id: int, changes: Mapping[str, Tuple[Mapping[str, Any], Mapping[str, Any]]]) -> None:
+    """The highlights of a work have the text of the file as it was done again, or the old one again: that says nothing of whether the work is done."""
+    row = conn.execute("SELECT state_json FROM closings WHERE work_id = ?", (work_id,)).fetchone()
+    if row:
+        state = json.loads(row[0])
+        moved = {key: _look(after) for key, (before, after) in changes.items() if state["marks"].get(key) == _look(before)}
+        _update(conn, work_id, {**state, "marks": {**state["marks"], **moved}})
 
 
 def follow_codes(conn: sqlite3.Connection, changes: Mapping[str, Mapping[str, List[str]]]) -> None:

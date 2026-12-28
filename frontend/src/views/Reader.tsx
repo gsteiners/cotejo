@@ -22,6 +22,7 @@ import { Held } from '../reader/Held';
 import { Colors, HighlightPanel, placeLabel, onText } from '../reader/HighlightPanel';
 import { MarkLink, linkIn, markLink } from '../reader/links';
 import { LostThings } from '../reader/Lost';
+import { TextsDialog } from '../reader/Texts';
 import { ALL_MARKS, DeleteDialog, HighlightList, JoinDialog, MarkFilter, NO_CODE, TO_REVIEW, WITHOUT_CODE, passes, useFollowing } from '../reader/Marks';
 import { Outline, Strip } from '../reader/Overview';
 import { PageBox } from '../reader/PageBox';
@@ -41,7 +42,7 @@ import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
-import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
+import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 
 const LAST = 'cotejo.leitor';
@@ -123,7 +124,7 @@ const STAYS: Show[] = ['all', 'reviewed', 'marked', 'coded'];
 const UNDO: Record<Undoable['action'], string> = {
   confirm: tr`a confirmação`, update: tr`a correção`, resize: tr`a mudança de trecho`, split: tr`a divisão`, merge: tr`a junção`, reject: tr`a exclusão`, create: tr`a citação criada`,
 };
-const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques`, essential: tr`a mudança nos essenciais`, review: tr`a revisão de destaques` };
+const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques`, text: tr`a atualização do texto dos destaques`, essential: tr`a mudança nos essenciais`, review: tr`a revisão de destaques` };
 const LAST_COLOR = 'cotejo.cor';
 const DIRECTION = 'cotejo.divisao';
 const COMMENTS = 'cotejo.comentarios';
@@ -521,6 +522,15 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   /** What the palette is open for: some highlights, or the passage just marked. */
   const [coding, setCoding] = useState<number[] | 'selection' | null>(null);
   const [joining, setJoining] = useState<{ ids: number[] | null } | null>(null);
+  /** The highlights whose text is not that of the PDF, which takes a second or two to know the first time: only for who has the list open. */
+  const [texts, setTexts] = useState<StaleTexts | null>(null);
+  const [updating, setUpdating] = useState(false);
+  useEffect(() => {
+    if (tab !== 'highlights') return;
+    let gone = false;
+    const timer = setTimeout(() => api.staleTexts(work.id).then((t) => { if (!gone) setTexts(t); }, () => {}), 300);
+    return () => { gone = true; clearTimeout(timer); };
+  }, [work.id, highlights, tab === 'highlights', version]);
   /** One highlight after another: those without a code, or the old ones still to go over. */
   const [sequence, setSequence] = useState<'code' | 'review' | null>(null);
   const lastCode = find(codes, codes?.recent[0] ?? '')?.path;
@@ -1201,7 +1211,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} latest={lastSeen.mark} drawn={inDrawings} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? copyAsCard(ids[0]) : setCarding(ids))} onBoard={board.ready ? board.put : undefined} onLift={board.ready ? lift : undefined} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
+                  busy={busy} texts={texts} onTexts={() => setUpdating(true)} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? copyAsCard(ids[0]) : setCarding(ids))} onBoard={board.ready ? board.put : undefined} onLift={board.ready ? lift : undefined} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
@@ -1224,6 +1234,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         <JoinDialog work={work.id} given={joining.ids && highlights.filter((h) => joining.ids!.includes(h.id))} page={page} doc={file?.id} version={version} busy={busy} error={error} onJoin={join} onClose={() => setJoining(null)} />
       )}
 
+      {updating && texts && (
+        <TextsDialog work={work} texts={texts} highlights={highlights} busy={busy} error={error} onClose={() => setUpdating(false)}
+          onUpdate={(ids) => mark(() => api.updateTexts(ids), () => { setUpdating(false); setPicked(new Set()); })} />
+      )}
       {deleting && <DeleteDialog marks={highlights.filter((h) => deleting.includes(h.id))} busy={busy} error={error} onDelete={deleteMany} onClose={() => setDeleting(null)} />}
       {carding && <CardsDialog ids={carding} asked={only.codes} onClose={() => setCarding(null)} />}
       {noting && <ObsidianDialog work={work.id} extra={noting} onClose={() => { setNoting(null); lookAgain(); }} />}

@@ -2,6 +2,7 @@ import { KeyboardEvent as Press, ReactNode, useEffect, useRef, useState } from '
 import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { times, useMap } from '../maps/shared';
+import { Differing } from '../reader/Texts';
 import { href } from '../route';
 import { Box, CheckedPage, Doubt, DoubtGroup, pageLabel, TextAnswer, TextCheck, TextFix, TextMark, TextWord } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -291,8 +292,6 @@ function Marks(shared: Shared) {
     </>
   );
 }
-
-const Differing = ({ parts }: { parts: [string, boolean][] }) => (parts.length ? <>{parts.map(([text, same], n) => <span key={n}>{n > 0 && ' '}{same ? text : <mark className="bg-[#5b3a1a] text-inherit rounded-sm px-0.5">{text}</mark>}</span>)}</> : <span className="text-muted">{tr`Nenhum texto`}</span>);
 
 function MarkCard({ check, toPage, m }: Shared & { m: TextMark }) {
   const side = (name: string, parts: [string, boolean][]) => <div><h3 className="label">{name}</h3><p className="quote break-words"><Differing parts={parts} /></p></div>;

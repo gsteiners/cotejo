@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, zotero, zotero_write
+from app.services import abnt, checking, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, under, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -439,6 +439,19 @@ class Joins(BaseModel):
 def join_highlights(work_id: int, req: Joins) -> Dict[str, Any]:
     """Makes one highlight of each group. The first stays, with the comments and the codes of all, and the others go to the trash of Zotero."""
     return _mark(lambda conn: joining.join(conn, work_id, req.groups))
+
+
+@router.get("/works/{work_id}/highlight-texts")
+def stale_texts(work_id: int) -> Dict[str, Any]:
+    """The highlights whose text is not that of the PDF, with both."""
+    with db_session() as conn:
+        return under.of_work(conn, work_id)
+
+
+@router.post("/highlights/texts")
+def update_texts(req: Some) -> Dict[str, Any]:
+    """Gives some of them, of one work, the text that the PDF has there now."""
+    return _mark(lambda conn: highlights.update_texts(conn, req.ids))
 
 
 @router.post("/highlight-edits/{edit_id}/undo")

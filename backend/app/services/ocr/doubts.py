@@ -18,10 +18,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.db import db_session, json_loads
-from app.services import documents, highlights, pdf
+from app.services import documents, highlights, pdf, under
 from app.services.ocr import fixes, layer, queue, vote
 from app.services.ocr.fixes import Box, Fix
-from app.services.pages import load_pages, passage_text
+from app.services.pages import hyphened, load_pages, with_hyphens
 
 Row = Dict[str, Any]
 OUTDATED = "O arquivo do Zotero mudou depois desta cópia: refaça-a."
@@ -158,29 +158,12 @@ def _around(boxes: Sequence[Box]) -> List[float]:
 def _text_under(copy: Path, marks: Sequence[Row]) -> Dict[str, str]:
     """What a file has under each highlight, by its key."""
     nums = sorted({n for m in marks for n in ((m["page_num"], m["page_num"] + 1) if "nextPageRects" in m["position_json"] else (m["page_num"],))})
-    pages = pdf.read_pages(copy, nums)
-    texts = {}
+    read = pdf.read_pages(copy, nums)
+    pairs = hyphened(p.text for p in read.values())  # of these pages only, as a whole book takes long to open
+    pages, texts = {n: with_hyphens(p, pairs) for n, p in read.items()}, {}
     for m in marks:
-        text = ""
-        for num in (m["page_num"], m["page_num"] + 1):
-            at = highlights.place_on(m, pages[num], None) if num in pages else None
-            if at and at.get("end", 0) > at.get("start", 0):
-                part = passage_text([pages[num]], (num, at["start"]), (num, at["end"]))
-                text = text[:-1] + part if re.search(r"[^\W\d_]-$", text) and part[:1].islower() else f"{text} {part}".strip()
-        texts[m["zotero_key"]] = text
+        texts[m["zotero_key"]] = under.text_under(m, pages, pairs).text
     return texts
-
-
-def _compared(old: str, new: str) -> Tuple[List[Tuple[str, bool]], List[Tuple[str, bool]]]:
-    """Two texts in stretches of whole words, each with whether the other has it too."""
-    a, b = old.split(), new.split()
-    ours: List[Tuple[str, bool]] = []
-    theirs: List[Tuple[str, bool]] = []
-    for kind, i, j, k, m in SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
-        for side, words in ((ours, a[i:j]), (theirs, b[k:m])):
-            if words:
-                side.append((" ".join(words), kind == "equal"))
-    return ours, theirs
 
 
 def marks_of(work_id: int) -> Row:
@@ -199,7 +182,7 @@ def marks_of(work_id: int) -> Row:
         old, new = " ".join(m["text"].split()), now[m["zotero_key"]]
         if old == new:
             continue
-        before, after = _compared(old, new)
+        before, after = under.compared(old, new)
         changed.append({
             "id": m["id"], "page_num": m["page_num"], "color": m["color"], "embedded": bool(m["embedded"]), "was": before, "now": after,
             "places": [{"page_num": num, "box": _around(boxes)} for num, boxes in places.get(m["zotero_key"], ())],

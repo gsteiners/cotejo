@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -112,6 +112,9 @@ export const api = {
   undoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/undo`, 'POST'),
   /** Puts codes, by name, and takes them off, by key. */
   codeHighlights: (ids: number[], body: { add?: string[]; remove?: string[] }) => call<HighlightChange>('/api/highlight-codes', 'POST', { ids, ...body }),
+  /** The highlights whose text is not that of the PDF any more, and giving some of them the one it has there now. */
+  staleTexts: (work: number) => call<StaleTexts>(`/api/works/${work}/highlight-texts`),
+  updateTexts: (ids: number[]) => call<HighlightChange>('/api/highlights/texts', 'POST', { ids }),
   joins: (work: number) => call<JoinGroup[]>(`/api/works/${work}/joins`),
   joinHighlights: (work: number, groups: number[][]) => call<HighlightChange & { left: number }>(`/api/works/${work}/joins`, 'POST', { groups }),
   readingNotes: (work: number) => call<ReadingNotes>(`/api/works/${work}/reading-notes`),

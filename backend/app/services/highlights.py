@@ -29,7 +29,7 @@ from app.services import epub_address, pdf, reviewing, zotero
 from app.services.corrections import Searchable
 from app.services.documents import resolve_document
 from app.services.epub import page_of_cfi
-from app.services.pages import Page, Position, Word, flow, load_pages, passage_text
+from app.services.pages import Page, Position, Word, flow, highlight_text, hyphened, load_pages, with_hyphens
 
 State = Dict[str, Any]
 UNITS = {"passage": ("text", "page_num", "page_label", "sort_index", "position_json"), "kind": ("kind",), "color": ("color",), "comment": ("comment",)}
@@ -169,7 +169,8 @@ def _passage(conn: sqlite3.Connection, doc: sqlite3.Row, start: Position, end: P
         pages = [pdf.read_one_page(file, n) for n in range(start[0], end[0] + 1)]
     if not pages or (pages[0].num, pages[-1].num) != (start[0], end[0]):
         raise HighlightError("O texto deste arquivo ainda não foi lido.")
-    text = passage_text(pages, start, end)
+    pairs = frozenset() if pages[0].is_flow else hyphened(r[0] for r in conn.execute("SELECT text FROM pages WHERE document_id = ?", (doc["id"],)))
+    text = highlight_text([with_hyphens(p, pairs) for p in pages], start, end)
     if not text:
         raise HighlightError("O trecho está vazio.")
     if pages[0].is_flow:
@@ -228,19 +229,34 @@ def words_under(page: Page, boxes: Sequence[Sequence[float]]) -> List[Word]:
 
 
 def _trimmed(text: str, start: int, end: int, said: str) -> Tuple[int, int]:
-    """Whole words cut to where the highlight begins and ends inside them, as in “rights” of “rights—can”."""
+    """
+    Whole words cut to where the highlight begins and ends inside them, as in “rights” of “rights—can”. What is left of a word may be a letter or two,
+    which any text may begin with: then the words beside it must agree too, or “opiniões” would be cut to its “s” because the text begins with another s.
+    """
     letters = re.sub(r"\s", "", said)
     first, last = re.match(r"\S*", text[start:end])[0], re.search(r"\S*$", text[start:end])[0]
     for k in range(len(first)):
-        if first[k:k + 6] and letters.startswith(first[k:k + 6]):
+        piece = first[k:k + 6]
+        if letters.startswith(piece) and (len(piece) == 6 or not _worded(first[:k]) or _alike(letters[len(piece):], text[start + len(first):end])):
             start += k
             break
     for k in range(len(last)):
         piece = last[:len(last) - k][-6:]
-        if end - k > start and letters.endswith(piece):
+        if end - k > start and letters.endswith(piece) and (len(piece) == 6 or not _worded(last[len(last) - k:]) or _alike(letters[:-len(piece)], text[start:max(start, end - len(last))], at_end=True)):
             end -= k
             break
     return start, end
+
+
+def _worded(text: str) -> bool:
+    return any(c.isalpha() for c in text)
+
+
+def _alike(said: str, text: str, at_end: bool = False) -> bool:
+    """Whether what comes next in both, or came before, begins with the same letters. The numbers of the notes, which only one may have, do not count."""
+    a, b = (re.sub(r"[\W\d_]", "", t) for t in ((said[-24:], text[-24:]) if at_end else (said[:24], text[:24])))
+    n = min(len(a), len(b), 4)
+    return a[len(a) - n:] == b[len(b) - n:] if at_end else a[:n] == b[:n]
 
 
 # --------------------------------------------------------------------------- three versions into one
@@ -460,6 +476,39 @@ def update(conn: sqlite3.Connection, highlight_id: int, fields: Dict[str, Any], 
     return _record(conn, row["work_id"], "update", {row["zotero_key"]: {"attachment": row["attachment_key"], "before": before, "after": after}})
 
 
+def update_texts(conn: sqlite3.Connection, highlight_ids: Sequence[int]) -> Dict[str, Any]:
+    """
+    Gives these highlights the text that the file has under them now (`under.py`), as one change to undo. Only the text and the order change. What was
+    known of the old text (`highlight_texts`) says nothing of the new one: it goes with the change, for the undo to put it back.
+    """
+    from app.services import checking, under  # which import this module
+
+    _begin(conn)
+    rows = editable(conn, highlight_ids)
+    work_id, attachments = rows[0]["work_id"], {r["zotero_key"]: r["attachment_key"] for r in rows}
+    changes = {}
+    for s in under.stale(conn, work_id, {r["id"] for r in rows})[0]:
+        key, before = s.row["zotero_key"], state_of(s.row)
+        changes[key] = {"attachment": attachments[key], "before": before, "after": {**before, "text": s.text, "sort_index": s.sort_index}, "noted": s.noted}
+    if not changes:
+        return _result(conn, work_id, list(attachments))
+    conn.executemany("DELETE FROM highlight_texts WHERE zotero_key = ?", [(key,) for key in changes])
+    checking.follow_texts(conn, work_id, {key: (c["before"], c["after"]) for key, c in changes.items()})
+    return _record(conn, work_id, "text", changes)
+
+
+def _note_again(conn: sqlite3.Connection, key: str) -> None:
+    """A highlight may have again the text that `update_texts` took from it, by undoing or because Zotero refused the new one: then what was known of that text holds."""
+    conn.execute(
+        """INSERT OR IGNORE INTO highlight_texts (zotero_key, said, file_text, edited)
+           SELECT h.zotero_key, h.text, json_extract(n.noted, '$.file_text'), json_extract(n.noted, '$.edited') FROM highlights h, (
+             SELECT json_extract(changes_json, '$."' || :key || '".noted') AS noted FROM highlight_edits
+             WHERE action = 'text' AND noted IS NOT NULL ORDER BY id DESC LIMIT 1) n
+           WHERE h.zotero_key = :key AND h.text = json_extract(n.noted, '$.said')""",
+        {"key": key},
+    )
+
+
 def remove(conn: sqlite3.Connection, highlight_ids: Sequence[int]) -> Dict[str, Any]:
     """One change to undo, however many they are."""
     _begin(conn)
@@ -549,14 +598,24 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
         key: {"attachment": c["attachment"], **{side: _renamed_since(conn, edit_id, c[side]) for side in ("before", "after")}}
         for key, c in json.loads(edit["changes_json"]).items()
     }
+    texts = edit["action"] == "text"  # of a highlight, what came later is worth more than its old text: another passage, or that it was deleted
+    told: Dict[str, Tuple[State, State]] = {}
     for key, c in changes.items():
         now = conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (key,)).fetchone()
         if c["before"] is None:
             _put(conn, key, c["attachment"], None, {**c["after"], "deleted": 1})
         elif now is None:
-            _put(conn, key, c["attachment"], c["before"], {**c["before"], "deleted": 1})
+            if not texts:
+                _put(conn, key, c["attachment"], c["before"], {**c["before"], "deleted": 1})
         else:
-            _put(conn, key, c["attachment"], merge(c["after"], c["before"], state_of(now))[0] if c["after"] else c["before"])
+            _put(conn, key, c["attachment"], merge(c["after"], c["before"], state_of(now), "theirs" if texts else "mine")[0] if c["after"] else c["before"])
+            if texts:
+                told[key] = state_of(now), state_of(conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (key,)).fetchone())
+                _note_again(conn, key)
+    if texts:
+        from app.services import checking  # which imports this module
+
+        checking.follow_texts(conn, edit["work_id"], told)
     conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit_id,))
     return _result(conn, edit["work_id"], list(changes))
 
@@ -665,6 +724,7 @@ def give_up(conn: sqlite3.Connection, key: str) -> None:
     if q:
         conn.execute("DELETE FROM highlight_queue WHERE zotero_key = ?", (key,))
         show(conn, key, q["attachment_key"], json.loads(q["base_json"]))
+        _note_again(conn, key)
 
 
 def try_again(conn: sqlite3.Connection) -> None:

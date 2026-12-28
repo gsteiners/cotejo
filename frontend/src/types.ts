@@ -482,7 +482,7 @@ export interface Highlight {
 
 export interface HighlightEdit {
   id: number;
-  action: 'create' | 'update' | 'delete' | 'code' | 'join' | 'essential' | 'review';
+  action: 'create' | 'update' | 'delete' | 'code' | 'join' | 'essential' | 'review' | 'text';
   at: string;
 }
 
@@ -495,6 +495,21 @@ export interface HighlightChange {
   keys: string[];
   undoable: HighlightEdit | null;
 }
+
+/** A highlight whose text is not that of the PDF. */
+export interface StaleText {
+  id: number;
+  page_num: number;
+  color: string;
+  /** Its text and that of the PDF, in stretches: whether the other has it too. */
+  was: [string, boolean][];
+  now: [string, boolean][];
+  /** Only spaces, hyphens, signs or the numbers of the notes are different. */
+  small: boolean;
+  /** Why it is not to change unless the user says so: they wrote it, may have written it, or the lengths are too different. */
+  doubt: '' | 'edited' | 'unknown' | 'length';
+}
+export interface StaleTexts { changed: StaleText[]; same: number }
 
 /** Highlights that look like pieces of one, in the order of the text. */
 export interface JoinGroup {

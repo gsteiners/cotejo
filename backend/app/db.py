@@ -237,7 +237,7 @@ CREATE TABLE IF NOT EXISTS highlight_reviews (
     kept INTEGER DEFAULT 0 -- the user went over it and left it as it is; a migration adds `kept_at`, when that was last said, in UTC as the tablet writes it
 );
 
--- The highlights whose text in Zotero is not that of the file they are in, since the text of the file was done again (`carry.note_texts`)
+-- The highlights whose text in Zotero is not that of the file they are in, since the text of the file was done again (`carry.note_texts`). See services/under.py
 CREATE TABLE IF NOT EXISTS highlight_texts (
     zotero_key TEXT PRIMARY KEY,
     said TEXT NOT NULL, -- the text in Zotero at that moment: if it is another now, this says nothing of it
@@ -392,8 +392,8 @@ CREATE TABLE IF NOT EXISTS board_shares (
 CREATE TABLE IF NOT EXISTS highlight_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
-    action TEXT NOT NULL, -- create | update | delete | code | join | essential | review
-    changes_json TEXT NOT NULL, -- {key: {attachment, before, after}}, where `null` is not being there; in `review`, {key: {before, after}} with what is in `highlight_reviews`
+    action TEXT NOT NULL, -- create | update | delete | code | join | essential | review | text
+    changes_json TEXT NOT NULL, -- {key: {attachment, before, after}}, where `null` is not being there; in `review`, {key: {before, after}} with what is in `highlight_reviews`; in `text`, also `noted`, the row that `highlight_texts` had
     undone INTEGER DEFAULT 0,
     created_at TEXT DEFAULT ''
 );

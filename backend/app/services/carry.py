@@ -27,7 +27,7 @@ is the last moment in which what the old file said under them is known: `note_te
 import json
 import re
 import sqlite3
-from collections import Counter, defaultdict
+from collections import defaultdict
 from difflib import SequenceMatcher
 from statistics import median
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Set, Tuple
@@ -453,38 +453,30 @@ def take(conn: sqlite3.Connection, work_id: int, before: Before) -> None:
 # --------------------------------------------------------------------------- what the old file said under the highlights
 
 
-def _letters(text: str) -> Counter:
-    """In any order: Zotero sometimes mixes up the letters of two words that touch each other."""
-    return Counter(fold(text))
-
-
 def note_texts(conn: sqlite3.Connection, before: Before) -> None:
     """
     Keeps, of each highlight whose text in Zotero is not that of the new file, what the old one said there. When the highlight already said something else,
-    it was the user who changed it: Phase 39, which offers to bring those texts up to date, is not to touch it by itself. A highlight that stayed with the
-    text of an older file is still known by what was noted then.
+    it was the user who changed it, and `under.stale`, by which those texts are brought up to date, leaves it for them to decide. Neither the numbers of the
+    notes, which Zotero keeps in the text, nor `nº` for `no` are a change. A highlight that stayed with the text of an older file is still known by what
+    was noted then.
     """
-    from app.services import highlights  # which imports this module, through `documents`
+    from app.services import under  # which imports this module, through `documents`
 
     old, new = before.pages(conn, before.document_id), before.new
     changed: Set[int] = {a.num for a, b in zip(old, new) if a.text != b.text} | set(range(len(new) + 1, len(old) + 1))
     if not changed or old[0].is_flow or new[0].is_flow:
         return
 
-    def under(mark: sqlite3.Row, pages: Sequence[Page]) -> str:
-        some = pages[mark["page_num"] - 1:mark["page_num"] + 1]
-        places = [(p.num, at) for p in some if (at := highlights.place_on(mark, p, None)) and "start" in at]
-        return passage_text(some, (places[0][0], places[0][1]["start"]), (places[-1][0], places[-1][1]["end"])) if places else ""
-
+    was, now = {p.num: p for p in old}, {p.num: p for p in new}
     known = {r["zotero_key"]: r["said"] for r in conn.execute("SELECT zotero_key, said FROM highlight_texts")}
     for m in conn.execute(
         "SELECT * FROM highlights WHERE document_id = ? AND kind IN ('highlight', 'underline') AND embedded = 0 AND page_num > 0", (before.document_id,)
     ).fetchall():
         if not {m["page_num"], m["page_num"] + 1} & changed:
             continue
-        key, said = m["zotero_key"], _letters(m["text"])
-        if said == _letters(under(m, new)):
+        key = m["zotero_key"]
+        if under.says(m["text"], under.text_under(m, now)):
             conn.execute("DELETE FROM highlight_texts WHERE zotero_key = ?", (key,))
         elif known.get(key) != m["text"]:
-            there = under(m, old)
-            conn.execute("INSERT OR REPLACE INTO highlight_texts (zotero_key, said, file_text, edited) VALUES (?, ?, ?, ?)", (key, m["text"], there, int(said != _letters(there))))
+            there = under.text_under(m, was)
+            conn.execute("INSERT OR REPLACE INTO highlight_texts (zotero_key, said, file_text, edited) VALUES (?, ?, ?, ?)", (key, m["text"], there.text, int(not under.says(m["text"], there))))

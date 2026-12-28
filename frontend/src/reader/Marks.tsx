@@ -7,11 +7,12 @@ import { Chip, above, find, hasCodes, isCode, isEssential, keyOf, keysOf, pathOf
 import { IconButton, Picture } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
-import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, WorkDetail } from '../types';
+import { HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, JoinGroup, StaleTexts, WorkDetail } from '../types';
 import { Dialog, ErrorNote, Loading, useData } from '../ui';
 import { CaptionedFigures, ofMark } from './Captioned';
 import { CropPicture } from './CropPicture';
 import { onText, placeLabel } from './HighlightPanel';
+import { redone } from './Texts';
 
 /** Back from an item, the list is at it, wherever it was chosen; as the pages go by, it goes along. */
 export function useFollowing(items: { id: number; page_num: number }[], page: number, lastSeen: number) {
@@ -73,7 +74,7 @@ function codesOf(highlights: Highlight[]) {
 }
 
 /** The user's highlights in a work: filtered, chosen one by one or many, and coded together. */
-export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onBoard, onLift, onObsidian, children }: {
+export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, onQuery, filter, onFilter, picked, onPicked, busy, texts, onTexts, onCode, onDropCode, onSequence, onReview, onEssential, onKeep, onDelete, onJoin, onCards, onBoard, onLift, onObsidian, children }: {
   work: WorkDetail;
   all: Highlight[];
   /** Those that pass the filters. */
@@ -91,6 +92,10 @@ export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, o
   picked: Set<number>;
   onPicked: (ids: Set<number>) => void;
   busy: boolean;
+  /** Those whose text is not that of the PDF; null while nobody looked. */
+  texts: StaleTexts | null;
+  /** Shows them, to bring them up to date. */
+  onTexts: () => void;
   onCode: (ids: number[]) => void;
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onDropCode: (id: number, paths: string[]) => void;
@@ -180,6 +185,14 @@ export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, o
             {filter.colors.length > 0 && <button className="link text-xs ml-1" onClick={() => onFilter({ ...filter, colors: [] })}>{tr`Todas as cores`}</button>}
           </div>
         )}
+        {!chosen.length && !!texts?.changed.length && (redone(texts) ? (
+          <div className="border border-line rounded px-3 py-2 text-xs space-y-2">
+            <p>{redone(texts) === 1 ? tr`O texto de 1 destaque não é mais o do PDF.` : tr`O texto de ${redone(texts)} destaques não é mais o do PDF.`}</p>
+            <button className="btn" disabled={busy} onClick={onTexts}>{tr`Atualizar o texto dos destaques…`}</button>
+          </div>
+        ) : (
+          <button className="link text-xs block" disabled={busy} onClick={onTexts} title={tr`Destaques em que o texto guardado e o do PDF não são iguais, em geral por espaços, hífens ou números de nota`}>{tr`Atualizar o texto dos destaques (${texts.changed.length})…`}</button>
+        ))}
         <div className="flex flex-wrap gap-1.5 items-center">
           {chosen.length ? (
             <>

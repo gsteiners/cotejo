@@ -13,9 +13,9 @@ import zlib
 from array import array
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Any, Dict, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Collection, Dict, FrozenSet, Iterable, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 Position = Tuple[int, int]
 
@@ -262,9 +262,47 @@ def _without(a: int, b: int, holes: Sequence[Tuple[int, int]]) -> List[Tuple[int
     return kept + [(a, max(a, b))]
 
 
-def passage_text(pages: Sequence[Page], start: Position, end: Position) -> str:
-    """What an interval says, ready to be quoted."""
-    return re.sub(r"\s+", " ", flow([p for p in pages if start[0] <= p.num <= end[0]], start, end, markers=False).text).strip()
+def passage_text(pages: Sequence[Page], start: Position, end: Position, markers: bool = False) -> str:
+    """What an interval says, ready to be quoted, unless the numbers of the notes are asked for."""
+    return re.sub(r"\s+", " ", flow([p for p in pages if start[0] <= p.num <= end[0]], start, end, markers=markers).text).strip()
+
+
+# --------------------------------------------------------------------------- hyphens of the words
+
+
+def hyphened(texts: Iterable[str]) -> FrozenSet[Tuple[str, str]]:
+    """
+    The two sides of the hyphens that a book writes in the middle of a line, more often than it writes the two together: `nineteenth-century`. At the
+    end of a line nothing else tells such a hyphen from the one that only splits a word.
+    """
+    apart: Counter = Counter()
+    whole: Counter = Counter()
+    for text in texts:
+        split = False  # the line before ended inside a word
+        for line in text.split("\n"):
+            words = line.split()
+            if split:
+                words = words[1:]
+            split = line.rstrip()[-1:] in ("-", SOFT_HYPHEN, HARD_HYPHEN)
+            for word in re.findall(r"[^\W\d_]+(?:-[^\W\d_]+)*", " ".join(words[:-1] if split else words).lower()):
+                parts = word.split("-")
+                whole.update(parts)
+                apart.update(zip(parts, parts[1:]))
+    return frozenset(pair for pair, n in apart.items() if n > whole["".join(pair)])
+
+
+BROKEN_RE = re.compile(rf"(?<![^\W\d_])([^\W\d_]+)[-{SOFT_HYPHEN}](?=\n([^\W\d_]+))")
+
+
+def with_hyphens(page: Page, pairs: Collection[Tuple[str, str]]) -> Page:
+    """The page with the hyphens at the end of its lines that belong to the words told from the others. Every place in it is the same."""
+    text = BROKEN_RE.sub(lambda m: m[1] + HARD_HYPHEN if (m[1].lower(), m[2].lower()) in pairs else m[0], page.text)
+    return page if text == page.text else replace(page, text=text)
+
+
+def highlight_text(pages: Sequence[Page], start: Position, end: Position, markers: bool = False) -> str:
+    """The text of a highlight, of pages that went through `with_hyphens`. A hyphen written again at the beginning of the next line, as in Portuguese, is one."""
+    return re.sub(r"(?<=[^\W\d_])- -(?=[^\W\d_])", "-", passage_text(pages, start, end, markers))
 
 
 # --------------------------------------------------------------------------- printed numbers, running heads
