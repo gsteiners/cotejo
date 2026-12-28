@@ -250,6 +250,7 @@ class Windows:
     """In the place of the OCR of Windows. It reads what is printed."""
 
     there = True
+    other = {}  # what it reads otherwise
 
     def __init__(self, language=""):
         pass
@@ -258,25 +259,28 @@ class Windows:
         return self.there
 
     def read(self, picture):
-        return [w for row in read_as_printed(BOOK, int(picture)) for w in row.words] if self.there else None
+        return [w._replace(text=self.other.get(w.text, w.text)) for row in read_as_printed(BOOK, int(picture)) for w in row.words] if self.there else None
 
     def close(self):
         pass
 
 
-class QueueTest(ZoteroCase):
+class QueueCase(ZoteroCase):
+    """A book of the library whose text is bad, with invented readers."""
+
     def setUp(self):
         super().setUp()
         self.addCleanup(self.finish)
         self.finish()
         self.reader = Reader().begin(self)
+        self.wrong = {}  # what Tesseract reads otherwise, and how sure of it
         self.read, self.asked, self.gate, self.model = [], [], threading.Event(), lambda num: TEXTS[num - 1]
         self.gate.set()
 
         def read_lines(tool, picture, languages, dpi):
             self.read.append(int(picture))
             self.assertTrue(self.gate.wait(20))
-            return read_as_printed(BOOK, int(picture))
+            return [row._replace(words=[w._replace(**self.wrong.get(w.text, {})) for w in row.words]) for row in read_as_printed(BOOK, int(picture))]
 
         def ask_model(cfg, picture):
             self.asked.append(int(picture))
@@ -333,6 +337,14 @@ class QueueTest(ZoteroCase):
             time.sleep(0.01)
         self.fail("it did not begin")
 
+    def get_file(self, url: str) -> bytes:
+        from tests.test_zotero import client
+        answer = client().get(url)
+        self.assertEqual((answer.status_code, answer.headers["content-type"]), (200, "application/pdf"))
+        return answer.content
+
+
+class QueueTest(QueueCase):
     def test_a_copy_is_made_and_the_original_stays(self):
         offer = self.call("GET", f"/api/works/{self.id}/ocr")
         self.assertEqual((offer["pages"], offer["windows"], offer["problem"]), (12, True, ""))
@@ -344,6 +356,8 @@ class QueueTest(ZoteroCase):
         self.assertLess(r["before"]["score"], 0.6)
         self.assertGreater(r["after"]["score"], 0.95)
         self.assertGreater(r["after"]["all"], r["before"]["all"])
+        self.assertEqual((r["cites"]["after"]["citations"], r["cites"]["after"]["notes"]), (56, 56))
+        self.assertLess(r["cites"]["before"]["citations"], 56)
         self.assertEqual(self.file.read_bytes(), self.content)
         copy = self.get_file(f"/api/works/{self.id}/ocr/copy")
         self.assertEqual(pymupdf.open(stream=copy, filetype="pdf")[0].get_text().split(), TEXTS[0].split())
@@ -351,12 +365,6 @@ class QueueTest(ZoteroCase):
         self.ask(status=200)  # again, and nothing has to be read again
         self.assertEqual(self.ended()["state"], "ready")
         self.assertEqual(len(self.read), 12)
-
-    def get_file(self, url: str) -> bytes:
-        from tests.test_zotero import client
-        answer = client().get(url)
-        self.assertEqual((answer.status_code, answer.headers["content-type"]), (200, "application/pdf"))
-        return answer.content
 
     def test_with_the_model(self):
         self.ask(with_model=True)

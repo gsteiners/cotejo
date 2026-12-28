@@ -896,6 +896,8 @@ export interface TextQualities {
 /** Parts of the words that match the pictures: in the pages measured, in those of notes among them, and in all, as the reader that writes nothing reads them. */
 interface Agreement { score: number | null; notes: number | null; all: number | null }
 
+interface TextCites { citations: number; sure: number; notes: number; called: number }
+
 /** The copy of a PDF with its text done again. */
 export interface RescanResult {
   pages: number;
@@ -910,7 +912,73 @@ export interface RescanResult {
   judge: 'model' | 'windows' | '';
   marks: number;
   marks_placed: number;
+  /** What the citation engine finds in the original and in the copy; none in a work that is only read. `missing` are the notes called nowhere, and the pages between which their numbers should be. */
+  cites: { before: TextCites; after: TextCites & { missing: { number: number; page: number; first: number; last: number }[] } } | null;
 }
+
+/** Where a doubt is: in a highlight, in a citation, against what the others read, or none of these. */
+export type DoubtGroup = 'mark' | 'cited' | 'against' | 'other';
+
+export interface Doubt {
+  id: string;
+  page_num: number;
+  boxes: Box[];
+  text: string;
+  /** Another reader saw there the number of a note: the word, and that number. */
+  note: [text: string, number: number] | null;
+  /** What would be written if another reader was right. */
+  options: string[];
+  model: string;
+  windows: string;
+  group: DoubtGroup;
+  /** What the user said of it. */
+  fix: number | null;
+}
+
+/** What the user said of some words of the copy. */
+export interface TextFix {
+  id: number;
+  page_num: number;
+  boxes: Box[];
+  was: string;
+  text: string;
+  /** The number of the note called after them; 0, none. */
+  note: number;
+  /** They are right as they were. */
+  kept: boolean;
+  /** The text was done again, and there is no such place any more. */
+  lost: boolean;
+}
+
+export interface TextCheck {
+  title: string;
+  document_id: number;
+  result: RescanResult;
+  pages: [num: number, printed: string, width: number, height: number][];
+  doubts: Doubt[];
+  fixes: TextFix[];
+  /** The pages in which the copy does not have yet what the user said. */
+  behind: number;
+  marks: number;
+}
+
+/** After saying something of a page, or taking it back: all that was said of it, and of each of its doubts. */
+export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; doubts: Record<string, number | null> }
+
+export interface TextWord { row: number; box: Box; text: string; note: number; changed: boolean; doubt: boolean; fix: number | null }
+export interface CheckedPage { page_num: number; words: TextWord[]; fixes: TextFix[] }
+
+export interface TextMark {
+  id: number;
+  page_num: number;
+  color: string;
+  embedded: boolean;
+  /** The text of now and that of the copy, in stretches: whether the other has it too. */
+  was: [string, boolean][];
+  now: [string, boolean][];
+  places: { page_num: number; box: Box }[];
+}
+export interface TextMarks { changed: TextMark[]; same: number }
 
 export interface Rescan {
   title: string;
@@ -920,12 +988,14 @@ export interface Rescan {
   state: 'waiting' | 'working' | 'ready' | 'refused' | 'failed';
   paused: boolean;
   problem: string;
-  doing: '' | 'looking' | 'reading' | 'building' | 'checking';
+  doing: '' | 'looking' | 'reading' | 'building' | 'checking' | 'counting';
   pages: number;
   done: number;
   seconds_left: number | null;
   /** Whether that comes from the pages already read, and not from what is usual. */
   measured: boolean;
+  /** How many things the user said of its words. */
+  fixes: number;
   /** The file is another one since the copy was made. */
   outdated: boolean;
   result: RescanResult | null;

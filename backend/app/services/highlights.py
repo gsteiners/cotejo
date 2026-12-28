@@ -185,6 +185,19 @@ def _passage(conn: sqlite3.Connection, doc: sqlite3.Row, start: Position, end: P
     return {"text": text, **found}
 
 
+def boxes_on(highlight: Any, page: Page) -> List[List[float]]:
+    """The boxes of a highlight of a PDF that are on a page, in points of the page as it is seen."""
+    if not page.matrix:
+        return []
+    where = json.loads(highlight["position_json"] or "{}")
+    a, b, c, d, e, f = page.matrix
+    boxes = []
+    for x0, y0, x1, y1 in where.get("rects", []) if where.get("pageIndex") == page.num - 1 else where.get("nextPageRects", []) if where.get("pageIndex") == page.num - 2 else []:
+        xs, ys = (x0 * a + y0 * c + e, x1 * a + y1 * c + e), (x0 * b + y0 * d + f, x1 * b + y1 * d + f)
+        boxes.append([round(v, 1) for v in (min(xs), min(ys), max(xs), max(ys))])
+    return boxes
+
+
 def place_on(highlight: Any, page: Page, file: Optional[Path]) -> Optional[Dict[str, Any]]:
     """The part of a highlight that is on a page: its interval in the text and, in a PDF, its boxes on the page as it is seen."""
     where = json.loads(highlight["position_json"] or "{}")
@@ -199,14 +212,7 @@ def place_on(highlight: Any, page: Page, file: Optional[Path]) -> Optional[Dict[
         if not found and (near := Searchable([page]).find(highlight["text"])):  # without the file, by its text
             found = near[0][1], near[1][1]
         return {"start": found[0], "end": found[1]} if found else None
-    if not page.matrix:
-        return None
-    a, b, c, d, e, f = page.matrix
-    boxes = []
-    for x0, y0, x1, y1 in where.get("rects", []) if where.get("pageIndex") == page.num - 1 else where.get("nextPageRects", []) if where.get("pageIndex") == page.num - 2 else []:
-        xs, ys = (x0 * a + y0 * c + e, x1 * a + y1 * c + e), (x0 * b + y0 * d + f, x1 * b + y1 * d + f)
-        boxes.append([round(v, 1) for v in (min(xs), min(ys), max(xs), max(ys))])
-    if not boxes:
+    if not (boxes := boxes_on(highlight, page)):
         return None
     if highlight["kind"] not in ON_TEXT:
         return {"boxes": boxes}

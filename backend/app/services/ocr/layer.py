@@ -4,7 +4,7 @@ Scanners hide the text in two ways: written in a mode that paints nothing, or pa
 text to who reads the file, so nothing here depends on how it was hidden: a page is drawn with its text and without it, and if the two are not the same,
 some of it is seen, and the file is refused (`look`). A page with no picture and its text in sight, as the cover that a library adds, is left as it is.
 
-`make` writes the copy, and `differences` compares it with the original, object by object: nothing may have changed but the text of the pages done again.
+`make` writes the copy, `rewrite` puts in it what the user said of some words (`fixes.py`), and `differences` compares it with the original, object by object: nothing may have changed but the text of the pages done again.
 
 The text goes word by word, each stretched over its place in the picture, in Times, which no program needs to have inside the file. Its letters are those of
 Windows-1252, enough for the languages the program reads; of another letter goes the one without its accent.
@@ -17,12 +17,12 @@ import json
 import re
 import unicodedata
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Any, Container, Dict, Iterator, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 import pymupdf
 
 from app.services import pdf
-from app.services.ocr import readers, vote
+from app.services.ocr import fixes, readers, vote
 
 WIDTH, SPREAD_WIDTH = 2400, 3200  # points: two pages of a book in one picture need more
 SEEN_WIDTH = 700  # to compare what is seen
@@ -169,8 +169,8 @@ def writable(text: str) -> str:
     return "".join(map(close, unicodedata.normalize("NFC", text)))
 
 
-def _written(page: Any, rows: Sequence[vote.Row], width: int) -> bytes:
-    """The operators that write these words over the picture, invisible."""
+def _written(page: Any, rows: Sequence[vote.Row], width: float) -> bytes:
+    """The operators that write these words over the picture, invisible. `width` is that of the page in the measure of their boxes."""
     font, scale = pymupdf.Font("tiro"), page.rect.width / width
     back = ~(pdf._upright(page) * page.rotation_matrix)  # from the page as it is seen to the coordinates of the file
     out: List[str] = []
@@ -244,8 +244,31 @@ def kept(folder: Path, num: int) -> Tuple[Dict[str, Any], str]:
     return json.loads((folder / f"p{num:04}.json").read_text("utf-8")), said.read_text("utf-8") if said.is_file() else ""
 
 
-def make(source: Path, folder: Path, target: Path, todo: Sequence[int]) -> Dict[str, Any]:
-    """Settles each word and writes the copy. Says what was done, page by page."""
+def _doubts(settled: vote.Page, scale: float) -> List[Dict[str, Any]]:
+    """The doubts as they are kept: where the words are, what is written there, and what would be written if another reader was right (`options`)."""
+    told = []
+    there = {id(w) for r in settled.rows for w in r.words}
+    for d in settled.doubts:
+        found = [(r, w) for r in settled.rows for w in r.words if any(w is one for one in d.words)] if any(id(w) in there for w in d.words) else []
+        if not found:  # it went away after that, as dirt
+            continue
+        now = fixes.said(found)
+        options = []
+        for theirs in (d.model, d.windows):
+            text = now.replace(d.text, vote.swap(d.text, theirs), 1) if d.text and d.text in now else vote.swap(now, theirs)
+            if vote.letters(theirs) and vote.letters(theirs) != vote.letters(d.text) and text not in options:
+                options.append(text)
+        boxes = [[round(v * scale, 2) for v in w.box] for _, w in found]
+        if same := next((t for t in told if t["boxes"] == boxes), None):  # another part of a word that has a dash
+            same["options"] += [o for o in options if o not in same["options"]]
+            same["alone"] = same["alone"] or d.alone
+            continue
+        told.append({"boxes": boxes, "text": now, "options": options, "model": d.model, "windows": d.windows, "alone": d.alone})
+    return told
+
+
+def make(source: Path, folder: Path, target: Path, todo: Sequence[int], fixed: Mapping[int, Sequence[fixes.Fix]] = {}, sha256: str = "") -> Dict[str, Any]:
+    """Settles each word, puts over them what the user had said, and writes the copy. Says what was done, page by page."""
     pages: Dict[int, vote.Page] = {}
     widths: Dict[int, int] = {}
     told: Dict[str, Any] = {"pages": {}, "windows": 0, "model": 0}
@@ -265,15 +288,31 @@ def make(source: Path, folder: Path, target: Path, todo: Sequence[int]) -> Dict[
         for num, settled in pages.items():
             page = doc[num - 1]
             scale = page.rect.width / widths[num]
-            _put(doc, page, without_text(page.read_contents()) + _written(page, settled.rows, widths[num]))
+            doubts = _doubts(settled, scale)
+            fixes.keep_rows(folder, num, settled.rows, scale)
+            rows, width = settled.rows, float(widths[num])
+            if num in fixed:
+                rows, width = fixes.rows_of(folder, num), page.rect.width
+                fixes.over(rows, fixed[num], sha256)
+            _put(doc, page, without_text(page.read_contents()) + _written(page, rows, width))
             _give_font(doc, page, font)
             lost = [w.text for r in settled.rows for w in r.words if len(writable(w.text)) != len(unicodedata.normalize("NFC", w.text)) or "?" in writable(w.text) and "?" not in w.text]
             told["pages"][num] = {
                 "changes": settled.changes, "numbered": numbered.get(num, []), "dropped": settled.dropped, "notes": settled.notes, "called": sorted(settled.called), "lost": lost,
-                "doubts": [{"box": [round(v * scale, 1) for v in d.box], "text": d.text, "model": d.model, "windows": d.windows, "alone": d.alone} for d in settled.doubts],
+                "doubts": doubts,
             }
         doc.save(target, garbage=1)  # what nothing uses any more goes, and all the rest keeps its number
     return told
+
+
+def rewrite(source: Path, copy: Path, target: Path, folder: Path, fixed: Mapping[int, Sequence[fixes.Fix]], sha256: str) -> None:
+    """The copy with some of its pages written again, with what the user said of their words."""
+    with pdf._open(source) as original, pdf._open(copy) as doc, pdf._lock:
+        for num, said in fixed.items():
+            page, rows = doc[num - 1], fixes.rows_of(folder, num)
+            fixes.over(rows, said, sha256)
+            _put(doc, page, without_text(original[num - 1].read_contents()) + _written(page, rows, page.rect.width))
+        doc.save(target, garbage=1)
 
 
 # --------------------------------------------------------------------------- whether only the text changed
@@ -298,8 +337,11 @@ def _resources(doc: Any, page: Any) -> Tuple[Set[int], List[Any]]:
     return changed, [(n, doc.xref_get_key(at, path + n)) for n in ("XObject", "ExtGState", "ColorSpace", "Pattern", "Shading", "Properties")]
 
 
-def differences(source: Path, copy: Path, todo: Sequence[int]) -> str:
-    """What is not the same in the copy, besides the text of these pages: empty when nothing is. The message is for the user."""
+def differences(source: Path, copy: Path, todo: Sequence[int], drawn: Optional[Container[int]] = None) -> str:
+    """
+    What is not the same in the copy, besides the text of these pages: empty when nothing is. The message is for the user. Every page is drawn, or only
+    those of `drawn`, when the others were before.
+    """
     done = set(todo)
     with pdf._open(source) as a, pdf._open(copy) as b, pdf._lock:
         if a.page_count != b.page_count:
@@ -326,6 +368,8 @@ def differences(source: Path, copy: Path, todo: Sequence[int]) -> str:
             if one != other or _digest(a, x) != _digest(b, x):
                 return "Uma parte do arquivo que não é texto mudou."
         for p in a:
+            if drawn is not None and p.number + 1 not in drawn:
+                continue
             zoom = SEEN_WIDTH / p.rect.width
             q = b[p.number]
             pdf._lighten(a, p, zoom)

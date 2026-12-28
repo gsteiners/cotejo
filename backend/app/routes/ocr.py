@@ -1,14 +1,14 @@
 """Doing the text of a scanned PDF again, in a copy."""
 
 import sqlite3
-from typing import Any, Callable, Dict, List
+from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.db import db_session
-from app.services.ocr import queue
+from app.services.ocr import doubts, queue
 
 router = APIRouter(prefix="/api", tags=["ocr"])
 
@@ -65,9 +65,67 @@ def offer(work_id: int) -> Dict[str, Any]:
 
 @router.get("/works/{work_id}/ocr/copy")
 def get_copy(work_id: int) -> FileResponse:
+    """The copy, with what the user said until now, which may have to be written first."""
+    try:
+        file = doubts.up_to_date(work_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return FileResponse(file, media_type="application/pdf", content_disposition_type="inline", filename=file.name)
+
+
+# --------------------------------------------------------------------------- checking it
+
+Point = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class Said(BaseModel):
+    page: int = Field(ge=1)
+    boxes: List[Annotated[List[Point], Field(min_length=4, max_length=4)]] = Field(min_length=1, max_length=200)
+    text: str = Field(max_length=2000)
+    note: Optional[int] = Field(default=None, ge=0, le=9999)
+
+
+def _asked(work: Callable[[sqlite3.Connection], Dict[str, Any]]) -> Dict[str, Any]:
     with db_session() as conn:
         try:
-            file = queue.copy_of(conn, work_id)
+            return work(conn)
         except ValueError as e:
-            raise HTTPException(status_code=404, detail=str(e))
-    return FileResponse(file, media_type="application/pdf", content_disposition_type="inline", filename=file.name)
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/works/{work_id}/ocr/check")
+def check(work_id: int) -> Dict[str, Any]:
+    return _asked(lambda conn: doubts.overview(conn, work_id))
+
+
+@router.get("/works/{work_id}/ocr/pages/{num}")
+def words_of_page(work_id: int, num: int) -> Dict[str, Any]:
+    return _asked(lambda conn: doubts.page(conn, work_id, num))
+
+
+@router.get("/works/{work_id}/ocr/marks")
+def marks(work_id: int) -> Dict[str, Any]:
+    try:
+        return doubts.marks_of(work_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/works/{work_id}/ocr/fixes")
+def say(work_id: int, req: Said) -> Dict[str, Any]:
+    return _asked(lambda conn: doubts.say(conn, work_id, req.page, req.boxes, req.text, req.note))
+
+
+@router.delete("/works/{work_id}/ocr/fixes/{fix_id}")
+def take_back(work_id: int, fix_id: int) -> Dict[str, Any]:
+    return _asked(lambda conn: doubts.take_back(conn, work_id, fix_id))
+
+
+@router.post("/works/{work_id}/ocr/write")
+def write(work_id: int) -> Dict[str, Any]:
+    """Puts in the copy what the user said and it does not have yet."""
+    try:
+        doubts.up_to_date(work_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"behind": 0}

@@ -9,6 +9,7 @@ import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
 const DOING = {
   '': tr`Começando…`, looking: tr`Vendo se o arquivo pode ser refeito…`, reading: tr`Lendo as páginas…`,
   building: tr`Montando a cópia…`, checking: tr`Conferindo se só o texto mudou na cópia…`,
+  counting: tr`Contando as citações, antes e depois…`,
 };
 const percent = (part: number) => `${(part * 100).toLocaleString(LOCALE, { maximumFractionDigits: 1 })}%`;
 const mb = (bytes: number) => `${Math.round(bytes / 2 ** 20).toLocaleString(LOCALE)} MB`;
@@ -52,7 +53,7 @@ function Progress({ job }: { job: Rescan }) {
 }
 
 /** What the copy has of better, in the same pages measured before and in all of them. */
-function Compared({ r }: { r: RescanResult }) {
+export function Compared({ r }: { r: RescanResult }) {
   const rows = ([['score', tr`Texto`], ['notes', tr`Notas`], ['all', r.judge === 'model' ? tr`Todas as páginas, com o modelo` : tr`Todas as páginas, com o Windows`]] as const)
     .filter(([k]) => r.before[k] != null && r.after[k] != null);
   if (!rows.length) return null;
@@ -75,7 +76,8 @@ function Ready({ id, r }: { id: number; r: RescanResult }) {
         <li>{tr`${r.doubts} dúvidas, em que os leitores não concordam: ficou o que o Tesseract leu`}</li>
         {r.marks > 0 && <li>{tr`${r.marks_placed} de ${r.marks} destaques têm texto por baixo`}</li>}
       </ul>
-      <a className="link text-xs" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>
+      <a className="btn inline-block my-1" href={href('biblioteca', 'texto', { obra: id })}>{tr`Conferir o texto`}</a>{' '}
+      <a className="link text-xs ml-2" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>
     </>
   );
 }
@@ -87,7 +89,7 @@ export function RescanOf({ id, known, faulty }: { id: number; known: Known; faul
   const all = known.data, job = all?.works[id];
   if (!all || !(job || faulty)) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
   const going = job?.state === 'waiting' || job?.state === 'working';
-  const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito? O arquivo do Zotero não é tocado.` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
+  const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito${!!job.fixes && tr`, e o que você já conferiu nela`}? O arquivo do Zotero não é tocado.` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
     && run(async () => known.set(await api.dropRescan(id)));
   return (
     <section>

@@ -88,6 +88,17 @@ def read_one_page(file: Path, num: int) -> Page:
         return _read_page(doc[num - 1], num)
 
 
+def read_pages(file: Path, nums: Sequence[int]) -> Dict[int, Page]:
+    """Some pages, with the file opened only once. Those that it does not have are left out."""
+    with _open(file) as doc:
+        pages = {}
+        for num in nums:
+            with _lock:
+                if 1 <= num <= doc.page_count:
+                    pages[num] = _read_page(doc[num - 1], num)
+        return pages
+
+
 def page_sizes(file: Path) -> Dict[str, Any]:
     """Enough to lay out a file that was not read: the size of each page, and the outline."""
     with _open(file) as doc, _lock:

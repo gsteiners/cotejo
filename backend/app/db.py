@@ -306,6 +306,21 @@ CREATE TABLE IF NOT EXISTS ocr_jobs (
     ended_at TEXT DEFAULT ''
 );
 
+-- What the user said of the words of those copies, by their place in the page: see services/ocr/fixes.py. The same text means that it is right.
+CREATE TABLE IF NOT EXISTS ocr_fixes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, -- the order in which it was said, which counts
+    document_id INTEGER NOT NULL REFERENCES ocr_jobs(document_id) ON DELETE CASCADE,
+    page_num INTEGER NOT NULL,
+    boxes_json TEXT NOT NULL, -- [[x0, y0, x1, y1], …] in points of the page as it is seen
+    was TEXT NOT NULL,
+    was_note INTEGER DEFAULT 0, -- the number of the note called after it; 0, none
+    text TEXT NOT NULL, -- empty when it is no text
+    note INTEGER DEFAULT 0,
+    sha256 TEXT NOT NULL, -- of the original
+    at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ocr_fixes_document ON ocr_fixes(document_id);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

@@ -29,6 +29,18 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     ],
   },
   {
+    title: tr`Conferir o texto refeito de um PDF`,
+    areas: ['biblioteca'],
+    items: [
+      ['J | K', tr`Nas dúvidas, a seguinte ou a anterior`],
+      ['1', tr`A palavra está certa como ficou`],
+      [tr`2 e 3`, tr`Troca pelo que outro leitor viu, na ordem dos botões`],
+      ['0', tr`Não é texto: sai da cópia`],
+      ['E', tr`Escreve o que está impresso. Enter troca, e Esc desiste`],
+      [tr`Shift + clique`, tr`Em Página, escolhe várias palavras seguidas`],
+    ],
+  },
+  {
     title: tr`Leitor: ler e navegar`,
     areas: ['leitor'],
     items: [

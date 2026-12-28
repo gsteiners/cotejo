@@ -9,7 +9,8 @@ The steps, for each work:
   4. the copy is only offered if nothing changed but the text (`layer.differences`), if each highlight still has text under it, and if its text agrees with
      the pictures more than that of the original did (`_better`).
 
-`relatorio.json` has what was changed, what was taken as dirt and the doubts, page by page. The state of each work is in `ocr_jobs`.
+`relatorio.json` has what was changed, what was taken as dirt and the doubts, page by page, and `t0012.json` the words of a page as they were settled. The state
+of each work is in `ocr_jobs`. What the user says of the words of a copy (`doubts.py`) is put again in the one that is made after it.
 
 The model shares the graphics card with the translator, for which it waits, and with the review of the citations, which waits for it (`readers.busy`).
 """
@@ -22,15 +23,16 @@ import signal
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from statistics import mean
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from app.db import DB_PATH, db_session, json_loads
 from app.services import documents, highlights, pdf, translation
 from app.services.llm_provider import AIError, AIUnavailable, get_settings, sees_pictures, wake
-from app.services.ocr import layer, quality, readers, tesseract
+from app.services.ocr import fixes, gain, layer, quality, readers, tesseract
 
 log = logging.getLogger(__name__)
 FOLDER = DB_PATH.parent / "ocr"
@@ -50,7 +52,8 @@ _stopping = threading.Event()
 _halt = threading.Event()  # the work being done was paused or thrown away
 _pool: Any = None
 _now = 0  # the document being done
-_doing = ""  # looking | reading | building | checking
+_doing = ""  # looking | reading | building | checking | counting
+_lent = 0  # how many are using the other processes besides the queue
 _lanes: Dict[str, "_Lane"] = {}
 
 JOBS = "FROM ocr_jobs j JOIN documents d ON d.id = j.document_id JOIN works w ON w.id = d.work_id"
@@ -85,6 +88,21 @@ def _apart(work: Callable[..., Any], *args: Any, seconds: int = DRAW_SECONDS) ->
             if time.monotonic() > until:
                 _close_pool()
                 raise ValueError("Uma página demorou demais e o trabalho foi interrompido.") from e
+
+
+@contextmanager
+def lent() -> Iterator[Callable[..., Any]]:
+    """The other processes, for who works on a copy that is ready, whether or not the queue is at work."""
+    global _lent
+    with _lock:
+        _lent += 1
+    try:
+        yield _apart
+    finally:
+        with _lock:
+            _lent -= 1
+            if not _lent and (_thread is None or not _thread.is_alive()):
+                _close_pool()
 
 
 def _close_pool() -> None:
@@ -205,7 +223,7 @@ def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
     global _doing, _lanes
     started = time.monotonic()
     with db_session() as conn:
-        doc = conn.execute("SELECT d.*, w.language FROM documents d JOIN works w ON w.id = d.work_id WHERE d.id = ?", (job["document_id"],)).fetchone()
+        doc = conn.execute("SELECT d.*, w.language, w.reading_only FROM documents d JOIN works w ON w.id = d.work_id WHERE d.id = ?", (job["document_id"],)).fetchone()
         file, cfg = documents.resolve_document(conn, doc), get_settings(conn)
         marks = [dict(m) for m in conn.execute("SELECT * FROM highlights WHERE document_id = ? AND kind IN ('highlight', 'underline') AND page_num > 0", (doc["id"],)).fetchall()]
     if not file:
@@ -251,9 +269,13 @@ def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
             raise lane.error
 
     _doing = "building"
-    copy = folder / "copia.pdf"
-    told = _apart(layer.make, file, folder, copy, todo, seconds=BUILD_SECONDS)
-    _write(folder / "relatorio.json", json.dumps(told["pages"], ensure_ascii=False))
+    copy, report = folder / "copia.pdf", folder / "relatorio.json"
+    with fixes.writing:
+        with db_session() as conn:
+            fixed = fixes.of_document(conn, job["document_id"])
+        told = _apart(layer.make, file, folder, copy, todo, fixed, digest, seconds=BUILD_SECONDS)
+        fixes.note_written(folder, fixes.signs(fixed))
+    _write(report, json.dumps(told["pages"], ensure_ascii=False))
     _doing = "checking"
     with db_session() as conn:
         before = quality.measured(conn, digest)
@@ -273,7 +295,7 @@ def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
         "notes": sum(len(p["notes"]) for p in pages), "called": sum(len(p["called"]) for p in pages), "lost": sum(len(p["lost"]) for p in pages),
         "before": {"score": before and before.score, "notes": before and before.notes, "all": ours and ours[1]},
         "after": {"score": after and after.score, "notes": after and after.notes, "all": theirs and theirs[1]}, "judge": theirs[0] if theirs else "",
-        "marks": len(marks), "marks_placed": len(kept), "seconds": round(time.monotonic() - started),
+        "cites": None, "marks": len(marks), "marks_placed": len(kept), "seconds": round(time.monotonic() - started),
     }
     _keep(job["document_id"], result_json=json.dumps(result))
     if problem := _apart(layer.differences, file, copy, todo, seconds=BUILD_SECONDS):
@@ -284,6 +306,16 @@ def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
         raise layer.Refused("O texto refeito não ficou melhor que o do PDF, e a cópia foi descartada.")
     if _apart(documents.sha256, file) != digest:
         raise ValueError("O arquivo mudou durante o trabalho. Sincronize com o Zotero e recomece.")
+    if not doc["reading_only"]:
+        _doing = "counting"
+        said = json_loads(doc["profile_set_json"], {})
+        try:
+            result["cites"] = {"before": _apart(gain.count, file, said, seconds=BUILD_SECONDS), "after": _apart(gain.of_copy, copy, said, report, seconds=BUILD_SECONDS)}
+        except _Halted:
+            raise
+        except Exception:  # the copy is good all the same
+            log.exception("the citations of the copy of document %s", job["document_id"])
+        _keep(job["document_id"], result_json=json.dumps(result))
     return result
 
 
@@ -314,7 +346,8 @@ def _next() -> Optional[Tuple[sqlite3.Row, tesseract.Tool]]:
                 conn.execute("UPDATE ocr_jobs SET state = 'working' WHERE document_id = ?", (job["document_id"],))
                 _now = job["document_id"]
                 return job, tool
-        _close_pool()
+        if not _lent:
+            _close_pool()
         _thread = None
         return None
 
@@ -403,7 +436,7 @@ def pause(conn: sqlite3.Connection, work_id: int, paused: bool) -> None:
 
 
 def take_off(conn: sqlite3.Connection, work_id: int) -> int:
-    """Out of the queue. Once that is saved, `forget` deletes the copy and all that the readers said."""
+    """Out of the queue, with what the user said of the copy. Once that is saved, `forget` deletes the copy and all that the readers said."""
     job = _of_work(conn, work_id)
     conn.execute("DELETE FROM ocr_jobs WHERE document_id = ?", (job["document_id"],))
     return job["document_id"]
@@ -417,12 +450,13 @@ def forget(document_ids: Sequence[int]) -> None:
             shutil.rmtree(_folder(document_id), ignore_errors=True)
 
 
-def copy_of(conn: sqlite3.Connection, work_id: int) -> Path:
+def ready(conn: sqlite3.Connection, work_id: int) -> Tuple[sqlite3.Row, Path]:
+    """The job of a work whose copy is ready, and the folder where that is."""
     job = _of_work(conn, work_id)
-    file = _folder(job["document_id"]) / "copia.pdf"
-    if job["state"] != "ready" or not file.is_file():
+    folder = _folder(job["document_id"])
+    if job["state"] != "ready" or not (folder / "copia.pdf").is_file():
         raise ValueError("A cópia desta obra não está pronta.")
-    return file
+    return job, folder
 
 
 def offer(work_id: int) -> Row:
@@ -448,7 +482,7 @@ def offer(work_id: int) -> Row:
 def progress(conn: sqlite3.Connection) -> Row:
     """Each work asked for."""
     lanes, jobs = dict(_lanes), {}
-    for j in conn.execute(f"SELECT j.*, d.work_id, d.sha256 AS now, w.title {JOBS} ORDER BY j.asked_at, j.document_id").fetchall():
+    for j in conn.execute(f"SELECT j.*, d.work_id, d.sha256 AS now, w.title, (SELECT COUNT(*) FROM ocr_fixes WHERE document_id = j.document_id) AS fixes {JOBS} ORDER BY j.asked_at, j.document_id").fetchall():
         current = j["document_id"] == _now
         left = {name: lane.missing() for name, lane in lanes.items()} if current else {}
         todo = len(json_loads(j["todo_json"], []))
@@ -457,6 +491,6 @@ def progress(conn: sqlite3.Connection) -> Row:
             "pages": todo, "done": max(0, todo - max(left.values())) if left else 0,
             "seconds_left": round(max(lane.seconds(USUAL[name]) for name, lane in lanes.items())) if left else None,
             "measured": bool(left) and all(lane.done >= KNOWN or not lane.missing() for lane in lanes.values()),
-            "outdated": j["state"] == "ready" and bool(j["now"]) and j["now"] != j["sha256"], "result": json_loads(j["result_json"], {}) or None, "ended_at": j["ended_at"],
+            "fixes": j["fixes"], "outdated": j["state"] == "ready" and bool(j["now"]) and j["now"] != j["sha256"], "result": json_loads(j["result_json"], {}) or None, "ended_at": j["ended_at"],
         }
     return {"problem": quality.tool_of(conn).problem, "running": any(j["state"] in ("waiting", "working") and not j["paused"] for j in jobs.values()), "works": jobs}

@@ -12,6 +12,7 @@ import { Area, go, goInPlace, href, useRoute } from './route';
 import { announce, useChanges } from './sync';
 import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading } from './types';
 import { Empty, Loading, useData } from './ui';
+import { CheckText } from './views/CheckText';
 import { CitedWorks } from './views/CitedWorks';
 import { Codes } from './views/Codes';
 import { Library } from './views/Library';
@@ -207,7 +208,7 @@ export default function App() {
               <a className="btn btn-primary mr-2" href={href('biblioteca', 'zotero')}>{tr`Escolher no Zotero`}</a>
               <button className="btn" onClick={() => setDialog('import')}>{tr`Importar arquivo`}</button>
             </Empty>
-          ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'tablet' ? <TabletBooks /> : <Library />}
+          ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'texto' ? <CheckText /> : id === 'tablet' ? <TabletBooks /> : <Library />}
         </main>
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}

@@ -25,6 +25,7 @@ Box = Tuple[float, float, float, float]
 DASH_RE = re.compile(r"(?<=[—–])(?!\d)")  # a word goes on after a dash, but `1840–50` is one
 NUMBER_RE = re.compile(r"^(.*?[^\d])(\d{1,3})(\W{0,2})$")  # the number of a note at the end of a word
 NOTE_RE = re.compile(r"\W?(\d{1,3})[.)]?$")  # and at the beginning of the note
+CUT_RE = re.compile(r"\w-$")  # a word that goes on in the next line
 SMUDGE_RE = re.compile(r"[|~_=\\<>^¦¬{}]+$")
 UNSURE, SURE = 60, 90  # what Tesseract itself says of a word, from 0 to 100
 LOST = 0.4  # a model that has in common with the page less than this lost itself in it
@@ -51,7 +52,7 @@ class Row:
 
 
 class Doubt(NamedTuple):
-    box: Box
+    words: List[Word]
     text: str
     model: str
     windows: str
@@ -106,7 +107,7 @@ def _spoken(text: str) -> List[str]:
     said: List[str] = []
     for line in _plain(text).replace("**", "").splitlines():
         for n, piece in enumerate(p for w in line.split() for p in _pieces(w)):
-            if n == 0 and said and re.search(r"\w-$", said[-1]):
+            if n == 0 and said and CUT_RE.search(said[-1]):
                 said[-1] = said[-1][:-1] + piece
             else:
                 said.append(piece)
@@ -119,7 +120,7 @@ def _units(rows: Sequence[Row]) -> List[Unit]:
         first = True
         for word in row.words:
             for piece in _pieces(word.text):
-                if first and units and re.search(r"\w-$", units[-1].text) and units[-1].words[-1] is not word:
+                if first and units and CUT_RE.search(units[-1].text) and units[-1].words[-1] is not word:
                     units[-1] = Unit(units[-1].text[:-1] + piece, [*units[-1].words, word])
                 else:
                     units.append(Unit(piece, [word]))
@@ -133,14 +134,14 @@ def _over(a: Sequence[float], b: Sequence[float]) -> bool:
     return down > 0.4 * min(a[3] - a[1], b[3] - b[1]) and across > 0.6 * min(a[2] - a[0], b[2] - b[0])
 
 
-def _swap(ours: str, theirs: str) -> str:
+def swap(ours: str, theirs: str) -> str:
     """Another word between the punctuation of the first, which Tesseract reads better."""
     around, inside = re.match(r"([\W_]*).*?([\W_]*)$", ours, re.S), re.match(r"[\W_]*(.*?)[\W_]*$", theirs, re.S)
     after = around[2][1:] if around[2][:1] in ("'", "’") and re.search("['’]", inside[1]) else around[2]  # it lost the `s` of `sunset’s`
     return around[1] + inside[1] + after
 
 
-def _halves(text: str, first: int) -> Tuple[str, str]:
+def halves(text: str, first: int) -> Tuple[str, str]:
     """A word cut where it has had that many letters, as at the end of a line."""
     at = next((n + 1 for n, _ in enumerate(text) if len(letters(text[:n + 1])) == first), len(text))
     return text[:at].rstrip("-") + "-", text[at:].lstrip("-")
@@ -231,17 +232,16 @@ class _Judge:
 
     def doubt(self, units: Sequence[Unit], theirs: str) -> None:
         words = [w for u in units for w in u.words]
-        boxes = [w.box for w in words]
         text = " ".join(u.text for u in units)
         windows = " ".join(dict.fromkeys(v for u in units for v in self.windows(u)))
         alone = self.joined(words) != letters(text) and letters(theirs) != letters(text)
-        self.page.doubts.append(Doubt((min(b[0] for b in boxes), min(b[1] for b in boxes), max(b[2] for b in boxes), max(b[3] for b in boxes)), text, theirs, windows, alone))
+        self.page.doubts.append(Doubt(words, text, theirs, windows, alone))
 
     def change(self, unit: Unit, text: str) -> None:
         self.page.changes.append((unit.text, text))
         first, *others = unit.words
         if others:  # one that goes on in the next line
-            first.text, others[0].text = _halves(text, len(letters(first.text)))
+            first.text, others[0].text = halves(text, len(letters(first.text)))
             others[0].changed = True
         else:
             first.text = first.text.replace(unit.text, text, 1)
@@ -276,7 +276,7 @@ class _Judge:
         if self.note(unit, theirs) or letters(unit.text) == letters(theirs):
             return
         near = self.windows(unit)
-        text = _swap(unit.text, theirs)
+        text = swap(unit.text, theirs)
         fits = len(unit.words) == 1 or len(letters(text)) == len(letters(unit.text))
         if fits and self.has_windows and self.joined(unit.words) == letters(theirs) or fits and _alike(unit.text, theirs, near):
             self.change(unit, text)
@@ -343,9 +343,9 @@ class _Judge:
                 return
             self.page.changes.append((ours, " ".join(said)))  # a word with a line in its middle: each piece as Windows sees it
             for w, piece in zip(words, pieces):
-                w.text, w.changed = _swap(w.text, piece) if not piece.endswith("-") else piece, True
+                w.text, w.changed = swap(w.text, piece) if not piece.endswith("-") else piece, True
             return
-        text = _swap(ours, " ".join(said))
+        text = swap(ours, " ".join(said))
         self.page.changes.append((ours, text))
         first.box = (min(w.box[0] for w in words), min(w.box[1] for w in words), max(w.box[2] for w in words), max(w.box[3] for w in words))
         first.text, first.changed = text, True
@@ -406,9 +406,9 @@ class _Judge:
                 if len(letters(text)) < 2 and not text.isdigit() and not many:
                     continue
                 free.remove(v)
-                after = self._add(rows, _swap(_plain(v.text), text), v, after)
+                after = self._add(rows, swap(_plain(v.text), text), v, after)
                 if not same:
-                    self.page.doubts.append(Doubt((v.x0, v.y0, v.x1, v.y1), after.text, text, v.text, True))
+                    self.page.doubts.append(Doubt([after], after.text, text, v.text, True))
 
     def _add(self, rows: List[Row], text: str, v: Seen, after: Optional[Word]) -> Word:
         """A word where Windows sees it: in a line that is there, or in a new one after the word that comes before it."""

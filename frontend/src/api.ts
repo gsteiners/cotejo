@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedUniverse, Side, SourcesMap, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -72,6 +72,14 @@ export const api = {
   pauseRescan: (work: number, paused: boolean) => call<Rescans>(`/api/works/${work}/ocr/pause`, 'POST', { paused }),
   dropRescan: (work: number) => call<Rescans>(`/api/works/${work}/ocr`, 'DELETE'),
   rescanned: (work: number) => `/api/works/${work}/ocr/copy`,
+  /** Checking that copy: the doubts, a page, and the highlights whose text would be another. */
+  textCheck: (work: number) => call<TextCheck>(`/api/works/${work}/ocr/check`),
+  textPage: (work: number, page: number) => call<CheckedPage>(`/api/works/${work}/ocr/pages/${page}`),
+  textMarks: (work: number) => call<TextMarks>(`/api/works/${work}/ocr/marks`),
+  /** What the words in a place are; with the text that is there, that they are right. Without `note`, the number of the note after them stays. */
+  sayOfText: (work: number, page: number, boxes: Box[], text: string, note?: number) => call<TextAnswer>(`/api/works/${work}/ocr/fixes`, 'POST', { page, boxes, text, note }),
+  takeBackOfText: (work: number, fix: number) => call<TextAnswer>(`/api/works/${work}/ocr/fixes/${fix}`, 'DELETE'),
+  writeText: (work: number) => call(`/api/works/${work}/ocr/write`, 'POST'),
   /** They go to the reading queue, and the answer does not wait for them. */
   rereadWorks: (works: number[]) => call<{ queued: number; reading: Reading }>('/api/works/reread', 'POST', { works }),
   deleteWorks: (works: number[]) => call<{ deleted: number }>('/api/works/delete', 'POST', { works }),
@@ -134,6 +142,8 @@ export const api = {
   captioned: (ids: string[]) => call<Record<string, Captioned>>('/api/figures', 'POST', { ids }),
   /** Says where the figure of one of them is in a PDF; without `area` it is taken off, with `more` it is one more part of it, and with `automatic` it is what the program finds. */
   setFigure: (body: { id: string; caption: [page: number, offset: number] | null; part?: number | null; more?: boolean; area?: { page: number; box: Box }; automatic?: boolean }) => call<Record<string, Captioned>>('/api/figures', 'PUT', body),
+  /** A piece of a page of a PDF. */
+  pagePiece: (id: number, page: number, box: Box, width: number) => `/api/documents/${id}/pages/${page}/figure?${new URLSearchParams([...box.map((v) => ['box', `${v}`]), ['width', `${width}`]])}`,
   pageImage: (id: number, page: number, width: number) => `/api/documents/${id}/pages/${page}/image?width=${width}`,
   suggestions: (work: number, q: string) => call<Suggestion[]>(`/api/works/${work}/suggestions?${query({ q })}`),
   confirmCitation: (id: number) => call<Correction>(`/api/citations/${id}/confirm`, 'POST'),
