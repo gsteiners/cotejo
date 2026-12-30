@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.db import db_session
-from app.services.ocr import doubts, queue
+from app.services.ocr import doubts, exchange, queue
 
 router = APIRouter(prefix="/api", tags=["ocr"])
 
@@ -34,7 +34,8 @@ def _change(work: Callable[[sqlite3.Connection], None]) -> Dict[str, Any]:
 @router.get("/ocr")
 def status() -> Dict[str, Any]:
     with db_session() as conn:
-        return queue.progress(conn)
+        found, exchanges = queue.progress(conn), exchange.of_works(conn)
+    return {**found, "running": found["running"] or any(e["running"] for e in exchanges.values()), "exchanges": exchanges}
 
 
 @router.post("/works/{work_id}/ocr")
@@ -129,3 +130,42 @@ def write(work_id: int) -> Dict[str, Any]:
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     return {"behind": 0}
+
+
+# --------------------------------------------------------------------------- in the place of the PDF of Zotero
+
+
+@router.get("/works/{work_id}/ocr/exchange")
+def look_at_exchange(work_id: int, back: bool = False) -> Dict[str, Any]:
+    """What keeps the copy from taking the place of the PDF or, with `back`, the original from coming back, and what the user has to know before."""
+    return _asked(lambda conn: exchange.check(conn, work_id, back))
+
+
+def _exchange(work_id: int, back: bool) -> Dict[str, Any]:
+    try:
+        exchange.start(work_id, back)
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return status()
+
+
+@router.post("/works/{work_id}/ocr/exchange")
+def do_exchange(work_id: int) -> Dict[str, Any]:
+    return _exchange(work_id, False)
+
+
+@router.delete("/works/{work_id}/ocr/exchange")
+def undo_exchange(work_id: int) -> Dict[str, Any]:
+    return _exchange(work_id, True)
+
+
+@router.get("/originals")
+def originals() -> Dict[str, Any]:
+    with db_session() as conn:
+        return exchange.originals(conn)
+
+
+@router.delete("/originals/{exchange_id}")
+def delete_original(exchange_id: int) -> Dict[str, Any]:
+    _asked(lambda conn: exchange.delete_original(conn, exchange_id) or {})
+    return originals()

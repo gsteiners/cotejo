@@ -262,8 +262,8 @@ function BundleBar({ id, name, onDeleted }: { id: number; name: string; onDelete
 }
 
 function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }: { id: number; closed?: Closed; old?: OldHighlights['works'][number]; tablet: Tablet; quality: Known; rescans: ReturnType<typeof useRescans>; turn: number; onChange: () => Promise<void> }) {
-  const { bundles, counts, obsidian, reading, watchReading, watchReview } = useShared();
-  const { data: w, error: loadError, reload } = useData(() => api.work(id), [id, counts.citations, reading?.read, turn]);
+  const { bundles, counts, exchanged, obsidian, reading, watchReading, watchReview } = useShared();
+  const { data: w, error: loadError, reload } = useData(() => api.work(id), [id, counts.citations, reading?.read, exchanged, turn]);
   const [confirming, setConfirming] = useState<'delete' | 'reread' | 'obsidian' | null>(null);
   const { busy, error, run } = useAction();
   if (!w) return <Loading error={loadError} />;

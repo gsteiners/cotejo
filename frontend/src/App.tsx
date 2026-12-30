@@ -10,7 +10,8 @@ import { LOCALE, keepLanguage, tr } from './lang';
 import { CollectionOptions } from './maps/shared';
 import { Area, go, goInPlace, href, useRoute } from './route';
 import { announce, useChanges } from './sync';
-import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading } from './types';
+import { figuresChanged } from './reader/Captioned';
+import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading, Rescans } from './types';
 import { Empty, Loading, useData } from './ui';
 import { CheckText } from './views/CheckText';
 import { CitedWorks } from './views/CitedWorks';
@@ -46,6 +47,10 @@ interface Shared extends Bootstrap {
   /** The tree of codes. Call `watchCodes` after changing the codes of a highlight: the other windows are told too. */
   codes: CodeTree | null;
   watchCodes: (state?: CodeTree) => void;
+  /** Call after asking for the PDF of a work to be exchanged in Zotero, or brought back: it is followed until it ends, whatever the screen is by then. */
+  watchExchange: (state?: Rescans) => void;
+  /** How many ended since the program opened: whoever shows a work or its pages reads them again when it changes. */
+  exchanged: number;
   openSettings: () => void;
 }
 const SharedContext = createContext<Shared>(null!);
@@ -90,6 +95,8 @@ function CodesWindow({ outbox, onHelp }: { outbox: Outbox | null; onHelp: () => 
     </div>
   );
 }
+
+const exchangingIn = (s: Rescans) => Object.entries(s.exchanges).filter(([, x]) => x.running).map(([work]) => work);
 
 export default function App() {
   const { area, id, params } = useRoute();
@@ -155,6 +162,29 @@ export default function App() {
   useEffect(() => loadCodes(), [loadCodes]);
   useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); });
 
+  const [exchanging, setExchanging] = useState<string[]>([]);
+  const [exchanged, setExchanged] = useState(0);
+  const watchExchange = useCallback((state?: Rescans) => { (state ? Promise.resolve(state) : api.rescans()).then((s) => setExchanging(exchangingIn(s)), () => {}); }, []);
+  useEffect(() => watchExchange(), [watchExchange]); // one that stopped halfway goes on when the program opens
+  useEffect(() => {
+    if (!exchanging.length) return;
+    const timer = setTimeout(() => api.rescans().then((s) => {
+      const left = exchangingIn(s), ended = exchanging.filter((w) => !left.includes(w));
+      setExchanging(left);
+      if (!ended.length) return;
+      // The work was read again over another text: its pages, citations, figures and highlights, here and in the other windows.
+      for (const w of ended) { announce({ what: 'text', work: Number(w) }); announce({ what: 'marks', work: Number(w) }); }
+      announce({ what: 'citations' });
+      figuresChanged();
+      setExchanged((n) => n + 1);
+      reload();
+      watchReading();
+      watchReview();
+      watchOutbox();
+    }, () => setExchanging([...exchanging])), 1500);
+    return () => clearTimeout(timer);
+  }, [exchanging, reload, watchReading, watchReview, watchOutbox]);
+
   const inZotero = area === 'biblioteca' && id === 'zotero';
   if (!data) return <Loading error={error} />;
   // A collection that is no longer here limits nothing.
@@ -167,7 +197,7 @@ export default function App() {
   const inFocus = focus && data.in_focus?.key === focus.key ? data.in_focus : null;
   const { works, citations } = inFocus ?? data.counts;
   return (
-    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, openSettings: () => setDialog('settings') }}>
+    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: () => setDialog('settings') }}>
       {windowed ? <CodesWindow outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
           <span className="title mr-4 flex items-center gap-2"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>

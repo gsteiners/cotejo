@@ -96,16 +96,17 @@ function Opening() {
 }
 
 function Book({ id, picker, board, readable }: { id: number; picker: ReactNode; board: BoardUse; readable: (work: number) => boolean }) {
-  const { reading, outbox } = useShared();
-  // Read again when the queue moves on, as this may be the work it has just finished.
+  const { reading, outbox, exchanged } = useShared();
+  // Read again when the queue moves on, as this may be the work it has just finished, and when a PDF was exchanged.
   const [version, setVersion] = useState(forgetPages);
   const first = useRef(true);
-  useEffect(() => { if (first.current) first.current = false; else setVersion(forgetPages()); }, [reading?.read]);
+  useEffect(() => { if (first.current) first.current = false; else setVersion(forgetPages()); }, [reading?.read, exchanged]);
   const work = useData(() => api.work(id), [id, version]);
   const highlights = useData(() => api.highlights(id), [id, version]);
   useChanges((c) => {
     if (c.what === 'marks' && (!c.work || c.work === id)) highlights.reload();
     else if (c.what === 'citations') work.reload();
+    else if (c.what === 'text' && c.work === id) setVersion(forgetPages());
   });
   // Zotero gives, with what it receives, what it had of new in the same highlight.
   const pending = (outbox?.waiting ?? 0) + (outbox?.stuck.length ?? 0);

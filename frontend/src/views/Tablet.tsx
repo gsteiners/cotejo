@@ -17,8 +17,8 @@ const STATES: Record<Exclude<TabletState, ''>, { label: string; title: string; s
   behind: { label: tr`No tablet, falta atualizar`, title: tr`O Koofr tem dados mais novos, que o tablet ainda não baixou`, style: 'border-[#7a6426] text-[#ecd283]' },
   waiting: { label: tr`Falta baixar no tablet`, title: tr`Está no Koofr, e o tablet ainda não avisou que o baixou`, style: 'border-line text-muted' },
 };
-const at = (when: string) => when.replace(/^(\d+)-(\d+)-(\d+) /, '$3/$2/$1, ');
-const mb = (bytes: number) => `${(bytes / 2 ** 20).toLocaleString(LOCALE, { maximumFractionDigits: bytes < 10 * 2 ** 20 ? 1 : 0 })} MB`;
+export const at = (when: string) => when.replace(/^(\d+)-(\d+)-(\d+) /, '$3/$2/$1, ');
+export const mb = (bytes: number) => `${(bytes / 2 ** 20).toLocaleString(LOCALE, { maximumFractionDigits: bytes < 10 * 2 ** 20 ? 1 : 0 })} MB`;
 
 export const TabletTag = ({ state }: { state?: TabletState }) => (state ? <span title={STATES[state].title} className={`inline-block border rounded-full px-2 text-[11px] leading-4 whitespace-nowrap ${STATES[state].style}`}>{STATES[state].label}</span> : null);
 

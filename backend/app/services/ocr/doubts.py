@@ -25,6 +25,7 @@ from app.services.pages import hyphened, load_pages, with_hyphens
 
 Row = Dict[str, Any]
 OUTDATED = "O arquivo do Zotero mudou depois desta cópia: refaça-a."
+IN_PLACE = "Esta cópia já está no lugar do PDF do Zotero. Para corrigir mais palavras, desfaça a troca primeiro."
 _texts: Dict[int, Tuple[Any, Dict[str, str]]] = {}  # by document, what is under its highlights in the copy, and of which copy that is
 
 
@@ -35,7 +36,7 @@ def _job(conn: sqlite3.Connection, work_id: int) -> Tuple[sqlite3.Row, Path, sql
     job, folder = queue.ready(conn, work_id)
     doc = conn.execute("SELECT * FROM documents WHERE id = ?", (job["document_id"],)).fetchone()
     if doc["sha256"] and doc["sha256"] != job["sha256"]:
-        raise ValueError(OUTDATED)
+        raise ValueError(IN_PLACE if conn.execute(f"SELECT {queue.IN_PLACE} {queue.JOBS} WHERE d.id = ?", (doc["id"],)).fetchone()[0] else OUTDATED)
     return job, folder, doc
 
 

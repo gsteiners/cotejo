@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { LANG, keepLanguage, tr } from '../lang';
 import { LANGUAGES } from '../types';
+import { Originals } from '../views/Exchange';
 import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const TRANSLATES = 'translategemma';
@@ -163,6 +164,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
           <button className="btn btn-primary" disabled={busy}>{tr`Salvar`}</button>
         </form>
       )}
+      {data && <Originals onLeave={onClose} />}
     </Dialog>
   );
 }

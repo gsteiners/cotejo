@@ -4,6 +4,7 @@ import { useShared } from '../App';
 import { LOCALE, tr } from '../lang';
 import { href } from '../route';
 import { Rescan, RescanResult } from '../types';
+import { ExchangeOf, isShown } from './Exchange';
 import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const DOING = {
@@ -24,7 +25,7 @@ function lasting(seconds: number) {
 /** The works whose text is being done again, followed while there is something in the queue. */
 export function useRescans() {
   const { counts } = useShared();
-  const known = useData(api.rescans, [counts.works]);
+  const known = useData(api.rescans, [counts]); // `counts` is new after each `refresh`
   const { data, reload } = known;
   useEffect(() => {
     if (!data?.running) return;
@@ -65,10 +66,10 @@ export function Compared({ r }: { r: RescanResult }) {
   );
 }
 
-function Ready({ id, r }: { id: number; r: RescanResult }) {
+function Ready({ id, r, inPlace }: { id: number; r: RescanResult; inPlace: boolean }) {
   return (
     <>
-      <p className="text-xs">{tr`A cópia está pronta: só o texto invisível mudou. O arquivo do Zotero continua como era, e a obra ainda usa o texto antigo.`}</p>
+      {!inPlace && <p className="text-xs">{tr`A cópia está pronta: só o texto invisível mudou. O arquivo do Zotero continua como era, e a obra ainda usa o texto antigo.`}</p>}
       <Compared r={r} />
       <ul className="text-xs text-muted mt-1">
         <li>{r.redone === r.pages ? tr`${r.pages} páginas refeitas` : tr`${r.redone} de ${r.pages} páginas refeitas`} · {mb(r.size)}</li>
@@ -76,8 +77,12 @@ function Ready({ id, r }: { id: number; r: RescanResult }) {
         <li>{tr`${r.doubts} dúvidas, em que os leitores não concordam: ficou o que o Tesseract leu`}</li>
         {r.marks > 0 && <li>{tr`${r.marks_placed} de ${r.marks} destaques têm texto por baixo`}</li>}
       </ul>
-      <a className="btn inline-block my-1" href={href('biblioteca', 'texto', { obra: id })}>{tr`Conferir o texto`}</a>{' '}
-      <a className="link text-xs ml-2" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>
+      {!inPlace && (
+        <>
+          <a className="btn inline-block my-1" href={href('biblioteca', 'texto', { obra: id })}>{tr`Conferir o texto`}</a>{' '}
+          <a className="link text-xs ml-2" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>
+        </>
+      )}
     </>
   );
 }
@@ -87,25 +92,27 @@ export function RescanOf({ id, known, faulty }: { id: number; known: Known; faul
   const { busy, error, run } = useAction();
   const [asking, setAsking] = useState(false);
   const all = known.data, job = all?.works[id];
-  if (!all || !(job || faulty)) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
+  if (!all || !(job || faulty || isShown(all.exchanges[id]))) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
   const going = job?.state === 'waiting' || job?.state === 'working';
+  const exchanging = !!all.exchanges[id]?.running;
   const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito${!!job.fixes && tr`, e o que você já conferiu nela`}? O arquivo do Zotero não é tocado.` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
     && run(async () => known.set(await api.dropRescan(id)));
   return (
     <section>
-      {job && <h3 className="font-semibold mb-1">{tr`Texto refeito`}</h3>}
+      {(job || isShown(all.exchanges[id])) && <h3 className="font-semibold mb-1">{tr`Texto refeito`}</h3>}
       {going && <Progress job={job} />}
       {going && all.problem && <p className="text-xs text-muted">{all.problem}</p>}
-      {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} />}
+      {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} inPlace={job.in_place} />}
       {job?.outdated && <p className="text-xs text-[#ffb4b4]">{tr`O arquivo do Zotero mudou depois desta cópia: refaça-a.`}</p>}
       {(job?.state === 'refused' || job?.state === 'failed') && <p className="text-xs text-[#ffb4b4]">{job.problem}</p>}
       {job?.state === 'refused' && job.result && <Compared r={job.result} />}
       {job?.state === 'failed' && <p className="text-xs text-muted">{tr`O que já foi lido está guardado, e dá para continuar de onde parou.`}</p>}
+      <ExchangeOf id={id} known={known} ready={job?.state === 'ready' && !job.outdated && !job.in_place} />
       <ErrorNote>{error}</ErrorNote>
       <div className="flex flex-wrap gap-2 mt-2">
-        {(!job || job.state === 'failed' || !going && (job.outdated || !!job.result && !job.model)) && <button className="btn" disabled={busy} title={tr`Lê de novo as imagens das páginas e escreve o texto numa cópia do PDF`} onClick={() => setAsking(true)}>{job?.state === 'failed' ? tr`Continuar…` : tr`Refazer o texto…`}</button>}
+        {!exchanging && !job?.in_place && (!job && faulty || job?.state === 'failed' || !!job && !going && (job.outdated || !!job.result && !job.model)) && <button className="btn" disabled={busy} title={tr`Lê de novo as imagens das páginas e escreve o texto numa cópia do PDF`} onClick={() => setAsking(true)}>{job?.state === 'failed' ? tr`Continuar…` : tr`Refazer o texto…`}</button>}
         {going && <button className="btn" disabled={busy} onClick={() => run(async () => known.set(await api.pauseRescan(id, !job.paused)))}>{job.paused ? tr`Continuar` : tr`Pausar`}</button>}
-        {job && <button className="btn btn-danger" disabled={busy} onClick={discard}>{going || job.state === 'failed' ? tr`Desistir` : tr`Apagar`}</button>}
+        {job && !exchanging && <button className="btn btn-danger" disabled={busy} onClick={discard}>{going || job.state === 'failed' ? tr`Desistir` : tr`Apagar a cópia`}</button>}
       </div>
       {asking && <Ask id={id} onClose={() => setAsking(false)} onAsked={async (withModel) => { known.set(await api.rescan(id, withModel)); setAsking(false); }} />}
     </section>
@@ -145,7 +152,7 @@ export function Rescans({ known }: { known: Known }) {
   const jobs = Object.entries(known.data?.works ?? {});
   if (!jobs.length) return null;
   const said = (j: Rescan) => (j.paused ? tr`em pausa` : j.state === 'waiting' ? tr`na fila` : j.state === 'working' ? (j.doing === 'reading' && j.pages ? percent(Math.floor((j.done / j.pages) * 100) / 100) : tr`em andamento`)
-    : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
+    : j.in_place ? tr`trocado no Zotero` : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
   return (
     <>
       <h3 className="text-sm mt-2">{tr`Textos refeitos`}</h3>

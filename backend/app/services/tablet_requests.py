@@ -474,6 +474,12 @@ def waiting(conn: sqlite3.Connection, said: Row) -> int:
     return sum(bool(k and k["outcome"] == "applied" and not k["undone"]) if r["withdrawn"] else not (k and k["outcome"]) for r, k in old)
 
 
+def of_work(conn: sqlite3.Connection, said: Row, work_id: int) -> int:
+    """How many things asked there of a work are still to be done here, the figures too. They speak of the text that the work has now."""
+    files = {r[0] for r in conn.execute("SELECT id FROM documents WHERE work_id = ?", (work_id,))}
+    return sum(p[1] == work_id and p[2] != "forget" for p in _pending(conn, said["requests"])) + sum(d in files for _, d in _framed(conn, said))
+
+
 # --------------------------------------------------------------------------- doing
 
 

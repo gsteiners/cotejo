@@ -190,9 +190,12 @@ def start_reading() -> None:
 
 
 def resume_reading() -> None:
-    """When the program opens: whatever was being read when it closed goes back to the queue."""
+    """When the program opens: whatever was being read when it closed goes back to the queue, but for the PDFs being exchanged, which `ocr/exchange.py` reads."""
     with db_session() as conn:
-        conn.execute("UPDATE documents SET status = 'pending' WHERE status = 'reading'")
+        conn.execute(
+            """UPDATE documents SET status = 'pending' WHERE status = 'reading' AND NOT EXISTS (
+                 SELECT 1 FROM pdf_exchanges x WHERE x.attachment_key = documents.zotero_key AND x.state IN ('replacing', 'reading', 'back_replacing', 'back_reading'))"""
+        )
     start_reading()
 
 

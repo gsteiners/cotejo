@@ -11,7 +11,7 @@ from app.routes import ai, ask, codes, currents, dissertation, hypotheses, inges
 from app.security import LocalOnlyMiddleware
 from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
-from app.services.ocr import quality, queue as to_read_again
+from app.services.ocr import exchange, quality, queue as to_read_again
 
 FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
 
@@ -22,6 +22,7 @@ async def lifespan(_: FastAPI):
     with db_session() as conn:
         language.load(conn)
         llm_provider.wake_apart(llm_provider.get_settings(conn))
+    exchange.recover()  # before the queue, which would read the files that it left halfway
     resume_reading()
     ai_queue.start()
     quality.start()

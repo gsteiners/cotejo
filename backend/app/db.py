@@ -329,6 +329,27 @@ CREATE TABLE IF NOT EXISTS ocr_fixes (
 );
 CREATE INDEX IF NOT EXISTS idx_ocr_fixes_document ON ocr_fixes(document_id);
 
+-- Each time that such a copy took the place of the PDF in the user's library: see services/ocr/exchange.py. It goes by the key of Zotero, and not by our ids, as the
+-- original that is kept must still be shown, and can still go back, when the work was deleted here and brought again.
+CREATE TABLE IF NOT EXISTS pdf_exchanges (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    attachment_key TEXT NOT NULL,
+    title TEXT NOT NULL, -- of the work at that time
+    state TEXT NOT NULL, -- each is noted before its step begins. Going: preparing | keeping | placing | replacing | reading | done. Coming back: back_placing | back_replacing | back_reading | undone. Nothing changed: cancelled. The file is one that we do not know, and nothing touches it: stuck
+    target TEXT NOT NULL, -- the file in the library
+    beside TEXT DEFAULT '', -- the name, in the same folder, of the one that is to take its place
+    kept TEXT DEFAULT '', -- the name of the original in `data/originais`; empty when it is not there, or the user deleted it
+    old_sha256 TEXT NOT NULL,
+    new_sha256 TEXT DEFAULT '',
+    old_size INTEGER DEFAULT 0,
+    new_size INTEGER DEFAULT 0,
+    last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` at the time: the updates of texts that are later are of the new PDF
+    problem TEXT DEFAULT '',
+    at TEXT NOT NULL,
+    ended_at TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_pdf_exchanges_attachment ON pdf_exchanges(attachment_key);
+
 -- What was changed here in the highlights and Zotero has not received yet: see services/highlights.py.
 CREATE TABLE IF NOT EXISTS highlight_queue (
     zotero_key TEXT PRIMARY KEY,

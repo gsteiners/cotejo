@@ -130,6 +130,12 @@ def _of(books: Sequence[Row], doc: Row) -> Optional[Row]:
     return next((b for b in books if not b["attachment"] and b["size"] == doc["size"]), None)
 
 
+def has(doc: Row) -> bool:
+    """Whether a file was in Koofr or in the tablet the last time that anybody asked."""
+    known = _known()
+    return any(_of(books, doc) for books in (known["koofr"], (known["tablet"] or {}).get("books", [])))
+
+
 def status(conn: sqlite3.Connection) -> Row:
     """`state` is `here` (in the tablet), `behind` (there, but Koofr has something newer), `waiting` (only in Koofr) or empty."""
     known = _known()

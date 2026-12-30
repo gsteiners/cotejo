@@ -16,8 +16,8 @@ type Message =
   | { type: 'order'; to: string; turn: string; order: Order }
   | { type: 'answer'; turn: string; problem: string };
 
-/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `figures` are those that the user drew. `notes` is the reading note of a work. */
-export type Change = { what: 'codes' | 'outbox' | 'citations' | 'figures' } | { what: 'marks'; work?: number } | { what: 'notes'; work: number };
+/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `figures` are those that the user drew. `text`: the PDF of a work is another, and all that is known of its pages is old. `notes` is the reading note of a work. */
+export type Change = { what: 'codes' | 'outbox' | 'citations' | 'figures' } | { what: 'marks'; work?: number } | { what: 'notes' | 'text'; work: number };
 
 export interface Aim {
   /** Says whether it is still the same. */

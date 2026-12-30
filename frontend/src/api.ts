@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -79,6 +79,12 @@ export const api = {
   /** What the words in a place are; with the text that is there, that they are right. Without `note`, the number of the note after them stays. */
   sayOfText: (work: number, page: number, boxes: Box[], text: string, note?: number) => call<TextAnswer>(`/api/works/${work}/ocr/fixes`, 'POST', { page, boxes, text, note }),
   takeBackOfText: (work: number, fix: number) => call<TextAnswer>(`/api/works/${work}/ocr/fixes/${fix}`, 'DELETE'),
+  /** The copy in the place of the PDF of Zotero and, with `back`, the original again. It goes on in the background: see `watchExchange`. */
+  lookAtExchange: (work: number, back: boolean) => call<ExchangeLook>(`/api/works/${work}/ocr/exchange?${query({ back: back ? 1 : 0 })}`),
+  exchange: (work: number) => call<Rescans>(`/api/works/${work}/ocr/exchange`, 'POST'),
+  undoExchange: (work: number) => call<Rescans>(`/api/works/${work}/ocr/exchange`, 'DELETE'),
+  originals: () => call<Originals>('/api/originals'),
+  deleteOriginal: (id: number) => call<Originals>(`/api/originals/${id}`, 'DELETE'),
   writeText: (work: number) => call(`/api/works/${work}/ocr/write`, 'POST'),
   /** They go to the reading queue, and the answer does not wait for them. */
   rereadWorks: (works: number[]) => call<{ queued: number; reading: Reading }>('/api/works/reread', 'POST', { works }),

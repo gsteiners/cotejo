@@ -3,10 +3,11 @@ import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { times, useMap } from '../maps/shared';
 import { Differing } from '../reader/Texts';
-import { href } from '../route';
+import { go, href } from '../route';
 import { Box, CheckedPage, Doubt, DoubtGroup, pageLabel, TextAnswer, TextCheck, TextFix, TextMark, TextWord } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
-import { Compared } from './Rescan';
+import { ExchangeDialog } from './Exchange';
+import { Compared, useRescans } from './Rescan';
 
 type Tab = 'resumo' | 'destaques' | 'duvidas' | 'pagina';
 type Say = (page: number, boxes: Box[], text: string, note?: number) => Promise<void>;
@@ -43,6 +44,8 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
   const { params, change } = useMap();
   const tab = (params.get('aba') as Tab | null) ?? 'resumo';
   const writing = useAction();
+  const rescans = useRescans();
+  const [exchanging, setExchanging] = useState(false);
   const now = useRef(check); // two answers may come before the screen is drawn again
   now.current = check;
   const keep = (a: TextAnswer) => {
@@ -68,9 +71,11 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
             {writing.busy ? tr`Escrevendo…` : tr`Escrever ${times(check.behind, tr`página corrigida`, tr`páginas corrigidas`)} na cópia`}
           </button>
           : <a className="btn" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>}
+        <button className="btn btn-primary" disabled={!rescans.data} onClick={() => setExchanging(true)}>{tr`Trocar no Zotero…`}</button>
       </div>
       <p className="text-muted mb-3">{check.title}</p>
       <ErrorNote>{writing.error}</ErrorNote>
+      {exchanging && <ExchangeDialog id={id} back={false} known={rescans} onClose={(done) => { setExchanging(false); if (done) go('biblioteca', id); }} />}
       <Tabs value={tab} onChange={(aba) => change({ aba })} options={{ resumo: tr`Resumo`, destaques: tr`Destaques`, duvidas: left ? tr`Dúvidas (${left.toLocaleString(LOCALE)})` : tr`Dúvidas`, pagina: tr`Página` }} />
       <div className="mt-4">
         {tab === 'destaques' ? <Marks {...shared} /> : tab === 'duvidas' ? <Doubts {...shared} /> : tab === 'pagina' ? <OnePage {...shared} /> : <Summary {...shared} />}
@@ -93,7 +98,7 @@ function Summary({ check, toPage }: Shared) {
   return (
     <div className="space-y-4">
       <section className="card p-4">
-        <p>{tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você faz aqui muda esse arquivo.`}</p>
+        <p>{tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você corrige aqui muda esse arquivo: isso só acontece em “Trocar no Zotero…”.`}</p>
         <p className="text-muted mt-1">{tr`Não é preciso conferir tudo: comece pelas dúvidas que estão nos seus destaques e nas citações.`}</p>
         <div className="flex flex-wrap gap-x-10 gap-y-4 mt-3">
           <Compared r={r} />

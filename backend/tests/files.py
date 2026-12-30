@@ -88,11 +88,14 @@ def misread(word: str) -> str:
     return word.translate(BAD)
 
 
-def retold(pdf: bytes, read: Callable[[str], str] = misread) -> bytes:
-    """The same pages with what `read` makes of each word, written in the place of that word: as before the text of a scan was done again. Nothing is written for an empty one."""
-    doc = pymupdf.open()
+def retold(pdf: bytes, read: Callable[[str], str] = misread, under: bytes = b"") -> bytes:
+    """
+    The same pages with what `read` makes of each word, written in the place of that word: as before the text of a scan was done again. Nothing is written for
+    an empty one. With `under`, a file with the pictures of these pages, it is written there and is not seen, as in a real scan.
+    """
+    doc = pymupdf.open(stream=under, filetype="pdf") if under else pymupdf.open()
     for page in pymupdf.open(stream=pdf, filetype="pdf"):
-        copy = doc.new_page(width=page.rect.width, height=page.rect.height)
+        copy = doc[page.number] if under else doc.new_page(width=page.rect.width, height=page.rect.height)
         for block in page.get_text("rawdict")["blocks"]:
             for line in block.get("lines", []):
                 for span in line["spans"]:
@@ -102,7 +105,7 @@ def retold(pdf: bytes, read: Callable[[str], str] = misread) -> bytes:
                             at = pymupdf.Point(first["origin"])
                             up = line["dir"][1] < -0.5  # a line on its side, read upwards
                             wide = (first["bbox"][3] - last["bbox"][1] if up else last["bbox"][2] - first["bbox"][0]) / pymupdf.get_text_length(said, fontsize=span["size"])
-                            copy.insert_text(at, said, fontsize=span["size"], rotate=90 if up else 0, morph=(at, pymupdf.Matrix(1, wide) if up else pymupdf.Matrix(wide, 1)))
+                            copy.insert_text(at, said, fontsize=span["size"], render_mode=3 if under else 0, rotate=90 if up else 0, morph=(at, pymupdf.Matrix(1, wide) if up else pymupdf.Matrix(wide, 1)))
     toc = pymupdf.open(stream=pdf, filetype="pdf").get_toc()
     if toc:
         doc.set_toc(toc)

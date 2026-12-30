@@ -57,6 +57,8 @@ _lent = 0  # how many are using the other processes besides the queue
 _lanes: Dict[str, "_Lane"] = {}
 
 JOBS = "FROM ocr_jobs j JOIN documents d ON d.id = j.document_id JOIN works w ON w.id = d.work_id"
+# Whether the file in the library is the copy itself, put there by `exchange.py`: the original is then another, and the copy is not behind.
+IN_PLACE = "EXISTS (SELECT 1 FROM pdf_exchanges x WHERE x.attachment_key = d.zotero_key AND x.state = 'done' AND x.new_sha256 = d.sha256 AND x.old_sha256 = j.sha256)"
 
 
 class _Halted(Exception):
@@ -392,6 +394,11 @@ def start() -> None:
             _thread.start()
 
 
+def closing() -> bool:
+    """Whether what failed did so because the program is closing."""
+    return _stopping.is_set()
+
+
 def stop() -> None:
     """When the program closes: the pages being read are read again when it opens, and those done stay."""
     _stopping.set()
@@ -482,7 +489,10 @@ def offer(work_id: int) -> Row:
 def progress(conn: sqlite3.Connection) -> Row:
     """Each work asked for."""
     lanes, jobs = dict(_lanes), {}
-    for j in conn.execute(f"SELECT j.*, d.work_id, d.sha256 AS now, w.title, (SELECT COUNT(*) FROM ocr_fixes WHERE document_id = j.document_id) AS fixes {JOBS} ORDER BY j.asked_at, j.document_id").fetchall():
+    for j in conn.execute(
+        f"""SELECT j.*, d.work_id, d.sha256 AS now, w.title, (SELECT COUNT(*) FROM ocr_fixes WHERE document_id = j.document_id) AS fixes, {IN_PLACE} AS in_place
+            {JOBS} ORDER BY j.asked_at, j.document_id"""
+    ).fetchall():
         current = j["document_id"] == _now
         left = {name: lane.missing() for name, lane in lanes.items()} if current else {}
         todo = len(json_loads(j["todo_json"], []))
@@ -491,6 +501,7 @@ def progress(conn: sqlite3.Connection) -> Row:
             "pages": todo, "done": max(0, todo - max(left.values())) if left else 0,
             "seconds_left": round(max(lane.seconds(USUAL[name]) for name, lane in lanes.items())) if left else None,
             "measured": bool(left) and all(lane.done >= KNOWN or not lane.missing() for lane in lanes.values()),
-            "fixes": j["fixes"], "outdated": j["state"] == "ready" and bool(j["now"]) and j["now"] != j["sha256"], "result": json_loads(j["result_json"], {}) or None, "ended_at": j["ended_at"],
+            "fixes": j["fixes"], "in_place": bool(j["in_place"]),
+            "outdated": j["state"] == "ready" and bool(j["now"]) and j["now"] != j["sha256"] and not j["in_place"], "result": json_loads(j["result_json"], {}) or None, "ended_at": j["ended_at"],
         }
     return {"problem": quality.tool_of(conn).problem, "running": any(j["state"] in ("waiting", "working") and not j["paused"] for j in jobs.values()), "works": jobs}

@@ -1023,13 +1023,39 @@ export interface Rescan {
   fixes: number;
   /** The file is another one since the copy was made. */
   outdated: boolean;
+  /** The file in the library is this copy. */
+  in_place: boolean;
   result: RescanResult | null;
+}
+
+/** The steps of putting a copy in the place of the PDF of Zotero and, with `back`, of bringing the original again. */
+export type ExchangeStep = 'preparing' | 'keeping' | 'placing' | 'replacing' | 'reading' | 'back_placing' | 'back_replacing' | 'back_reading';
+export interface Exchange {
+  /** Empty when nothing is being done. */
+  state: ExchangeStep | '';
+  running: boolean;
+  /** It stopped there, and may go on. */
+  halfway: boolean;
+  back: boolean;
+  /** Why the last one, or the last return, was not made. */
+  problem: string;
+  /** The one in force. Without `kept` it cannot be undone: the user deleted the original. */
+  done: { at: string; size: number; kept: boolean } | null;
+}
+/** What there is to know before the last click. With `blocks`, it cannot be done. */
+export interface ExchangeLook { back: boolean; title: string; file: string; size: number; new_size: number; blocks: { id: string; message: string }[]; warnings: { id: string; message: string }[] }
+export interface Originals {
+  folder: string;
+  size: number;
+  /** `needed`: without it, the exchange cannot be undone. `work_id` is null when the work is not here any more. */
+  items: { id: number; title: string; work_id: number | null; at: string; size: number; needed: boolean; busy: boolean }[];
 }
 
 export interface Rescans {
   problem: string;
   running: boolean;
   works: Record<number, Rescan>;
+  exchanges: Record<number, Exchange>;
 }
 
 export interface RescanOffer {
