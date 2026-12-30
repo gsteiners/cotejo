@@ -305,7 +305,7 @@ CREATE TABLE IF NOT EXISTS ocr_jobs (
     sha256 TEXT DEFAULT '', -- of the original
     state TEXT NOT NULL DEFAULT 'waiting', -- waiting | working | ready | refused (it cannot be done, or was not worth it) | failed (it may be tried again)
     paused INTEGER DEFAULT 0,
-    model TEXT DEFAULT '', -- the one of Ollama that reads the pages too, if the user wants it
+    model TEXT DEFAULT '', -- the one that reads the pages too, if the user wants it, as `llm_provider.model_named` takes it
     pages INTEGER DEFAULT 0,
     todo_json TEXT DEFAULT '[]', -- the pages to be done again; the others stay as they are
     problem TEXT DEFAULT '',

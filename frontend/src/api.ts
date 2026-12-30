@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -172,7 +172,10 @@ export const api = {
   opinions: (work: number) => call<AiOpinions>(`/api/works/${work}/opinions`),
   ai: () => call<AiProgress>('/api/ai'),
   startAi: (work_id = 0) => call<AiProgress>('/api/ai/start', 'POST', { work_id }),
-  aiModels: () => call<{ name: string; sees: boolean }[]>('/api/ai/models'),
+  /** Those of Ollama. */
+  aiModels: () => call<AiModel[]>('/api/ai/models'),
+  /** Those that a key of a service may use: the one just typed or, without it, the one that is saved. */
+  modelsOf: (provider: string, key: string) => call<(AiModel & { label: string })[]>('/api/ai/models', 'POST', { provider, key }),
   createFromNote: (note: number, body: Partial<Cited>) => call<Correction>(`/api/notes/${note}/citations`, 'POST', body),
   checking: (work: number) => call<Checking>(`/api/works/${work}/checking`),
   sayComment: (work: number, note: number, is_comment: boolean) => call<Checking>(`/api/works/${work}/notes/${note}/comment`, 'PUT', { is_comment }),

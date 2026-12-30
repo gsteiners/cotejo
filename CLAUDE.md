@@ -33,6 +33,7 @@ bash scripts/check.sh                                # all of these but `measure
 | `COTEJO_ZOTERO_URL` | an address where nothing listens, or a test server | the real Zotero, at port 23119 |
 | `COTEJO_KOOFR_URL` | the same | the user's Koofr, with the stored password |
 | `COTEJO_DEEPL_URL` | the same | DeepL, which spends the user's characters |
+| `COTEJO_AI_URL` | the same, one for the three | Claude, Gemini and ChatGPT, with the stored keys, which spend the user's money |
 | `COTEJO_OBSIDIAN_DIR` | empty, or a folder of an invented vault | the vault of the settings |
 
 The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
@@ -40,7 +41,7 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - **Zotero** is the user's library. Read only: never write to `zotero.sqlite`, and never move, change or delete a file there, with the one exception below. The program changes only two things in it, on the user's action and by asking Zotero itself (`zotero_write.py`): highlights with their codes, and the reading notes made here. The notes the user made there are only shown.
 - **The one file of Zotero that is changed** is a linked PDF whose text was done again (`ocr/exchange.py`): one work at each click, never many at once, by a copy that `doubts.up_to_date` gave, with the original kept in `data/originais`. Attachments inside Zotero (`storage:`) are refused, as it synchronises them itself. Nothing else may write there, and widening this is the user's decision.
 - **The Obsidian vault** is the user's too. The program writes there only on their click and in the folder of the setting `obsidian_dir`: in a note, only what is between its marks; of the pictures, only those of crops that it made and nobody changed (`obsidian.py`); of the drawings, only the boards made here or in the reader (`boards.py`, `board_sync.py`). It deletes nothing there. `drawings.py` reads the whole vault and writes nothing.
-- **What leaves the computer.** The works, the dissertation and the notes stay here, with these exceptions: the OpenAlex import; for who chose DeepL, the passage to translate with the text around it; and the works sent to the tablet and the boards made here, with their pictures, through the user's own Koofr. Each goes only when the user asks for it. Opening a screen that shows the tablet asks Koofr what is there, and changes nothing. Any other way out is the user's decision.
+- **What leaves the computer.** The works, the dissertation and the notes stay here, with these exceptions: the OpenAlex import; for who chose DeepL, the passage to translate with the text around it; for who chose Claude, Gemini or ChatGPT, what is asked of that model: the question with the passages found, the figures of a map, the notes when their review is on, and the pictures of pages and notes; and the works sent to the tablet and the boards made here, with their pictures, through the user's own Koofr. Each goes only when the user asks for it. Opening a screen that shows the tablet asks Koofr what is there, and changes nothing. Any other way out is the user's decision.
 - **The chapters** of the dissertation are read where they are, in a folder of the user: never write there. A chapter given to review is not kept, only its findings.
 - **Tesseract** and its languages are installed by the user: the program downloads nothing, and says how in the settings.
 - Delete a file of a work only through `db.resolve_upload`, which accepts nothing outside `data/pdfs`: the others belong to Zotero.
@@ -50,7 +51,7 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - Requests must name a local Host, and changes must come from the program's own page. Bodies are capped at 5 MiB, except those of `UPLOADS`: a new upload endpoint needs its own line there.
 - The CSP is `'self'` only: bundle fonts and scripts, never load them from a CDN. `boardFonts`, in `vite.config.ts`, takes the CDN out of Excalidraw. After changing its version, open a board with cards and see that `restore` of the Obsidian plugin keeps all of what is saved.
 - The `sandbox` in the answer of `/api/documents/{id}/picture` keeps the scripts of an SVG from running as ours.
-- The key of DeepL is in `app_settings`, and so in the backups. The page only gets whether there is one (`_shown`, in `routes/ingest.py`): never send it, log it or put it in an address.
+- The keys of DeepL and of the paid models are in `app_settings`, and so in the backups. The page only gets whether there is each (`_shown`, in `routes/ingest.py`, by `llm_provider.KEYS`, where a new one goes too): never send them, log them or put them in an address.
 
 ## Languages
 
@@ -126,10 +127,11 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 
 ## AI
 
-- AI is off by default and every feature must work without it. `llm_provider` is the only module that calls a model of the AI, a local Ollama. Adding one that sends text out of this computer is the user's decision. The translator does not depend on the AI being on.
+- AI is off by default and every feature must work without it. `llm_provider` is the only module that calls a model of the AI. The user chooses one for the texts and one for the pictures (`model_for`), each of a local Ollama or of a paid service (`paid_models.py`). Adding another service is their decision. The translator does not depend on the AI being on.
 - The model that reviews the citations must never see the engine's answer, or it repeats it. What it says that is not in the note is dropped, and an opinion changes nothing: only `ai_review.accept`, on the user's click, does, through `corrections.py`.
 - `ai_answers` caches by the text of the note and `ai_reader.VERSION`: raise it when the prompt changes.
-- The card seldom has room for two models: `ai_queue` waits for the translator (`resting`) and for the model that reads pages (`readers.busy`).
+- What is asked of a paid model costs money: nothing goes to one but by the user's click or by `ai_review`, which goes off when they change to a service, also for the pictures alone, until they turn it on for that one. An error that would come back in every request (the key, the credit) is `AIUnavailable`, and stops the queue at once; what one model declines (`AIDeclined`) is only left out.
+- The card seldom has room for two models of this computer: `ai_queue` waits for the translator (`resting`) and for the model that reads pages (`readers.busy`).
 - `ollama.py` closes only the Ollama that it opened, and opens it through `llm_provider.wake`: not at each note, so that one the user closes stays closed.
 - SSE events are `data: {json}` with `type` = `step | heartbeat | text_delta | done | error`.
 

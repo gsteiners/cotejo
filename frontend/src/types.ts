@@ -873,11 +873,25 @@ export interface Reading {
   missing: (Named & { id: number; path: string })[];
 }
 
+export interface AiModel {
+  name: string;
+  /** Whether it reads pictures. */
+  sees: boolean;
+}
+
 export interface Settings {
   /** Empty until the program is first opened. */
   language: Language | '';
+  /** The model of the texts: `none`, `ollama`, `claude`, `gemini` or `openai`. */
   llm_provider: string;
   llm_model: string;
+  /** That of the pictures: as above, or `same`. */
+  vision_provider: string;
+  vision_model: string;
+  /** Of these and of `deepl_key`: sent when it is typed; what comes is only `1`, when there is one. */
+  claude_key: string;
+  gemini_key: string;
+  openai_key: string;
   ollama_base_url: string;
   /** `1` when Ollama is opened with the program. */
   ollama_start: string;
@@ -888,7 +902,6 @@ export interface Settings {
   translator_model: string;
   /** What it translates into; empty, the language of the interface. */
   translator_target: string;
-  /** Sent when it is typed; what comes is only `1`, when there is one. */
   deepl_key: string;
   openalex_email: string;
   zotero_dir: string;
@@ -1077,6 +1090,8 @@ export interface RescanOffer {
   windows: boolean;
   /** Empty when there is none that reads pictures. */
   model: string;
+  /** Who gets the pictures of the pages; empty when the model is on this computer. */
+  service: string;
   pages: number;
   size: number;
   seconds: number;

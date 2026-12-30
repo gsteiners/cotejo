@@ -6,8 +6,8 @@ import { keepTheme, PROGRAM_THEMES, ProgramTheme, useTheme } from '../theme';
 import { LANGUAGES } from '../types';
 import { Originals } from '../views/Exchange';
 import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
+import { AiModels, TRANSLATES, keysOf, nameOf, servicesOf } from './AiModels';
 
-const TRANSLATES = 'translategemma';
 /** How it calls the languages. */
 const TESSERACT: Record<string, string> = { por: 'PT', eng: 'EN', spa: 'ES', fra: 'FR', deu: 'DE', ita: 'IT' };
 
@@ -36,19 +36,23 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { data: quality } = useData(api.textQuality, []);
   const [provider, setProvider] = useState<string | null>(null);
   const { busy, error, run } = useAction();
-  const chosen = provider ?? data?.llm_provider;
+  const text = provider ?? data?.llm_provider ?? 'none';
+  const [pictured, setPictured] = useState<string | null>(null);
+  const pictures = pictured ?? data?.vision_provider ?? 'same';
+  const paid = servicesOf(text, pictures);
+  const local = text === 'ollama' || pictures === 'ollama';
   const [picked, setPicked] = useState<string | null>(null);
   const translator = picked ?? data?.translator ?? 'none';
-  const thinkers = models?.filter((m) => !m.name.startsWith(TRANSLATES)); // those that only translate do not answer questions
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
-    if (chosen === 'ollama') body.ai_review = body.ai_review ? '1' : '';
-    if (chosen === 'ollama' || translator === 'ollama') body.ollama_start = body.ollama_start ? '1' : '';
+    if (text !== 'none') body.ai_review = body.ai_review ? '1' : '';
+    if (local || translator === 'ollama') body.ollama_start = body.ollama_start ? '1' : '';
     if (body.forget_key) body.deepl_key = '';
     else if (!body.deepl_key?.trim()) delete body.deepl_key; // the one there is stays
     delete body.forget_key;
+    keysOf(body);
     body.text_quality = body.text_quality ? '1' : '0';
     run(async () => {
       const saved = await api.saveSettings(body);
@@ -72,36 +76,17 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
             </select>
           </label>
           <p className="text-muted text-xs">{tr`Muda a interface e as mensagens. As obras, os códigos e as suas anotações ficam como estão, e as referências continuam na norma da ABNT.`}</p>
-          <label className="block">
-            <span className="label">{tr`Inteligência artificial`}</span>
-            <select className="field" name="llm_provider" value={chosen} onChange={(e) => setProvider(e.target.value)}>
-              <option value="none">{tr`Desligada`}</option>
-              <option value="ollama">{tr`Ollama, neste computador`}</option>
-            </select>
-          </label>
-          <p className="text-muted text-xs">
-            {chosen === 'ollama'
-              ? tr`O modelo roda aqui e nenhum texto do acervo sai do computador. O Ollama precisa estar instalado e aberto.`
-              : tr`Tudo funciona sem IA: as buscas devolvem os trechos, só não vem um comentário sobre eles.`}
-          </p>
-          {chosen === 'ollama' && (
-            <>
-              <label className="block"><span className="label">{tr`Modelo`}</span>
-                {thinkers?.length ? (
-                  <select className="field" name="llm_model" required defaultValue={data.llm_model || (thinkers.find((m) => m.sees) ?? thinkers[0]).name}>
-                    {data.llm_model && !thinkers.some((m) => m.name === data.llm_model) && <option value={data.llm_model}>{tr`${data.llm_model} (não instalado)`}</option>}
-                    {thinkers.map((m) => <option key={m.name} value={m.name}>{m.name}{m.sees ? tr` (também lê imagens)` : ''}</option>)}
-                  </select>
-                ) : <input className="field" name="llm_model" required defaultValue={data.llm_model} placeholder={tr`Como aparece em “ollama list”`} />}
-              </label>
-              {models && !models.length && <p className="text-muted text-xs">{tr`O Ollama não respondeu. Abra o Ollama para eu listar os modelos.`}</p>}
-              <label className="flex gap-2">
-                <input type="checkbox" name="ai_review" value="1" defaultChecked={data.ai_review === '1'} />
-                <span>{tr`Revisar as citações com a IA`}<span className="block text-muted text-xs">{tr`Ela lê todas as notas em segundo plano, sem saber o que o programa leu, e o Leitor mostra as diferenças. Leva cerca de 1 hora a cada 1.000 notas. Nenhuma citação muda sem você aceitar.`}</span></span>
-              </label>
-              <label className="block"><span className="label">{tr`Endereço`}</span><input className="field" name="ollama_base_url" defaultValue={data.ollama_base_url} /></label>
-            </>
+          <AiModels data={data} models={models} text={text} pictures={pictures} onText={setProvider} onPictures={setPictured} />
+          {text !== 'none' && (
+            <label className="flex gap-2">
+              <input key={paid.join()} type="checkbox" name="ai_review" value="1" defaultChecked={data.ai_review === '1' && paid.every((s) => servicesOf(data.llm_provider, data.vision_provider).includes(s))} />
+              <span>{tr`Revisar as citações com a IA`}<span className="block text-muted text-xs">{text === 'ollama'
+                ? tr`Ela lê todas as notas em segundo plano, sem saber o que o programa leu, e o Leitor mostra as diferenças. Leva cerca de 1 hora a cada 1.000 notas. Nenhuma citação muda sem você aceitar.`
+                : tr`Todas as notas das obras são enviadas, em segundo plano, e o Leitor mostra as diferenças entre o que ela leu e o que o programa leu. Cada nota é um pedido pago: 1.000 notas gastam mais de 1 milhão de tokens. Nenhuma citação muda sem você aceitar.`}
+                {text === 'ollama' && paid.map((s) => <span key={s} className="block">{tr`As notas com o texto estragado também são enviadas, em imagem, ao ${nameOf(s)}, e cada uma é um pedido pago.`}</span>)}</span></span>
+            </label>
           )}
+          {local && <label className="block"><span className="label">{tr`Endereço do Ollama`}</span><input className="field" name="ollama_base_url" defaultValue={data.ollama_base_url} /></label>}
           <label className="block">
             <span className="label">{tr`Tradutor do Leitor (tecla T)`}</span>
             <select className="field" name="translator" value={translator} onChange={(e) => setPicked(e.target.value)}>
@@ -144,7 +129,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
               {data.deepl_key && <label className="flex gap-2"><input type="checkbox" name="forget_key" value="1" /><span>{tr`Apagar a chave guardada`}</span></label>}
             </>
           )}
-          {(chosen === 'ollama' || translator === 'ollama') && (
+          {(local || translator === 'ollama') && (
             <label className="flex gap-2">
               <input type="checkbox" name="ollama_start" value="1" defaultChecked={data.ollama_start === '1'} />
               <span>{tr`Abrir o Ollama junto com o Cotejo`}<span className="block text-muted text-xs">{tr`Sem janela, e só se ele ainda não estiver aberto. O que o Cotejo abre se fecha com ele.`}</span></span>

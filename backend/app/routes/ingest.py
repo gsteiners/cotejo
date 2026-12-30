@@ -7,9 +7,9 @@ from pydantic import BaseModel, Field
 from app import language
 from app.db import db_session
 from app.security import MAX_PDF_BYTES
-from app.services import ai_queue, obsidian, ollama
+from app.services import ai_queue, obsidian, ollama, paid_models
 from app.services.ingestor import harvest_from_openalex, ingest_bibtex_entries, ingest_uploaded_pdf
-from app.services.llm_provider import DEFAULTS, check_ollama_url, get_settings, wake_apart
+from app.services.llm_provider import DEFAULTS, KEYS, check_ollama_url, get_settings, services_used, wake_apart
 from app.services.ocr import quality, tesseract
 
 router = APIRouter(prefix="/api", tags=["ingest"])
@@ -28,8 +28,13 @@ class OpenAlexRequest(BaseModel):
 
 class Settings(BaseModel):
     language: Optional[Literal["pt", "en"]] = None
-    llm_provider: Optional[Literal["none", "ollama"]] = None
+    llm_provider: Optional[Literal["none", "ollama", "claude", "gemini", "openai"]] = None
     llm_model: Optional[str] = None
+    vision_provider: Optional[Literal["same", "none", "ollama", "claude", "gemini", "openai"]] = None
+    vision_model: Optional[str] = None
+    claude_key: Optional[str] = None
+    gemini_key: Optional[str] = None
+    openai_key: Optional[str] = None
     ollama_base_url: Optional[str] = None
     ollama_start: Optional[Literal["", "1"]] = None
     ai_review: Optional[Literal["", "1"]] = None
@@ -86,8 +91,19 @@ async def ingest_openalex(req: OpenAlexRequest) -> Dict[str, Any]:
 
 
 def _shown(cfg: Dict[str, str]) -> Dict[str, str]:
-    """The settings as the page gets them: of the key of DeepL, only whether there is one."""
-    return {**cfg, "deepl_key": "1" if cfg["deepl_key"] else ""}
+    """The settings as the page gets them: of each key, only whether there is one."""
+    return {**cfg, **{k: "1" if cfg[k] else "" for k in KEYS}}
+
+
+def _check_ai(changes: Dict[str, str], before: Dict[str, str]) -> None:
+    """A service needs its key, and only reads all the notes, or their pictures, which is paid, when the user says so to that service."""
+    after = {**before, **changes}
+    for part in ("llm_provider", "vision_provider"):
+        service = paid_models.SERVICES.get(after[part])
+        if service and part in changes and not after[service.key].strip():
+            raise ValueError(f"Falta a chave do {service.name}, nas configurações.")
+    if services_used(after) - services_used(before):
+        changes.setdefault("ai_review", "")
 
 
 @router.get("/settings")
@@ -99,7 +115,10 @@ def read_settings() -> Dict[str, str]:
 @router.post("/settings")
 def save_settings(req: Settings) -> Dict[str, str]:
     changes = req.model_dump(exclude_none=True)
+    with db_session() as conn:
+        before = get_settings(conn)
     try:
+        _check_ai(changes, before)
         if changes.get("ollama_base_url"):
             changes["ollama_base_url"] = check_ollama_url(changes["ollama_base_url"])
         if changes.get("ollama_start") and not ollama.command():

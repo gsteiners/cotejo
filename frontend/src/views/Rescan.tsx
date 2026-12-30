@@ -132,9 +132,10 @@ function Ask({ id, onClose, onAsked }: { id: number; onClose: () => void; onAske
           {o.model ? (
             <label className="flex gap-2 items-start">
               <input type="checkbox" className="mt-1" checked={withModel} onChange={(e) => setWithModel(e.target.checked)} />
-              <span>{tr`Usar também o modelo ${o.model}, neste computador`}<small className="block text-muted">{tr`Com três leitores, uma palavra é corrigida quando os outros dois concordam contra o Tesseract. Sem o modelo, as diferenças só ficam anotadas como dúvidas. Demora muito mais, e a placa de vídeo fica ocupada.`}</small></span>
+              <span>{o.service ? tr`Usar também o modelo ${o.model}, pela internet` : tr`Usar também o modelo ${o.model}, neste computador`}<small className="block text-muted">{tr`Com três leitores, uma palavra é corrigida quando os outros dois concordam contra o Tesseract. Sem o modelo, as diferenças só ficam anotadas como dúvidas.`}{' '}
+                {o.service ? tr`As imagens das ${o.pages} páginas são enviadas ao ${o.service}, e cada página é um pedido pago.` : tr`Demora muito mais, e a placa de vídeo fica ocupada.`}</small></span>
             </label>
-          ) : <p className="text-xs text-muted">{tr`Com a IA ligada e um modelo do Ollama que leia imagens, um terceiro leitor desempataria as diferenças.`}</p>}
+          ) : <p className="text-xs text-muted">{tr`Com um modelo que leia imagens, escolhido nas configurações, um terceiro leitor desempataria as diferenças.`}</p>}
           <p>{tr`Deve levar cerca de ${lasting(withModel ? o.seconds_with_model : o.seconds)}; o tempo certo aparece depois das primeiras páginas. Você pode usar o programa, pausar, ou fechá-lo e continuar depois.`}</p>
           <ErrorNote>{o.problem || action.error}</ErrorNote>
           <div className="flex justify-end gap-2">

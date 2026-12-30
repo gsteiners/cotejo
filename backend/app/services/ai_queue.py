@@ -2,7 +2,8 @@
 
 What is left is in the database (`notes.ai_read = 0`), so closing the program loses nothing. It runs while the
 setting `ai_review` is on, from the notes with doubtful citations to the others. When the model stops
-answering, it waits for the user, and says why. It also waits while the user is translating, and while the pages of a book are being read (`ocr/queue.py`).
+answering, it waits for the user, and says why. It also waits while the user is translating, and while the pages of a book are being read (`ocr/queue.py`),
+unless its models are not in this computer.
 """
 
 import base64
@@ -18,7 +19,7 @@ from app.services import ai_reader, ai_review, pdf, translation
 from app.services.citations.identify import zotero_index
 from app.services.citations.references import IBID_RE
 from app.services.documents import resolve_document
-from app.services.llm_provider import AIError, AIUnavailable, ai_enabled, ask_json, get_settings, installed_models, wake
+from app.services.llm_provider import AIDeclined, AIError, AIUnavailable, ai_enabled, ask_json, get_settings, installed_models, model_for, wake
 from app.services.ocr import readers
 from app.services.pages import load_pages
 
@@ -42,7 +43,10 @@ def is_on(conn: sqlite3.Connection) -> bool:
 
 
 def _sees(cfg: Dict[str, str]) -> bool:
-    name = cfg["llm_model"]
+    model = model_for(cfg, pictures=True)
+    if not model or not model.is_local:
+        return model is not None
+    name = model.name
     if name not in _sight and (models := installed_models(cfg["ollama_base_url"])):
         _sight[name] = any(m["sees"] for m in models if m["name"] in (name, f"{name}:latest"))
     return _sight.get(name, False)
@@ -106,10 +110,20 @@ def _read(job: Dict[str, Any]) -> None:
     with db_session() as conn:
         conn.execute(
             "INSERT OR REPLACE INTO ai_answers (key, answer, model, created_at) VALUES (?, ?, ?, ?)",
-            (ai_reader.key_of(note["text"]), answer, cfg["llm_model"], f"{datetime.now():%Y-%m-%d %H:%M:%S}"),
+            (ai_reader.key_of(note["text"]), answer, str(model_for(cfg)), f"{datetime.now():%Y-%m-%d %H:%M:%S}"),
         )
         if conn.execute("UPDATE notes SET ai_read = 1 WHERE id = ?", (note["id"],)).rowcount:  # the work may have been read again meanwhile
             ai_review.update_opinions(conn, note["work_id"], [note["id"]])
+
+
+def _in_the_way(cfg: Dict[str, str]) -> bool:
+    """Whether somebody else has the graphics card, and one of our models needs it."""
+    return (translation.resting() or readers.busy.is_set()) and any(m and m.is_local for m in (model_for(cfg), model_for(cfg, pictures=True)))
+
+
+def _leave_out(note_id: int) -> None:
+    with db_session() as conn:
+        conn.execute("UPDATE notes SET ai_read = -1 WHERE id = ?", (note_id,))
 
 
 def _work_through_queue() -> None:
@@ -119,7 +133,7 @@ def _work_through_queue() -> None:
         cfg = get_settings(conn)
     wake(cfg)  # here and not at each note: one the user closes meanwhile stays closed
     while job := _next():
-        while (translation.resting() or readers.busy.is_set()) and not _stopping.wait(1):
+        while _in_the_way(job["cfg"]) and not _stopping.wait(1):
             pass
         if _stopping.is_set():
             continue  # `_next` ends it
@@ -127,14 +141,16 @@ def _work_through_queue() -> None:
             _read(job)
             failures = 0
             continue
+        except AIDeclined:  # nothing is wrong with the others
+            _leave_out(job["note"]["id"])
+            continue
         except AIUnavailable as e:
             _problem = str(e)
         except Exception as e:
             if not isinstance(e, AIError):
                 log.exception("note %s", job["note"]["id"])
             failures += 1
-            with db_session() as conn:
-                conn.execute("UPDATE notes SET ai_read = -1 WHERE id = ?", (job["note"]["id"],))
+            _leave_out(job["note"]["id"])
             if failures < GIVE_UP:
                 continue
             _problem = str(e) or type(e).__name__

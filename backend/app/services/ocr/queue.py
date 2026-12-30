@@ -12,7 +12,8 @@ The steps, for each work:
 `relatorio.json` has what was changed, what was taken as dirt and the doubts, page by page, and `t0012.json` the words of a page as they were settled. The state
 of each work is in `ocr_jobs`. What the user says of the words of a copy (`doubts.py`) is put again in the one that is made after it.
 
-The model shares the graphics card with the translator, for which it waits, and with the review of the citations, which waits for it (`readers.busy`).
+A model of this computer shares the graphics card with the translator, for which it waits, and with the review of the citations, which waits for it
+(`readers.busy`). One of a service gets the pictures of the pages over the internet, and waits for nobody.
 """
 
 import json
@@ -31,7 +32,7 @@ from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tupl
 
 from app.db import DB_PATH, db_session, json_loads
 from app.services import documents, highlights, pdf, translation
-from app.services.llm_provider import AIError, AIUnavailable, get_settings, sees_pictures, wake
+from app.services.llm_provider import AIError, AIUnavailable, Model, get_settings, model_for, model_named, sees_pictures, wake
 from app.services.ocr import fixes, gain, layer, quality, readers, tesseract
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ READERS = 2  # processes that draw, and pages that Tesseract reads at once: with
 DRAW_SECONDS, BUILD_SECONDS = 180, 3600
 GIVE_UP = 3  # failures of the model in a row
 ROOM = 500 * 1024 * 1024  # bytes that must be left in the disk
-USUAL = {"pages": 1.2, "model": 20.0}  # seconds a page, until some are done
+USUAL = {"pages": 1.2, "model": 20.0, "service": 10.0}  # seconds a page, until some are done
 KNOWN = 4  # pages done, for the time left to be told by them
 WORTH = 0.01  # how much better the copy has to be
 
@@ -171,16 +172,16 @@ def _read_page(file: Path, folder: Path, tool: tesseract.Tool, codes: Sequence[s
 
 
 class _ModelReader:
-    def __init__(self, file: Path, folder: Path, cfg: Dict[str, str]):
-        self.file, self.folder, self.cfg, self.failures = file, folder, cfg, 0
+    def __init__(self, file: Path, folder: Path, cfg: Dict[str, str], model: Model):
+        self.file, self.folder, self.cfg, self.model, self.failures = file, folder, cfg, model, 0
 
     def __call__(self, num: int) -> None:
-        while translation.resting() and not (_stopping.wait(1) or _halt.is_set()):
+        while self.model.is_local and translation.resting() and not (_stopping.wait(1) or _halt.is_set()):
             pass
         if _stopping.is_set() or _halt.is_set():
             raise _Halted
         try:
-            said = readers.ask_model(self.cfg, _apart(layer.picture, self.file, num)[0])
+            said = readers.ask_model(self.cfg, self.model, _apart(layer.picture, self.file, num)[0])
             self.failures = 0
         except AIUnavailable:
             raise
@@ -251,9 +252,11 @@ def _do(job: sqlite3.Row, tool: tesseract.Tool) -> Row:
         _doing = "reading"
         lanes["pages"] = _Lane([n for n in todo if not _page_file(folder, n).is_file()], len(todo), lambda n: _read_page(file, folder, tool, codes, windows, n), READERS)
         if job["model"]:
-            wake(cfg)
-            readers.busy.set()
-            lanes["model"] = _Lane([n for n in todo if not _model_file(folder, n).is_file()], len(todo), _ModelReader(file, folder, {**cfg, "llm_model": job["model"]}), 1)
+            model = model_named(job["model"])  # the one of when it was asked, whatever was chosen since
+            if model.is_local:
+                wake(cfg)
+                readers.busy.set()
+            lanes["model"] = _Lane([n for n in todo if not _model_file(folder, n).is_file()], len(todo), _ModelReader(file, folder, cfg, model), 1)
         _lanes = lanes
         for lane in lanes.values():
             for t in lane.threads:
@@ -426,14 +429,14 @@ def ask(conn: sqlite3.Connection, work_id: int, with_model: bool) -> None:
         raise ValueError("Esta obra não tem um PDF lido para refazer.")
     cfg = get_settings(conn)
     if with_model and not sees_pictures(cfg):
-        raise ValueError("A IA está desligada, ou o modelo dela não lê imagens.")
+        raise ValueError("A IA está desligada, ou o modelo escolhido não lê imagens.")
     job = conn.execute("SELECT * FROM ocr_jobs WHERE document_id = ?", (doc["id"],)).fetchone()
     if job and job["state"] in ("waiting", "working"):
         raise ValueError("O texto desta obra já está sendo refeito.")
     conn.execute(
         """INSERT INTO ocr_jobs (document_id, model, asked_at) VALUES (?, ?, ?)
            ON CONFLICT (document_id) DO UPDATE SET model = excluded.model, asked_at = excluded.asked_at, state = 'waiting', paused = 0, problem = '', result_json = '{}'""",
-        (doc["id"], cfg["llm_model"] if with_model else "", f"{datetime.now():%Y-%m-%d %H:%M:%S}"),
+        (doc["id"], str(model_for(cfg, pictures=True)) if with_model else "", f"{datetime.now():%Y-%m-%d %H:%M:%S}"),
     )
 
 
@@ -479,10 +482,10 @@ def offer(work_id: int) -> Row:
         there = windows.is_there()
     finally:
         windows.close()
-    pages = doc["pages"]
+    pages, model = doc["pages"], model_for(cfg, pictures=True) if sees_pictures(cfg) else None
     return {
-        "problem": tool.problem, "windows": there, "model": cfg["llm_model"] if sees_pictures(cfg) else "", "pages": pages, "size": file.stat().st_size,
-        "seconds": pages * USUAL["pages"], "seconds_with_model": pages * USUAL["model"],
+        "problem": tool.problem, "windows": there, "model": model.name if model else "", "service": model.service if model else "", "pages": pages, "size": file.stat().st_size,
+        "seconds": pages * USUAL["pages"], "seconds_with_model": pages * USUAL["service" if model and model.service else "model"],
     }
 
 

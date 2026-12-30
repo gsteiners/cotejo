@@ -282,7 +282,7 @@ class QueueCase(ZoteroCase):
             self.assertTrue(self.gate.wait(20))
             return [row._replace(words=[w._replace(**self.wrong.get(w.text, {})) for w in row.words]) for row in read_as_printed(BOOK, int(picture))]
 
-        def ask_model(cfg, picture):
+        def ask_model(cfg, model, picture):
             self.asked.append(int(picture))
             return self.model(int(picture))
 
@@ -298,7 +298,7 @@ class QueueCase(ZoteroCase):
         self.file = LINKED / "Z/zipf.pdf"
         self.write(spoil)
         with db.db_session() as conn:
-            conn.executemany("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", [("llm_model", "leitor"), ("ai_review", "0")])
+            conn.executemany("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", [("llm_provider", "ollama"), ("llm_model", "leitor"), ("ai_review", "0")])
         self.bring(items=["BOOK0001"])
         self.id = self.work("BOOK0001")["id"]
 
