@@ -80,9 +80,10 @@ export function WithPanel({ children, panel }: { children: ReactNode; panel: Rea
   );
 }
 
-/** What the mouse or the keyboard is on, in a fixed place, so that it never covers the map. */
+/** What the mouse or the keyboard is on, in a fixed place, so that it never covers the map. Its height is fixed too, whatever it says:
+ *  if it grew, the map would go down, the mouse would be on nothing, the map would go back up, and so on without end. */
 export const Hint = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
-  <div className="flex items-start gap-3 text-xs text-muted min-h-8 px-3 py-2 border-b border-line"><p className="flex-1 min-w-0" aria-live="polite">{children}</p>{action}</div>
+  <div className="flex items-start gap-3 text-xs text-muted px-3 py-2 border-b border-line @container"><p className="flex-1 min-w-0 h-[4lh] line-clamp-4 @2xl:h-[2lh] @2xl:line-clamp-2" aria-live="polite">{children}</p>{action}</div>
 );
 
 /** How much of what is on the screen the user has checked, so that a map is not taken for more than it is. */
