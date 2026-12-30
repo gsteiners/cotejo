@@ -7,7 +7,7 @@ A workbench for reading and citation analysis, made for research in history. It 
 *Cotejo* is Portuguese for setting texts side by side to compare them.
 
 - **Library:** works, authors and reading sets. Imports Zotero collections, PDF, BibTeX and references from OpenAlex.
-- **Reader:** the PDF or EPUB, with its pictures, and each citation marked in the text, beside its note and your Zotero highlights. Highlight or cite the caption of a figure and the figure goes along with it, here in Cotejo; in a scanned PDF its edges are approximate. You can draw it yourself on the page when it is not right, or was not found, as with a table. There you confirm, correct or add a citation, highlight and code the text, go over your old highlights one by one with the keyboard, and write a reading note that is kept in Zotero. The highlights you choose can go to a note of the work in Obsidian, and each highlight says in which Excalidraw drawings and notes of your vault it already is. You can also draw there, beside the page: drag highlights to an Excalidraw board, and click on a card to go back to its passage.
+- **Reader:** the PDF or EPUB, with its pictures, and each citation marked in the text, beside its note and your Zotero highlights. Highlight or cite the caption of a figure and the figure goes along with it, here in Cotejo; in a scanned PDF its edges are approximate. You can draw it yourself on the page when it is not right, or was not found, as with a table. There you confirm, correct or add a citation, put right a note that was read wrong, highlight and code the text, go over your old highlights one by one with the keyboard, and write a reading note that is kept in Zotero. The highlights you choose can go to a note of the work in Obsidian, and each highlight says in which Excalidraw drawings and notes of your vault it already is. You can also draw there, beside the page: drag highlights and citations to an Excalidraw board, and click on a card to go back to its passage.
 - **Codes:** the themes you give to the highlights, with colours and memos.
 - **Maps:** who cites whom, authors compared, a timeline, historiographical currents, vocabulary and primary sources.
 - **Dissertation:** questions to the library, gaps, excerpts in `.docx`, hypotheses with passages for and against, the checking of citations and references (ABNT, the Brazilian norm) and a view of all the chapters together.
@@ -40,7 +40,7 @@ An empty library opens in the language of your browser: Portuguese if that is wh
 
 The choice changes the interface, the messages, the `.docx` and CSV files and what is asked of the AI, if you turn it on. CSV files follow it too: `;` and a decimal comma in Portuguese, `,` and a decimal point in English. Your works, codes and notes stay as they are, and references are always written in the ABNT norm.
 
-The works themselves can be in any language: no rule for finding citations depends on it.
+The works themselves can be in any language: no rule for finding citations depends on it, but for the names of the months, which tell a date from the number of a note.
 
 ## Your data
 

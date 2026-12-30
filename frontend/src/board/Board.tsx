@@ -9,7 +9,7 @@ import { openAddress } from '../reader/ReadingNote';
 import type { Board as Listed, BoardFile, BoardJoined } from '../types';
 import { Dialog, ErrorNote, Loading, useAction } from '../ui';
 import type { Drawing, default as Canvas } from './Canvas';
-import { MARK_TYPE, marksIn } from './drag';
+import { MARK_TYPE, Picked, pickedIn } from './drag';
 import { Scene, strange } from './scene';
 
 /**
@@ -40,9 +40,9 @@ export interface BoardUse {
   ready: boolean;
   host: HTMLElement;
   toggle: () => void;
-  put: (ids: number[]) => void;
+  put: (what: Picked) => void;
   save: () => void;
-  /** Goes to a highlight, from the address of its card. */
+  /** Goes to a highlight or a citation, from the address of its card. */
   follow: React.RefObject<((address: string) => void) | null>;
   /** After it is written. */
   written: React.RefObject<(() => void) | null>;
@@ -70,7 +70,7 @@ export function useBoard(allowed: boolean): { use: BoardUse; board: React.ReactN
   const show = (on: boolean) => { if (on) sessionStorage.setItem(OPEN, sessionStorage.getItem(OPEN) ?? ''); else sessionStorage.removeItem(OPEN); setShown(on); };
   const on = shown && allowed;
   return {
-    use: { shown: on, ready: on && ready, host, toggle: () => (on ? acts.current?.close() : show(true)), put: (ids) => acts.current?.put(ids), save: () => acts.current?.save(), follow, written },
+    use: { shown: on, ready: on && ready, host, toggle: () => (on ? acts.current?.close() : show(true)), put: (what) => acts.current?.put(what), save: () => acts.current?.save(), follow, written },
     board: on && createPortal(<Board acts={acts} follow={follow} written={written} onReady={setReady} onClose={() => show(false)} />, host),
   };
 }
@@ -208,14 +208,15 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
     return () => removeEventListener('focus', back);
   }, []);
 
-  const put = (ids: number[], at?: { x: number; y: number }) => {
-    if (!ids.length) return;
+  const put = ({ marks = [], citations = [] }: Picked, at?: { x: number; y: number }) => {
+    const many = marks.length + citations.length;
+    if (!many) return;
     if (locked) return setNote(tr`Este quadro só pode ser visto aqui.`);
     if (!drawing) return setNote(tr`Escolha ou crie um quadro antes.`);
-    if (ids.length > MOST) return setNote(tr`São muitos para um desenho só. Escolha até ${MOST}, por uma obra ou um código, por exemplo.`);
+    if (many > MOST) return setNote(tr`São muitos para um desenho só. Escolha até ${MOST}, por uma obra ou um código, por exemplo.`);
     setNote('');
     run(async () => {
-      const { works, left } = await api.cards(ids);
+      const { works, left } = await api.cards(marks, citations);
       const cards = allOf(works);
       if (!cards.length) return setNote(tr`Um destaque sem texto nem comentário não vira cartão.`);
       const { drawn, without } = await gather(works);
@@ -236,7 +237,7 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
   const drops = {
     onDragOverCapture: (e: DragEvent) => { if (!takes(e)) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; setOver(true); },
     onDragLeave: (e: DragEvent<HTMLElement>) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); },
-    onDropCapture: (e: DragEvent) => { setOver(false); if (!takes(e)) return; e.preventDefault(); e.stopPropagation(); put(marksIn(e), { x: e.clientX, y: e.clientY }); },
+    onDropCapture: (e: DragEvent) => { setOver(false); if (!takes(e)) return; e.preventDefault(); e.stopPropagation(); put(pickedIn(e), { x: e.clientX, y: e.clientY }); },
   };
   const keys = (e: KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') { e.preventDefault(); e.stopPropagation(); save(); }
@@ -320,7 +321,7 @@ function Choose({ list, busy, onOpen, onMake }: { list: { folder: string; boards
           <input id="nome-do-quadro" className="input flex-1 min-w-0" name="name" required maxLength={100} placeholder={tr`Nome`} autoComplete="off" />
           <button className="btn btn-primary" disabled={busy}>{tr`Criar`}</button>
         </div>
-        <p className="text-xs text-muted mt-2">{tr`Um desenho do Excalidraw na pasta “${list.folder}” do seu cofre, que o Obsidian também abre. Arraste destaques para ele, e clique em um cartão para a página ir até o trecho.`}</p>
+        <p className="text-xs text-muted mt-2">{tr`Um desenho do Excalidraw na pasta “${list.folder}” do seu cofre, que o Obsidian também abre. Arraste destaques e citações para ele, e clique em um cartão para a página ir até o trecho.`}</p>
       </form>
       {list.boards.length > 0 && (
         <section>

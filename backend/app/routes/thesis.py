@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.db import db_session
 from app.routes._scope import Coded, Counted, Scope
@@ -74,13 +74,20 @@ def export_excerpts(req: Export) -> Response:
 
 
 class Cards(BaseModel):
-    ids: List[int] = Field(min_length=1, max_length=excerpts.CARDS)
+    ids: List[int] = Field(default=[], max_length=excerpts.CARDS)
+    citations: List[int] = Field(default=[], max_length=excerpts.CARDS)
+
+    @model_validator(mode="after")
+    def _some(self) -> "Cards":
+        if not self.ids and not self.citations:
+            raise ValueError("Nada escolhido.")
+        return self
 
 
 @router.post("/excerpts/cards")
 def cards(req: Cards) -> Dict[str, Any]:
-    """Highlights, to be drawn as cards."""
-    return _answer(lambda conn: excerpts.cards(conn, req.ids))
+    """Highlights and citations, to be drawn as cards."""
+    return _answer(lambda conn: excerpts.cards(conn, req.ids, req.citations))
 
 
 # --------------------------------------------------------------------------- the review of a chapter

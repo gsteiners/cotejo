@@ -1,14 +1,15 @@
 """Where a primary source is kept, or what series it belongs to, read from the text of the reference.
 
 `path_of` gives the steps from the general to the particular: Arquivos > Arquivo Nacional > Série Justiça > XM 1138.
-A letter or a lawsuit whose reference names an archive goes under it too: what matters there is where the paper is.
+A letter or a lawsuit whose reference names an archive goes under it too: what matters there is where the paper is. Pictures and diaries, which only the
+user tells apart, stay with those of their kind, and the archive that is named comes below: Imagens > Fotografias > Biblioteca Nacional > Marc Ferrez.
 Nothing is saved, so a better rule here needs no new reading of the books.
 """
 
 import re
 from collections import Counter, defaultdict
 from functools import lru_cache
-from typing import Any, Dict, Iterable, List, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.language import exact, say
 from app.services.names import strip_accents
@@ -21,13 +22,18 @@ class Step(NamedTuple):
 
 Path = Tuple[Step, ...]
 
+# All that a citation may be of. A new one also goes in `SOURCE_KINDS` (`types.ts`), here and in the reader for Android, and in the comment of `db.py`.
+Kind = Literal["work", "letter", "newspaper", "periodical piece", "court case", "archive", "law", "report", "parliament", "photograph", "map", "painting", "image", "diary"]
+
 KINDS = {
     "archive": "Arquivos e coleções", "letter": "Cartas sem arquivo indicado", "court case": "Processos sem arquivo indicado", "newspaper": "Jornais e revistas",
     "periodical piece": "Jornais e revistas", "report": "Relatórios", "law": "Legislação", "parliament": "Debates e atas do parlamento",
+    "photograph": "Imagens", "map": "Imagens", "painting": "Imagens", "image": "Imagens", "diary": "Diários e memórias",
 }
+IMAGES = {"photograph": "Fotografias", "map": "Mapas e plantas", "painting": "Pinturas", "image": "Outras imagens"}
 UNPLACED = "Sem arquivo indicado"
 # Labels that gather what the reference does not tell apart: two books under one of them do not share a source.
-VAGUE = {UNPLACED, "Outros", "Outros relatórios", "Outras atas", "Outros atos", "Arquivos e fontes oficiais", "Diary", "Journal Entry", "Log Entry", "Diary Entry", "Letter", "Ministério não indicado"}
+VAGUE = {UNPLACED, "Outros", "Outros relatórios", "Outras atas", "Outros atos", "Arquivos e fontes oficiais", "Diary", "Journal Entry", "Log Entry", "Diary Entry", "Letter", "Ministério não indicado", *IMAGES.values()}
 
 # Archives often cited by historians of the nineteenth century, by name and by the abbreviations historians use for them. The first that is found wins, so the
 # particular comes before the general. Small capitals often come out of a PDF in lower case: `an, Série Justiça, xm 1138`.
@@ -143,7 +149,7 @@ LAWS = (
 
 # Where the program gathers what the references say, in names of its own. Elsewhere only these are.
 GATHERED = {KINDS["report"], KINDS["law"], KINDS["parliament"]}
-OWN = {UNPLACED, "Outros", "Sem título", "Arquivos e fontes oficiais", "Processos judiciais", "Série I", "Série II", "Série III", "Série IV"}
+OWN = {UNPLACED, "Outros", "Sem título", "Arquivos e fontes oficiais", "Processos judiciais", "Série I", "Série II", "Série III", "Série IV", *IMAGES.values()}
 
 
 def shown(kind: str, label: str) -> str:
@@ -244,6 +250,13 @@ def path_of(kind: str, name: str, text: str, year: int = 0) -> Path:
         names, others = (REPORTS, "Outros relatórios") if kind == "report" else (PARLIAMENTS, "Outras atas")
         body = _first(names, whole, others)
         return (top, Step("título", body), *([Step("título", _clean(name)[:80] or "Sem título")] if body == others else _by_year(text, year)))
+    if kind in IMAGES or kind == "diary":
+        archive, title = _archive(text) or _archive(name), _clean(text)
+        steps = [Step("título", IMAGES[kind])] if kind in IMAGES else []
+        steps += [Step("arquivo", archive)] if archive else []
+        if _fold(name) != _fold(archive):
+            steps.append(Step("título", _clean(name)[:80] or "Outros"))
+        return (top, *steps, *([Step("título", title[:80])] if title and _fold(title) != _fold(name) else []))
     sort = _first(LAWS, text[:60], "Outros atos")
     number = re.search(r"\bn\S{0,3}\s*(\d[\d.]*)", text)
     label = " de ".join(filter(None, [f"n. {number[1].strip('.')}" if number else "", str(year or "")]))
@@ -335,4 +348,6 @@ def institution(path: Path) -> Optional[str]:
     """The archive, newspaper or body: what is worth a column in the map of a book."""
     if len(path) < 2:
         return None
+    if path[0].label == KINDS["image"] and len(path) > 2:  # who made it, or who keeps it, as all the photographs of a book are not one source
+        return path[2].label
     return path[2].label if path[1].label == UNPLACED and len(path) > 2 else path[1].label

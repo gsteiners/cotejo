@@ -10,7 +10,7 @@ import sqlite3
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from app.language import say
-from app.services import abnt, docx, held, maps, primary_sources
+from app.services import abnt, citation_links, docx, held, maps, primary_sources
 from app.services.codebook import has_codes, is_code, key_of, listed, path_of
 from app.services.epub import page_of_cfi
 from app.services.highlights import CROP, area_of
@@ -51,10 +51,10 @@ def cited_as(c: Mapping[str, Any], path: primary_sources.Path = ()) -> str:
     author, title = _tidy(c["cited_author_name"]), _tidy(c["cited_title"])
     if c["cited_kind"] == "newspaper":
         return f"{author}{year}"
-    if c["cited_kind"] not in ("work", "periodical piece"):
+    if c["cited_kind"] not in ("work", "periodical piece", "diary", *primary_sources.IMAGES):  # the others are known by the whole reference
         return _short(title or author, 100)
     # A work known only by its author has the citation itself for a title: `Mendes (2004)`.
-    title = "" if title.startswith(author) else _short(title.split(": ")[0], 80)
+    title = "" if author and title.startswith(author) else _short(title.split(": ")[0], 80)
     return f"{', '.join(filter(None, (author, title)))}{year}"
 
 
@@ -153,13 +153,35 @@ def quotation(text: str, said: str) -> str:
     return f"{text} {said}" if len(text) > LONG else f"“{_inside(text)}” {said}"
 
 
-def cards(conn: sqlite3.Connection, ids: Sequence[int]) -> Dict[str, Any]:
-    """What goes in the cards of these highlights (`frontend/src/cards`), by work, with the keys of Zotero. `left` counts those that say nothing. A crop has its picture to show, by its `id`."""
+def _to_cards(conn: sqlite3.Connection, ids: Sequence[int]) -> List[Dict[str, Any]]:
+    """Citations as what goes in a card, each by itself. The links of one go by the key of its file in Zotero, so the others are left out. One whose passage was not found has its note."""
+    rows = conn.execute(
+        """SELECT ce.*, d.format, d.zotero_key AS file FROM citation_events ce JOIN documents d ON d.id = ce.document_id
+           WHERE d.zotero_key != '' AND ce.id IN (SELECT value FROM json_each(?)) ORDER BY ce.citing_work_id, ce.page_num, ce.end_pos, ce.id""", (json.dumps(list(ids)),),
+    ).fetchall()
+    books = {r["citing_work_id"] for r in rows if r["cited_kind"] != "work"}
+    paths = primary_sources.paths(maps.primary(conn, books)) if books else {}
+    return [
+        {
+            "id": f"c{r['id']}", "work_id": r["citing_work_id"], "text": _tidy(r["quote_passage"] or r["note_text"]), "comment": "", "color": "", "tags": [], "area": None, "embedded": 0,
+            "page_num": r["page_num"], "printed_page": r["printed_page"], "in_flow": r["format"] == "epub", "cites": cited_as(r, paths.get(r["id"], ())),
+            "key": {"highlight": "", "citation": citation_links.name_of(r), "file": r["file"], "page": r["page_num"] if r["format"] == "pdf" else 0},
+        }
+        for r in rows
+    ]
+
+
+def cards(conn: sqlite3.Connection, ids: Sequence[int], citations: Sequence[int] = ()) -> Dict[str, Any]:
+    """
+    What goes in the cards of these highlights and citations (`frontend/src/cards`), by work, with the keys of Zotero. `left` counts the highlights that say
+    nothing and the citations of files that are not in Zotero. A crop has its picture to show, by its `id`.
+    """
     chosen = {"ids": json.dumps(list(ids))}
-    items = of_highlights(conn, f"({SAYS} OR h.kind = '{CROP}') AND h.id IN (SELECT value FROM json_each(:ids))", chosen)
+    items = of_highlights(conn, f"({SAYS} OR h.kind = '{CROP}') AND h.id IN (SELECT value FROM json_each(:ids))", chosen) if ids else []
+    items += _to_cards(conn, citations)
     if not items:
-        raise LookupError("Estes destaques não têm texto nem comentário, ou não existem mais.")
-    keys = {
+        raise LookupError("Estes destaques não têm texto nem comentário, ou não existem mais." if ids else "Só vira cartão a citação de um arquivo do Zotero, e que ainda exista.")
+    keys = {i["id"]: i["key"] for i in items if "key" in i} | {
         f"h{r['id']}": {"highlight": r["zotero_key"], "file": r["file"], "page": r["page_num"] if r["format"] == "pdf" else 0}
         for r in conn.execute(
             """SELECT h.id, h.zotero_key, h.page_num, d.zotero_key AS file, d.format FROM highlights h JOIN documents d ON d.id = h.document_id
@@ -168,12 +190,12 @@ def cards(conn: sqlite3.Connection, ids: Sequence[int]) -> Dict[str, Any]:
     }
     records = abnt.records(conn, {i["work_id"] for i in items})
     return {
-        "left": len(set(ids)) - len(items),
+        "left": len(set(ids)) + len(set(citations)) - len(items),
         "works": [
             {**g["work"], "items": [
                 {
                     **keys[i["id"]], "id": int(i["id"][1:]), "area": i["area"], "text": _inside(i["text"]), "comment": i["comment"], "color": i["color"], "codes": [path_of(t) for t in i["tags"] if is_code(t)],
-                    "said": abnt.citation(records[g["work"]["id"]], page_label(i)), "embedded": bool(i["embedded"]),
+                    "said": abnt.citation(records[g["work"]["id"]], page_label(i)), "embedded": bool(i["embedded"]), **({"cites": i["cites"]} if "key" in i else {}),
                 }
                 for i in g["items"]
             ]}

@@ -97,6 +97,7 @@ def lost(conn: sqlite3.Connection, work_id: int) -> Row:
     are only comments. It is kept until they see to it. The citations without a place are not here, as they are among the others.
     """
     keys = {r["key"] for r in conn.execute("SELECT key FROM comment_notes WHERE work_id = ?", (work_id,))}
+    keys -= {_note_key(n["number"], n["text"]) for e in corrections.edits_of(conn, work_id) if e["notes"] for n in e["notes"]["before"]}  # they are in another note, and come back with it
     notes = conn.execute("SELECT n.number, n.text FROM notes n JOIN documents d ON d.id = n.document_id WHERE d.work_id = ?", (work_id,)).fetchall() if keys else []
     here = {_note_key(n["number"], n["text"]) for n in notes}
     return {"figures": figures.lost(conn, work_id), "comments": sorted(({"key": k, "number": k.partition("|")[0]} for k in keys - here), key=lambda c: c["key"]) if notes else []}

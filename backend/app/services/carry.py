@@ -34,6 +34,7 @@ from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Se
 
 from app.services import corrections
 from app.services.corrections import Searchable, fold
+from app.services.note_edits import parts_of, said
 from app.services.pages import Page, Position, Word, flow, flow_of, load_pages, passage_text
 
 Row = Dict[str, Any]
@@ -272,22 +273,12 @@ class Before:
 # --------------------------------------------------------------------------- references and notes
 
 
-def note_said(note: Row) -> str:
-    """A note as `citation_events.note_text` has it."""
-    return f"[{note['number']}] {note['text']}"[:4000]
-
-
-def _parts(note: Row) -> List[Span]:
-    first = (note["start_page"], note["start_pos"]), (note["end_page"], note["end_pos"])
-    return [first, *(((page, a), (page, b)) for page, a, b in json.loads(note["more_json"] or "[]"))]
-
-
 def _reference(pages: Sequence[Page], origin: Row, note: Optional[Row]) -> Optional[Span]:
     """Where in the text is the reference that an extracted citation comes from."""
     if not origin["raw"]:
         return None
     if note:
-        return Searchable(text=flow_of(pages, _parts(note))).find(origin["raw"], least=3) if note["start_page"] else None
+        return Searchable(text=flow_of(pages, parts_of(note))).find(origin["raw"], least=3) if note["start_page"] else None
     page = origin["page"]
     return Searchable(pages[max(0, page - 2):page + 1]).find(origin["raw"], (page, origin["pos"]), least=6) if page else None
 
@@ -327,7 +318,7 @@ class Carried:
         self._by_id = {n["id"]: n for n in self._now}
         self._on_page: Dict[int, List[Tuple[Span, Row]]] = defaultdict(list)
         for n in self._now:
-            for span in _parts(n) if n["start_page"] else ():
+            for span in parts_of(n) if n["start_page"] else ():
                 for num in range(span[0][0], span[1][0] + 1):
                     self._on_page[num].append((span, n))
         self._finder = corrections._Finder(conn, where.old, document_id)
@@ -347,7 +338,7 @@ class Carried:
     def note(self, old: Row) -> Optional[Row]:
         """What a note of the old reading is in the new one."""
         if old["id"] not in self._pairs:
-            place = self.where.place(*_parts(old)[0]) if old["start_page"] else None
+            place = self.where.place(*parts_of(old)[0]) if old["start_page"] else None
             found = self._note_over(place) if place else None
             if not found and not place:
                 alike = [n for n in self._now if n["number"] == old["number"] and fold(n["text"])[:40] == fold(old["text"])[:40]]
@@ -365,7 +356,7 @@ class Carried:
         for part in re.split(r"\n(?=\[)", row["note_text"]) if row["note_text"] else ():
             number, _, text = part.partition("] ")
             same = [n for n in self._before if n["number"] == number.lstrip("[")]
-            exact = [n for n in same if note_said(n) == part] or [n for n in same if n["text"][:40] == text[:40]]
+            exact = [n for n in same if said(n) == part] or [n for n in same if n["text"][:40] == text[:40]]
             its_own = next((n for n in exact or same if n["id"] == known), None)
             found.append((part, its_own or min(exact, key=lambda n: abs((n["marker_page"] or n["start_page"]) - row["page_num"]), default=None)))
         return found
@@ -391,7 +382,7 @@ class Carried:
             before, after = self.where.old[row["page_num"] - 1].printed, self.pages[row["page_num"] - 1].printed
             now.update(document_id=self.document_id, printed_page=after if row["printed_page"] == before and after else row["printed_page"])
         notes = [(part, note and self.note(note)) for part, note in self._notes_of(row)]
-        now["note_text"] = "\n".join(note_said(n) if n else part for part, n in notes)
+        now["note_text"] = "\n".join(said(n) if n else part for part, n in notes)
         now["note_id"] = next((n["id"] for _, n in notes if n), None)
         return now
 

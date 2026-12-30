@@ -12,7 +12,7 @@ import { announce, useChanges } from '../sync';
 import { ReadingNotes, WorkDetail, zoteroLink } from '../types';
 import { ErrorNote, Loading, useAction } from '../ui';
 import { alike, begin, blank, blockAt, bring, hasMark, isInside, linkAt, pasted, read, schema, setBlock, setLink, write } from './noteSchema';
-import { outward } from './links';
+import { MarkLink, linkIn, outward } from './links';
 
 /**
  * The notes of a work in Zotero, and the reading note, the only one that is written here: see `services/reading_notes.py`.
@@ -407,14 +407,13 @@ function Editor({ note, onFollow }: { note: Note; onFollow: (address: string) =>
 
 // --------------------------------------------------------------------------- the addresses in a note
 
-/** The keys of the highlight an address is of, in Zotero (`zoteroLink`) or here (`markLink`). */
-export function markIn(address: string): { highlight: string; file: string } | null {
+/** The keys of the highlight an address is of, in Zotero (`zoteroLink`) or here (`markLink`), or the name of the citation. */
+export function markIn(address: string): MarkLink | null {
   const there = /^zotero:\/\/open-pdf\/library\/items\/([A-Z0-9]{8})\?(.*)$/.exec(address);
   const highlight = there && new URLSearchParams(there[2]).get('annotation');
-  if (highlight) return { highlight, file: there[1] };
+  if (highlight) return { highlight, file: there[1], page: 0 };
   const [page, asked] = address.split('?');
-  const params = new URLSearchParams(asked);
-  return page === `${location.origin}/${href('leitor')}` && params.has('destaque') ? { highlight: params.get('destaque')!, file: params.get('arquivo') ?? '' } : null;
+  return page === `${location.origin}/${href('leitor')}` ? linkIn(new URLSearchParams(asked)) : null;
 }
 const isMark = (address: string) => !!markIn(address);
 

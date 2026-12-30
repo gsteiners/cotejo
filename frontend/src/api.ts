@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type {
   AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -113,7 +113,9 @@ export const api = {
   setOldHighlights: (since: string | null) => call<OldHighlights>('/api/old-highlights', 'PUT', { since }),
   /** Where a highlight is now, by the keys of Zotero; `highlight` is null when only its file is here. */
   followLink: (key: string, file: string) => call<{ work_id: number; document_id: number; highlight: number | null }>(`/api/highlight-links/${encodeURIComponent(key)}?${query({ file })}`),
-  cards: (ids: number[]) => call<{ works: CardWork[]; left: number }>('/api/excerpts/cards', 'POST', { ids }),
+  cards: (ids: number[], citations: number[] = []) => call<{ works: CardWork[]; left: number }>('/api/excerpts/cards', 'POST', { ids, citations }),
+  /** The same for a citation, by the name its card keeps. */
+  followCitation: (name: string, file: string) => call<{ work_id: number; document_id: number; citation: number | null }>(`/api/citation-links?${query({ name, file })}`),
   openLink: (link: MarkLink) => call('/api/highlight-links/open', 'POST', link),
   undoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/undo`, 'POST'),
   /** Puts codes, by name, and takes them off, by key. */
@@ -159,6 +161,7 @@ export const api = {
   rejectCitation: (id: number) => call<Correction>(`/api/citations/${id}/reject`, 'POST'),
   updateCitation: (id: number, body: Partial<Cited> & { everywhere: boolean }) => call<Correction>(`/api/citations/${id}`, 'PATCH', body),
   resizeCitation: (id: number, document_id: number, start: Place, end: Place) => call<Correction>(`/api/citations/${id}/passage`, 'PUT', { document_id, start, end }),
+  correctNote: (id: number, wish: NoteWish) => call<Correction>(`/api/citations/${id}/note`, 'PATCH', wish),
   splitCitation: (id: number, at: Place | null) => call<Correction>(`/api/citations/${id}/split`, 'POST', { at }),
   mergeCitation: (id: number, other_id: number) => call<Correction>(`/api/citations/${id}/merge`, 'POST', { other_id }),
   createCitation: (work: number, body: Cited & { document_id: number; start: Place; end: Place }) => call<Correction>(`/api/works/${work}/citations`, 'POST', body),

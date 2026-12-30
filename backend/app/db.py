@@ -191,7 +191,7 @@ CREATE INDEX IF NOT EXISTS idx_notes_marker ON notes(document_id, marker_page);
 CREATE TABLE IF NOT EXISTS citation_edits (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
-    action TEXT NOT NULL, -- confirm | update | resize | split | merge | reject | create
+    action TEXT NOT NULL, -- confirm | update | resize | split | merge | reject | create | note
     before_json TEXT NOT NULL,
     after_json TEXT NOT NULL,
     undone INTEGER DEFAULT 0,
@@ -491,7 +491,7 @@ CREATE TABLE IF NOT EXISTS zotero_ignored (
 CREATE TABLE IF NOT EXISTS cited_sources (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     key TEXT NOT NULL UNIQUE, -- what tells it from the others
-    kind TEXT NOT NULL, -- work | letter | newspaper | periodical piece | court case | archive | law | report | parliament
+    kind TEXT NOT NULL, -- work | letter | newspaper | periodical piece | court case | archive | law | report | parliament | photograph | map | painting | image | diary (the last five only the user says)
     author TEXT DEFAULT '', -- of a primary source, the archive, newspaper or body it comes from
     title TEXT DEFAULT '',
     year INTEGER DEFAULT 0,
@@ -904,6 +904,11 @@ def _m19_index_of_where_a_source_was_read(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_ce_via_source ON citation_events(via_source_id)")
 
 
+def _m20_corrections_of_notes(conn: sqlite3.Connection) -> None:
+    """Of an edit whose action is `note`: what the user wished, and the rows of `notes` before and after it (`note_edits.py`)."""
+    conn.execute("ALTER TABLE citation_edits ADD COLUMN notes_json TEXT DEFAULT ''")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -924,6 +929,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m17_reading_notes_have_a_tag,
     _m18_boards_have_a_key,
     _m19_index_of_where_a_source_was_read,
+    _m20_corrections_of_notes,
 ]
 
 

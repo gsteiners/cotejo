@@ -122,8 +122,8 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     title: tr`Leitor: com o quadro aberto`,
     areas: ['leitor'],
     items: [
-      ['Q', tr`Põe no quadro, como cartão, o destaque aberto, os marcados na lista ou o trecho selecionado, que antes é destacado`],
-      [tr`Arrastar`, tr`Leva para o quadro o destaque aberto, na página, ou um da lista. Um dos marcados leva todos`],
+      ['Q', tr`Põe no quadro, como cartão, o destaque ou a citação que estiver aberta, os marcados na lista ou o trecho selecionado, que antes é destacado`],
+      [tr`Arrastar`, tr`Leva para o quadro o destaque aberto, na página, ou um destaque ou uma citação da lista. Um dos marcados leva todos`],
       [tr`Clique`, tr`Em um cartão, leva a página até o trecho dele, também em outra obra`],
       ['Ctrl + S', tr`Salva o quadro no cofre do Obsidian`],
       ['Ctrl + Z', tr`Com o quadro em uso, desfaz o que foi feito nele`],
@@ -136,6 +136,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['C', tr`Confirma a citação`],
       ['E', tr`Corrige a citação. Numa nota sem citação, cria uma`],
       ['X', tr`Não é citação. Numa nota sem citação, diz que é só comentário`],
+      ['Q', tr`Copia a citação como cartão, para colar no Excalidraw`],
       ['A', tr`Aceita a sugestão da IA`],
       ['A | X', tr`Na citação que só a IA viu, cria ou descarta`],
     ],

@@ -8,11 +8,11 @@ from typing import Annotated, Any, Callable, Dict, List, Literal, Optional, Tupl
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, pdf, reading_notes, reviewing, search, translation, under, zotero, zotero_write
+from app.services import abnt, checking, citation_links, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, note_edits, pdf, primary_sources, reading_notes, reviewing, search, translation, under, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -463,11 +463,18 @@ ZOTERO_KEY = r"^[A-Z0-9]{8}$"
 
 
 class Link(BaseModel):
-    """What a link to a highlight says, by the keys of Zotero: see `frontend/src/reader/links.ts`."""
+    """What a link to a highlight or to a citation says, by the keys of Zotero: see `frontend/src/reader/links.ts`."""
 
-    highlight: str = Field(pattern=ZOTERO_KEY)
+    highlight: str = Field(default="", pattern=r"^([A-Z0-9]{8})?$")
+    citation: str = Field(default="", pattern=f"{citation_links.NAME}|^$")
     file: str = Field(pattern=ZOTERO_KEY)
     page: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _one(self) -> "Link":
+        if bool(self.highlight) == bool(self.citation):
+            raise ValueError("Um destaque ou uma citação.")
+        return self
 
 
 @router.get("/highlight-links/{key}")
@@ -479,10 +486,20 @@ def follow_link(key: str, file: str = "") -> Dict[str, Any]:
     return found
 
 
+@router.get("/citation-links")
+def follow_citation(name: Annotated[str, Query(max_length=80)], file: str = "") -> Dict[str, Any]:
+    """The same for a citation, by the name that a card keeps."""
+    with db_session() as conn:
+        found = citation_links.find(conn, name, file)
+    if not found:
+        raise HTTPException(status_code=404, detail="A obra desta citação não está no acervo.")
+    return found
+
+
 @router.post("/highlight-links/open")
 def open_link(req: Link, request: Request) -> Dict[str, bool]:
     """Opens a link in a tab of its own, when the one that brought it closed and the Reader it was given to did not come to the front."""
-    said = urlencode({"destaque": req.highlight, "arquivo": req.file, **({"p": req.page} if req.page else {}), "aqui": 1})
+    said = urlencode({**({"citacao": req.citation} if req.citation else {"destaque": req.highlight}), "arquivo": req.file, **({"p": req.page} if req.page else {}), "aqui": 1})
     return {"opened": webbrowser.open(f"{request.base_url}#/leitor?{said}")}
 
 
@@ -582,7 +599,7 @@ class Cited(BaseModel):
     cited_title: Optional[str] = Field(default=None, max_length=600)
     cited_year: Optional[int] = Field(default=None, ge=0, le=2100)
     cited_zotero_key: Optional[str] = Field(default=None, max_length=20)
-    cited_kind: Optional[Literal["work", "letter", "newspaper", "periodical piece", "court case", "archive", "law", "report", "parliament"]] = None
+    cited_kind: Optional[primary_sources.Kind] = None
     stance: Optional[Stance] = None
     engagement_depth: Optional[Literal["central", "substantive", "supporting", "passing", "undetermined"]] = None
 
@@ -632,6 +649,26 @@ def update(event_id: int, req: Update) -> Dict[str, Any]:
 @router.put("/citations/{event_id}/passage")
 def resize(event_id: int, req: Passage) -> Dict[str, Any]:
     return _correct(lambda conn: corrections.resize(conn, event_id, req.document_id, req.start, req.end))
+
+
+class NoteWish(BaseModel):
+    """One of the three ways of correcting a note: see `note_edits.py`."""
+
+    join: Optional[Literal["before", "after"]] = None
+    passage: Optional[Passage] = None
+    number: str = Field(default="", max_length=20)
+    text: str = Field(default="", max_length=note_edits.MAX_NOTE)
+
+
+@router.patch("/citations/{event_id}/note")
+def correct_note(event_id: int, req: NoteWish) -> Dict[str, Any]:
+    """Corrects the note of a citation, and so of all those that it has. The pages that show it are to be asked again."""
+    wish: Dict[str, Any] = {"number": req.number, "text": req.text}
+    if req.join:
+        wish = {"join": req.join}
+    elif req.passage:
+        wish = {"document_id": req.passage.document_id, "span": (req.passage.start, req.passage.end)}
+    return _correct(lambda conn: corrections.correct_note(conn, event_id, wish))
 
 
 @router.post("/citations/{event_id}/split")

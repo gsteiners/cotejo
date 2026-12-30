@@ -4,10 +4,10 @@ import { MarkLink, deviceLink, markLink } from '../reader/links';
 import { Area, zoteroLink } from '../types';
 
 /**
- * Highlights as cards for Excalidraw: to be put in a board of ours (`board/`) or, in the text it copies itself, to be pasted. A card is three boxes in a group: the passage, whose
+ * Highlights, and citations, as cards for Excalidraw: to be put in a board of ours (`board/`) or, in the text it copies itself, to be pasted. A card is three boxes in a group: the passage, whose
  * link opens the highlight here; the reference with the codes, whose link opens it in Zotero and works without this program; and a small one,
  * whose link opens it in the reader for Android, where the other two lead nowhere. That of a crop has its picture over the first box, with the
- * same link, and the comment under it. The reader makes the same cards (`src/cards.ts` of `cotejo-android`): a change to one goes to the other.
+ * same link, and the comment under it. That of a citation says under the passage what is cited in it. The reader makes the same cards (`src/cards.ts` of `cotejo-android`): a change to one goes to the other.
  */
 export interface Card extends MarkLink {
   id: number;
@@ -21,6 +21,8 @@ export interface Card extends MarkLink {
   said: string;
   /** It is inside the PDF file: Zotero gives it another key when it is imported. */
   embedded: boolean;
+  /** Of a citation: what is cited, as `Silva, Título (2010)`. */
+  cites?: string;
 }
 export interface CardWork { id: number; title: string; author: string; year: number; items: Card[] }
 /** The picture of a crop, as Excalidraw keeps it: known by its content. */
@@ -36,6 +38,8 @@ const PICTURE = 600, LARGER = 1.5;
 /** What to ask the server for: twice as many points as it takes, so that it stays sharp when one comes closer. */
 export const PIXELS = 2 * (WIDTH - 2 * PAD);
 const LONGEST = 400, TITLE = 90;
+/** The colour of the card of a citation, which has none of its own: that of its passage in the page. */
+const CITATION = '#338ced';
 /** Helvetica, among the letters of Excalidraw: it is measured here as it is there, as Windows has Arial for both. */
 const FONT = 2;
 
@@ -108,14 +112,15 @@ function pictured(p: Picture, area: Area, comment: string, x: number, y: number,
 }
 
 function card(c: Card, title: string, x: number, y: number, picture?: Picture): { elements: Element[]; height: number } {
-  const color = /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#aaaaaa';
-  const look = { groupIds: [newId()], strokeColor: color, customData: { cotejo: { highlight: c.highlight, file: c.file, page: c.page } } };
+  const color = /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : c.citation ? CITATION : '#aaaaaa';
+  const look = { groupIds: [newId()], strokeColor: color, customData: { cotejo: { ...(c.citation ? { citation: c.citation } : { highlight: c.highlight }), file: c.file, page: c.page } } };
   const comment = c.comment && `✎ ${cut(c.comment, LONGEST)}`;
-  const body = [c.text && `“${cut(c.text, LONGEST)}”`, comment].filter(Boolean).join('\n\n') || tr`Recorte da página`;
+  const cites = c.cites && tr`Cita: ${c.cites}`;
+  const body = [c.text && `“${cut(c.text, LONGEST)}”`, cites, comment].filter(Boolean).join('\n\n') || tr`Recorte da página`;
   const about = [`${c.said} ${cut(title, TITLE)}`, c.codes.map((p) => p.split('/').join(' › ')).join(' · ')].filter(Boolean).join('\n');
   const upper = { ...look, backgroundColor: pale(color), link: markLink(c) };
   const passage = picture && c.area ? pictured(picture, c.area, comment, x, y, upper) : box(body, 18, x, y, '#1e1e1e', upper);
-  const reference = box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight }) });
+  const reference = box(about, 14, x, y + passage[0].height, '#495057', { ...look, backgroundColor: '#f1f3f5', link: zoteroLink({ zotero_key: c.file }, { page: c.page, annotation: c.highlight || undefined }) });
   const device = box(tr`Abrir no tablet ou celular`, 12, x, y + passage[0].height + reference[0].height, '#495057', { ...look, backgroundColor: '#ffffff', link: deviceLink(c) });
   return { elements: [...passage, ...reference, ...device], height: passage[0].height + reference[0].height + device[0].height };
 }

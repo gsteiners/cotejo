@@ -4,7 +4,7 @@ import unittest
 from unittest import mock
 
 from app import db
-from app.services import maps, primary_sources
+from app.services import excerpts, maps, primary_sources
 from tests import corpus, files
 from tests.corpus import ANA, CAMARIM, ATLANTIC, PALCO, HALE, TEATROS, STAGE, SOCIAL
 from tests.test_api import client
@@ -188,6 +188,17 @@ class TestSources(unittest.TestCase):
         self.assertEqual(self.path("archive", "AN", "AN, Série Justiça. XVIIM, 23.")[:2], ["arquivo: Arquivo Nacional", "série: Série Justiça"])
         self.assertEqual(self.path("newspaper", "Jornal do Commercio", "Jornal do Commercio, 23 de novembro de 1910, p. 2."), ["título: Jornal do Commercio", "ano: 1910"])
         self.assertEqual(self.path("letter", "John Gudgel", "John Gudgel to F.P. Blair, May 15, 1862."), ["título: John Gudgel"])
+
+    def test_pictures_and_diaries_stay_with_those_of_their_kind(self):
+        self.assertEqual(self.path("photograph", "Ana Prado", "Camarins do teatro"), ["título: Fotografias", "título: Ana Prado", "título: Camarins do teatro"])
+        self.assertEqual(self.path("map", "Ana Prado", "Planta do teatro, Biblioteca Nacional"), ["título: Mapas e plantas", "arquivo: Biblioteca Nacional", "título: Ana Prado", "título: Planta do teatro, Biblioteca Nacional"])
+        self.assertEqual(self.path("painting", "Biblioteca Nacional", ""), ["título: Pinturas", "arquivo: Biblioteca Nacional"])
+        self.assertEqual(self.path("diary", "Rui Lemos", "Diary of a Prompter"), ["título: Rui Lemos", "título: Diary of a Prompter"])
+        self.assertEqual([primary_sources.path_of(k, "Rui Lemos", "Cena")[0].label for k in ("photograph", "map", "painting", "image", "diary")], ["Imagens"] * 4 + ["Diários e memórias"])
+        self.assertEqual(primary_sources.institution(primary_sources.path_of("photograph", "Ana Prado", "Cena")), "Ana Prado")
+        self.assertEqual(primary_sources.institution(primary_sources.path_of("diary", "Rui Lemos", "Diário")), "Rui Lemos")
+        known = {"cited_kind": "diary", "cited_author_name": "Rui Lemos", "cited_title": "Diário de um ponto: 1901", "cited_year": 1920}
+        self.assertEqual(excerpts.cited_as(known), "Rui Lemos, Diário de um ponto (1920)")
 
     def rows(self, *notes):
         return [{"id": n, "citing_work_id": work, "cited_kind": kind, "cited_author_name": name, "cited_title": text, "cited_year": 0, "review": "", "raw": text} for n, (work, kind, name, text) in enumerate(notes, 1)]

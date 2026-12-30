@@ -16,9 +16,9 @@ const put = async (works: CardWork[], groups = byWork(works)) => {
   return without;
 };
 
-/** Copies one highlight as a card, and gives what to say to the user. */
-export async function copyCard(id: number): Promise<string> {
-  const { works } = await api.cards([id]);
+/** Copies a highlight, or a citation, as a card, and gives what to say to the user. */
+export async function copyCard(id: number, citation = false): Promise<string> {
+  const { works } = await (citation ? api.cards([], [id]) : api.cards([id]));
   const without = await put(works);
   return [tr`Cartão copiado. No Excalidraw, clique em um ponto vazio e use Ctrl+V.`, without, allOf(works)[0].embedded && EMBEDDED].filter(Boolean).join(' ');
 }

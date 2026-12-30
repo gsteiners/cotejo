@@ -81,15 +81,16 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - Reading a work again replaces its citation events, except those the user reviewed (`review != ''`), so their ids are not stable. What must last keeps a copy of the passage, or the work and page, and never the id. The ids of notes and of highlights change too: a highlight is known by its Zotero key, and a note by its number and first words (`comment_notes`).
 - `origins_json` tells which extracted citations a row stands for, and `reapply` uses it after each reading, so that what was corrected or rejected does not come back. A source and the work it is quoted in come from one reference and have equal origins: what tells them apart is `via_source_id` (`_key`).
 - When the text of a PDF changes and its pages do not, what the user did goes to the new text by the boxes of the words, and not by its letters (`carry.py`). `carry.Before` is made before `save_pages` and before the notes are deleted, as nothing knows the old text after that. A new table or column that keeps a place, a passage, the number of a note or a key made of its text needs its part there, also inside the JSON of `citation_edits`. What finds no place stays as it was and is shown (`checking.lost`): never delete it.
+- The user may correct a note, and not only the citation (`note_edits.py`, through `corrections.correct_note`): joined with a neighbour, marked in the page or typed. It changes `notes` and all the citations of that note, says nothing of their review, and `reapply` does it again after each reading. The notes before and after are in `notes_json` of `citation_edits`.
 - `corrections.update_all` corrects many works at once: its edits share a `batch`, and undoing one undoes them all, or none if one was corrected later.
 - `closings` keeps how a closed work was, and `checking.closed` compares, so nothing has to reopen it: a change to codes that reaches many works must call `follow_codes`, and a new reading calls `after_reading`.
 
 ### The citation engine (`services/citations/`)
 
-- It has no AI, and no rule depends on the language of the book. A new kind of note only has to produce `SourceNote`s in `notes.py`; a new in-text system, `Mention`s, like `author_date.py`.
+- It has no AI, and no rule that finds the notes depends on the language of the book, but for the names of the months (`dates.py`): a day that begins a line is not the number of a note. A new kind of note only has to produce `SourceNote`s in `notes.py`; a new in-text system, `Mention`s, like `author_date.py`.
 - Before changing a rule, run `app.measure`: a change that makes a format worse is refused. Regular expressions run over whole books of bad OCR: watch for backtracking.
 - `documents.profile_json` is what the engine found of a document; what the user switched on or off (`profile_set_json`) wins over it.
-- The maps of authors only take `cited_kind = 'work'`; the other kinds are primary sources.
+- The maps of authors only take `cited_kind = 'work'`; the other kinds are primary sources. The kinds are fixed, and the user cannot add one: each says where a source goes in the tree (`primary_sources.py`), how it is named in a card (`excerpts.cited_as`) and has a name in both languages. A new one goes also in `SOURCE_KINDS` of `types.ts`, here and in the reader.
 
 ### Places in a text
 
@@ -151,6 +152,7 @@ Those that are not published are looked for beside this folder; without them, th
 - Its `pack` makes the packages and only reads from here. It imports `db` (`db_session`, `DB_PATH`, `MIGRATIONS`), `documents.resolve_document`, `zotero.open_library`, `llm_provider.get_settings`, `highlights.place_on`, `pages.load_pages`, `abnt.records`, `abnt.citation`, `epub_pictures.pictures`, `pdf_pictures.pictures`, `figures._areas`, `figures.dates` and, in its test, `tests`. After changing one of these, or a table or column of pages, notes, highlights, citations, `figure_areas`, `figure_dates` or `tablet_requests`, run `bun run test:pack` there. Its `computer.test.ts` tries the routes of the boards with two devices.
 - `tablet.py` runs `pack/send.py` in another process; the password of Koofr never comes here. `data/tablet.json` and `data/quadros` are copies that may be lost.
 - The boards (`board_sync.py`): each device, and this computer, writes only its own file of each board, and joins those of the others. What was deleted is told by the versions that go with the newest (`board_share.py`), and not by the file in the vault. `board_shares` has those of this computer: without it, what was deleted here comes back. Only *Sincronizar* and the answer to a board that was deleted write in the vault. A format that the reader could not understand raises `board_share.FORMAT` and that of `src/boards.ts`, together.
+- The corrections of notes come from the tablet in `renoted`, beside `requests`, as an older Cotejo refuses a whole file for a kind that it does not know.
 - Nothing asked in the tablet changes a citation until the user clicks. `tablet_requests` keeps what was dealt with, which the next package tells the tablet: never delete its rows.
 
 ### Rules written twice
@@ -168,6 +170,7 @@ These must stay the same on both sides. When a change here touches one that has 
 | `tablet_requests.py` | `src/requests.ts` |
 | `board_merge.py`, `board_share.py` | `src/boards.ts`, compared by its `boards.test.ts` |
 | `cards/draw.ts` | `src/cards.ts`, compared by its `cards.test.ts` |
+| `citation_links.py`, `excerpts.cited_as` | `nameOf` and `named` (`src/links.ts`), `workCited` (`src/cards.ts`) |
 | `reader/line.ts`, and the pictures of the tools (`icons.tsx`) | the reader |
 | `codebook.py` | `qda-codes.js`, of the plugin QDA Codes (`zotero-qda-codes`), and the tablet app |
 | `codebook.has_codes`, `codebook.key_of` | `hasCodes`, `keyOf` (`codes/shared.tsx`), in this repository |
@@ -180,6 +183,7 @@ These must stay the same on both sides. When a change here touches one that has 
 ### Links kept outside the program
 
 - `#/leitor?destaque=&arquivo=&p=` (`reader/links.ts`) is in the user's drawings and notes: never change its shape. It goes by the keys of Zotero, and `highlights.find` says where the highlight is now.
+- `#/leitor?citacao=&arquivo=&p=` is that of a citation, by a name that says where it was read (`citation_links.py`), as its id changes: never change the shape of the address nor of the name. Its link to Zotero opens only the page.
 - A card keeps those keys in the `customData` of its boxes, and its link to Zotero must work without this program.
 
 ### Obsidian

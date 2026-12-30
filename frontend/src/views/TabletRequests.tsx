@@ -41,11 +41,20 @@ function Moved({ was, text }: { was: string; text: string }) {
   );
 }
 
+/** A note that was corrected: as it was, and as it is or what was asked. */
+const Renoted = ({ was, now }: { was: string; now: ReactNode }) => (
+  <div className="text-xs leading-relaxed break-words mt-1">
+    <p className="text-muted line-clamp-3">{was}</p>
+    <p className="line-clamp-6">→ {now}</p>
+  </div>
+);
+
 /** What was asked, in words. */
 function What({ what, count, was, cited }: { what: AskedItem['what']; count: number; was: AskedItem['was']; cited: Parameters<typeof work>[0] | null }) {
   const many = count > 1 ? tr`, em ${times(count)}` : '';
   if (what === 'create') return <><b>{tr`Citação nova:`}</b> {work(was)}</>;
   if (what === 'resize') return <><b>{tr`Trecho mudado:`}</b> {work(was)}</>;
+  if (what === 'note') return <><b>{tr`Nota corrigida:`}</b> {work(was)}</>;
   if (what === 'reject') return <><b>{tr`Não é citação${many}:`}</b> <s>{work(was)}</s></>;
   if (what === 'confirm' || !cited) return <><b>{tr`Confirmada:`}</b> {work(was)}</>;
   return <><b>{tr`Corrigida${many}:`}</b> <s className="text-muted">{work(was)}</s> → {work(cited)}</>;
@@ -56,7 +65,7 @@ function why(i: AskedItem) {
   if (i.problem) return i.problem;
   if (i.state === 'nowhere') return tr`Este livro não está no acervo. O pedido fica aqui até o livro voltar, ou até você voltar atrás no tablet.`;
   if (i.what === 'create') return i.missing ? tr`Esta citação veio do tablet e mudou lá, mas você a tirou aqui.` : tr`Esta citação veio do tablet e mudou lá, mas você também a corrigiu aqui.`;
-  if (i.count === 1) return i.missing ? tr`Não encontrei mais esta citação: a obra pode ter sido lida de novo, ou você a tirou aqui.` : i.passage ? tr`O trecho desta citação mudou aqui depois que o pacote foi feito.` : tr`Esta citação mudou aqui depois que o pacote foi feito.`;
+  if (i.count === 1) return i.missing ? tr`Não encontrei mais esta citação: a obra pode ter sido lida de novo, ou você a tirou aqui.` : i.note ? tr`A nota desta citação mudou aqui depois que o pacote foi feito.` : i.passage ? tr`O trecho desta citação mudou aqui depois que o pacote foi feito.` : tr`Esta citação mudou aqui depois que o pacote foi feito.`;
   return `${[i.changed_count && tr`${times(i.changed_count)} ${i.changed_count === 1 ? tr`mudou` : tr`mudaram`} aqui`, i.missing && tr`${times(i.missing)} não ${i.missing === 1 ? tr`está` : tr`estão`} mais aqui`].filter(Boolean).join(tr`, e `)}. ${i.fits ? `${times(i.fits)} ${i.fits === 1 ? tr`continua como estava` : tr`continuam como estavam`}.` : ''}`;
 }
 
@@ -80,9 +89,9 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
     await refresh();
   });
   const open = (file: File) => act(async () => {
-    let said: { format?: number; at?: string; requests?: unknown; kept?: unknown; figures?: unknown };
+    let said: { format?: number; at?: string; requests?: unknown; renoted?: unknown; kept?: unknown; figures?: unknown };
     try { said = JSON.parse(await file.text()); } catch { throw new Error(tr`“${file.name}” não é um arquivo do tablet.`); }
-    return api.bringTabletRequests({ format: said.format, at: said.at, requests: said.requests, kept: said.kept, figures: said.figures }); // the safety copy has the highlights too, which go by Zotero
+    return api.bringTabletRequests({ format: said.format, at: said.at, requests: said.requests, renoted: said.renoted, kept: said.kept, figures: said.figures }); // the safety copy has the highlights too, which go by Zotero
   });
   const ready = data.items.filter((i) => i.state === 'ready' || i.state === 'undo');
   const stuck = data.items.filter((i) => i.state === 'choose' || i.state === 'nowhere');
@@ -91,6 +100,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
       <p className="text-xs text-muted"><Link of={i.work_id} id={i.event_id}>{i.book}, {pageLabel(i.was)}</Link></p>
       <p className="break-words">{i.withdrawn && tr`Você voltou atrás no tablet, e isto será desfeito aqui. `}<What {...i} /></p>
       {i.passage && (i.what === 'create' ? <p className="quote break-words">{i.passage.text}</p> : i.withdrawn ? <Moved was={i.passage.text} text={i.passage.was} /> : <Moved {...i.passage} />)}
+      {i.note && <Renoted was={i.was.note_text} now={'join' in i.note ? (i.note.join === 'before' ? tr`Juntar com a nota anterior` : tr`Juntar com a nota seguinte`) : `[${i.note.number}] ${i.note.text}`} />}
     </>
   );
 
@@ -116,7 +126,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
           {line(i)}
           {!i.passage && i.was.quote_passage && <p className="quote line-clamp-2">{i.was.quote_passage}</p>}
           <p className="text-xs">{why(i)}</p>
-          {i.changed.map((c) => <p key={c.id} className="text-xs text-muted break-words">{tr`Aqui:`} <Link of={i.work_id} id={c.id}>{pageLabel(c)}</Link>, {work(c)}, {REVIEW[c.review]}{i.passage && <span className="quote block">{c.quote_passage}</span>}</p>)}
+          {i.changed.map((c) => <p key={c.id} className="text-xs text-muted break-words">{tr`Aqui:`} <Link of={i.work_id} id={c.id}>{pageLabel(c)}</Link>, {work(c)}, {REVIEW[c.review]}{i.note && <span className="block line-clamp-3">{c.note_text}</span>}{i.passage && <span className="quote block">{c.quote_passage}</span>}</p>)}
           {i.state !== 'nowhere' && (
             <div className="flex flex-wrap gap-2 pt-1">
               {(i.fits + i.changed_count > 0 || i.what === 'create' || i.problem) && <button className="btn" disabled={busy} onClick={() => act(() => api.chooseTabletRequest(i.id, 'tablet'))}>{i.problem ? tr`Tentar de novo` : tr`Fazer como no tablet`}</button>}
@@ -139,6 +149,7 @@ export function TabletRequests({ turn, onChange }: { /** Changes when the tablet
                 <p className="break-words"><What what={d.what} count={d.count} was={d.was} cited={d.now} /></p>
                 {d.what === 'create' && d.now && <p className="quote break-words">{d.now.quote_passage}</p>}
                 {d.what === 'resize' && d.now && <Moved was={d.was.quote_passage} text={d.now.quote_passage} />}
+                {d.what === 'note' && d.now && <Renoted was={d.was.note_text} now={d.now.note_text} />}
               </div>
               <button className="btn" disabled={busy} onClick={() => act(async () => { await api.undoCorrection(d.edit_id); return api.tabletRequests(); })}>{tr`Desfazer`}</button>
             </div>

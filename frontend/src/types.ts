@@ -21,6 +21,11 @@ export const SOURCE_KINDS: Record<string, { label: string }> = {
   law: { label: tr`Legislação` },
   parliament: { label: tr`Debates do parlamento` },
   'court case': { label: tr`Processo judicial` },
+  diary: { label: tr`Diário ou memórias` },
+  photograph: { label: tr`Fotografia` },
+  map: { label: tr`Mapa ou planta` },
+  painting: { label: tr`Pintura` },
+  image: { label: tr`Outro documento imagético` },
 };
 
 /** The ways a document may cite, as in the profile the program makes of it. */
@@ -275,7 +280,7 @@ export interface PageContent {
 
 export interface Undoable {
   id: number;
-  action: 'confirm' | 'update' | 'resize' | 'split' | 'merge' | 'reject' | 'create';
+  action: 'confirm' | 'update' | 'resize' | 'split' | 'merge' | 'reject' | 'create' | 'note';
   at: string;
   /** In how many works it was made, and will be undone. */
   works: number;
@@ -313,6 +318,9 @@ export interface Correction {
   removed: number[];
   undoable: Undoable | null;
 }
+
+/** How the note of a citation is corrected: it is one with a neighbour, it is what was marked in the page, or what was typed. */
+export type NoteWish = { join: 'before' | 'after' } | { passage: { document_id: number; start: Place; end: Place } } | { number: string; text: string };
 
 /** A note called in a highlight and where the program read no citation. */
 export interface BareNote {
@@ -400,10 +408,10 @@ export interface SharedBoard { key: string; name: string; gone: boolean; state: 
 export interface SharedBoards { ready: boolean; boards: SharedBoard[]; made?: number; changed?: number; failed?: { name: string; what: string }[]; error?: string }
 
 interface AskedCited { author: string; title: string; year: number; kind: string }
-type AskedCitation = AskedCited & { page_num: number; printed_page: string; review: Citation['review']; quote_passage: string };
+type AskedCitation = AskedCited & { page_num: number; printed_page: string; review: Citation['review']; quote_passage: string; note_text: string };
 /** A correction asked in the tablet: `ready` to be made, to `undo` as it was taken back there, to `choose` as the citation is not as it was, or of a book that is `nowhere` here. */
 export interface AskedItem {
-  id: string; state: 'ready' | 'undo' | 'choose' | 'nowhere'; problem: string; withdrawn: boolean; what: 'confirm' | 'reject' | 'update' | 'resize' | 'create'; /** Of `resize`: what the passage said, and what it says now; of `create`, `was` is empty. */ passage: { was: string; text: string } | null;
+  id: string; state: 'ready' | 'undo' | 'choose' | 'nowhere'; problem: string; withdrawn: boolean; what: 'confirm' | 'reject' | 'update' | 'resize' | 'create' | 'note'; /** Of `note`: what was asked, `was` having the note as it was there. */ note: { join: 'before' | 'after' } | { number: string; text: string } | null; /** Of `resize`: what the passage said, and what it says now; of `create`, `was` is empty. */ passage: { was: string; text: string } | null;
   work_id: number | null; book: string; event_id: number | null;
   /** How many citations it is about, how many are as they were, how many are not here any more, and how many changed, with the first of them. */
   count: number; fits: number; missing: number; changed_count: number; changed: (AskedCitation & { id: number })[];

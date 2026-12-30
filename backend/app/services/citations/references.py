@@ -19,15 +19,10 @@ import unicodedata
 from dataclasses import dataclass, field, replace
 from typing import List, Optional, Tuple
 
+from app.services.citations.dates import MONTH, YEAR
 from app.services.citations.notes import LO, UP, squeeze
 
-YEAR = r"(?:1[4-9]\d\d|20[0-4]\d)"
 YEAR_RE = re.compile(rf"(?<![\d.,/])({YEAR})(?![\d])")
-MONTH = (
-    r"(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?|"
-    r"janeiro|fevereiro|março|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro|jan\.?|fev\.?|mar\.?|abr\.?|mai\.?|jun\.?|jul\.?|ago\.?|set\.?|out\.?|nov\.?|dez\.?|"
-    r"enero|febrero|marzo|mayo|junio|julio|septiembre|octubre|noviembre|diciembre)"
-)
 DATE_RE = re.compile(
     rf"\b(?:{MONTH}\s+\d{{1,2}},?\s+{YEAR}|\d{{1,2}}[ºo°]?\s+(?:de\s+)?{MONTH},?\s+(?:de\s+)?{YEAR}|\d{{1,2}}[/.\-]\d{{1,2}}[/.\-](?:{YEAR}|\d\d)\b|{MONTH}\s+(?:de\s+)?{YEAR})", re.I
 )

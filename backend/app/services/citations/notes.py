@@ -11,7 +11,8 @@ their own. The steps are:
   5. `_align`        the pairs of note and marker, in the order of both, that explain most of the notes
 
 The notes are taken out of the text (`Page.holes`), so that a sentence that goes on to the next page is whole.
-Nothing here depends on what the notes say: that is the work of references.py.
+Nothing here depends on what the notes say, which is the work of references.py, but for one thing: a date cut between two
+lines (`Correio do Palco,` / `1 January 1862, in`) would begin a note, and so its day counts for less.
 """
 
 import math
@@ -23,6 +24,7 @@ from difflib import SequenceMatcher
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from app.services.citations.dates import DAY_FIRST_RE
 from app.services.digits import Raised
 from app.services.pages import Flow, Page, Position, Word, flow, flow_of
 from app.services.pdf import Eyes
@@ -190,6 +192,8 @@ def _start(line: Line, index: int) -> Optional[Start]:
         score -= 0.4
     elif not re.match(rf"[{UP}“\"‘'«(\[]", after):
         score -= 0.8
+    if DAY_FIRST_RE.match(line.text):  # only less: a note without a full stop after its number may begin with a month, and then the count says so
+        score -= 1.0
     return Start(int(m[1]), index, m.end(), score)
 
 

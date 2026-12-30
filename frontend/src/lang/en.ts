@@ -230,6 +230,7 @@ export const EN: Record<string, string> = {
   'Confirma a citação': 'Confirms the citation',
   'Corrige a citação. Numa nota sem citação, cria uma': 'Corrects the citation. On a note without citations, creates one',
   'Não é citação. Numa nota sem citação, diz que é só comentário': 'Not a citation. On a note without citations, says it is only a comment',
+  'Copia a citação como cartão, para colar no Excalidraw': 'Copies the citation as a card, to paste in Excalidraw',
   'Aceita a sugestão da IA': 'Accepts the AI\'s suggestion',
   'Na citação que só a IA viu, cria ou descarta': 'On a citation only the AI saw, creates or discards it',
   'Soma o código à seleção, ou o tira dela': 'Adds the code to the selection, or takes it out',
@@ -931,6 +932,15 @@ export const EN: Record<string, string> = {
   'Recolhe o Sumário e o Painel; ao desligar, voltam como estavam.': 'Collapses the Contents and the Panel; when turned off, they return as they were.',
 
   // reader/CitationPanel.tsx
+  'Corrigir a nota': 'Correct the note',
+  'Quando ela foi cortada em duas, levou o texto de outra ou teve o número lido errado': 'When it was cut in two, took the text of another or had its number read wrong',
+  'O número desta era parte do texto da outra': 'The number of this one was part of the text of the other',
+  'O número da outra era parte do texto desta': 'The number of the other was part of the text of this one',
+  'Juntar com a nota anterior': 'Join with the previous note',
+  'Juntar com a nota seguinte': 'Join with the next note',
+  'Ou marque na página o texto certo da nota, com o número, e escolha “Usar como nota desta citação”. Ou escreva aqui:': 'Or mark the right text of the note on the page, with its number, and choose “Use as the note of this citation”. Or write it here:',
+  'Número': 'Number',
+  'Vale para todas as citações desta nota, e se desfaz.': 'It holds for all the citations of this note, and can be undone.',
   'Esta citação e uma vizinha passam a ser uma só': 'This citation and one next to it become a single one',
   'Quem mais cita esta obra': 'Who else cites this work',
   'Na Biblioteca': 'In the Library',
@@ -1080,6 +1090,8 @@ export const EN: Record<string, string> = {
   'Conferida': 'Checked',
   'Nota {0}: nenhuma citação reconhecida.': 'Note {0}: no citation recognised.',
 
+  // cards/draw.ts
+  'Cita: {0}': 'Cites: {0}',
   // cards/CopyCards.tsx
   'Sem código': 'No code',
   'Quando as anotações do PDF forem importadas no Zotero, os links passam a abrir só a página.': 'Once the annotations of the PDF are imported in Zotero, the links will only open the page.',
@@ -1142,6 +1154,9 @@ export const EN: Record<string, string> = {
   'Copia como cartão, para colar no Excalidraw. Na lista, vale para todos os marcados': 'Copies it as a card, to paste in Excalidraw. In the list, it goes for all those ticked',
 
   // reader/Arrival.tsx
+  'Esta citação não está mais aqui': 'This citation is no longer here',
+  'Ela foi excluída, ou a obra foi lida de novo e a referência não está mais no mesmo lugar.': 'It was deleted, or the work was read again and the reference is no longer in the same place.',
+  'Abrir a página em que ela estava': 'Open the page where it was',
   'Este destaque não está mais aqui': 'This highlight is no longer here',
   'Ele foi excluído ou trocado por outro, aqui ou no Zotero.': 'It was deleted or replaced by another, here or in Zotero.',
   'Abrir a página em que ele estava': 'Open the page where it was',
@@ -1665,6 +1680,11 @@ export const EN: Record<string, string> = {
   'Legislação': 'Legislation',
   'Debates do parlamento': 'Parliamentary debates',
   'Processo judicial': 'Court case',
+  'Diário ou memórias': 'Diary or memoirs',
+  'Fotografia': 'Photograph',
+  'Mapa ou planta': 'Map or plan',
+  'Pintura': 'Painting',
+  'Outro documento imagético': 'Other visual document',
   'Notas de rodapé': 'Footnotes',
   'Notas no fim do capítulo': 'Notes at the end of the chapter',
   'Notas no fim do livro': 'Notes at the end of the book',
@@ -2111,6 +2131,8 @@ export const EN: Record<string, string> = {
   'Para conferir': 'To check',
 
   // views/Reader.tsx
+  'Só a citação de um arquivo do Zotero vira cartão.': 'Only a citation in a file from Zotero becomes a card.',
+  'Esta citação não existe mais. Ela estava nesta página.': 'This citation no longer exists. It was on this page.',
   'Os capítulos, a busca no texto e os filtros das citações': 'The chapters, the search in the text and the filters of the citations',
   'O que falta codificar e conferir para dar esta obra por terminada': 'What is left to code and check before this work is finished',
   'Diz que obra é citada neste trecho': 'Says which work is cited in this passage',
@@ -2126,6 +2148,7 @@ export const EN: Record<string, string> = {
   'a confirmação': 'the confirmation',
   'a correção': 'the correction',
   'a mudança de trecho': 'the change of passage',
+  'a correção da nota': 'the correction of the note',
   'a divisão': 'the split',
   'a junção': 'the merge',
   'a exclusão': 'the deletion',
@@ -2199,6 +2222,8 @@ export const EN: Record<string, string> = {
   'Usar como trecho deste destaque': 'Use as the passage of this highlight',
   'Nova citação': 'New citation',
   'Usar como trecho desta citação': 'Use as the passage of this citation',
+  'O texto da nota de rodapé ou do fim, com o número. As citações dela vão junto': 'The text of the footnote or endnote, with its number. Its citations go with it',
+  'Usar como nota desta citação': 'Use as the note of this citation',
   'Dividir a partir daqui': 'Split from here',
   'fora do filtro ({0})': 'outside the filter ({0})',
   'só comentário': 'only a comment',
@@ -2300,6 +2325,8 @@ export const EN: Record<string, string> = {
   'Enviar o que mudou nas que já foram': 'Send what changed in those already sent',
 
   // views/TabletRequests.tsx
+  'Nota corrigida:': 'Note corrected:',
+  'A nota desta citação mudou aqui depois que o pacote foi feito.': 'The note of this citation changed here after the package was made.',
   'sem conferir': 'not checked',
   'confirmada aqui': 'confirmed here',
   'corrigida aqui': 'corrected here',
@@ -2787,11 +2814,11 @@ export const EN: Record<string, string> = {
   '“{0}” tem mudanças que não foram salvas.': '“{0}” has changes that were not saved.',
   'Descartar as mudanças': 'Discard the changes',
   'Novo quadro': 'New board',
-  'Um desenho do Excalidraw na pasta “{0}” do seu cofre, que o Obsidian também abre. Arraste destaques para ele, e clique em um cartão para a página ir até o trecho.': 'An Excalidraw drawing in the “{0}” folder of your vault, which Obsidian opens too. Drag highlights onto it, and click a card to take the page to the passage.',
+  'Um desenho do Excalidraw na pasta “{0}” do seu cofre, que o Obsidian também abre. Arraste destaques e citações para ele, e clique em um cartão para a página ir até o trecho.': 'An Excalidraw drawing in the “{0}” folder of your vault, which Obsidian opens too. Drag highlights and citations onto it, and click a card to take the page to the passage.',
   'Aqui só abrem os quadros criados no Cotejo. Os seus outros desenhos ficam como estão.': 'Only boards created in Cotejo open here. Your other drawings stay as they are.',
   'Leitor: com o quadro aberto': 'Reader: with the board open',
-  'Põe no quadro, como cartão, o destaque aberto, os marcados na lista ou o trecho selecionado, que antes é destacado': 'Puts on the board, as a card, the open highlight, those ticked in the list or the selected passage, which is highlighted first',
-  'Leva para o quadro o destaque aberto, na página, ou um da lista. Um dos marcados leva todos': 'Takes to the board the open highlight, on the page, or one from the list. One of those ticked takes them all',
+  'Põe no quadro, como cartão, o destaque ou a citação que estiver aberta, os marcados na lista ou o trecho selecionado, que antes é destacado': 'Puts on the board, as a card, the open highlight or citation, those ticked in the list or the selected passage, which is highlighted first',
+  'Leva para o quadro o destaque aberto, na página, ou um destaque ou uma citação da lista. Um dos marcados leva todos': 'Takes to the board the open highlight, on the page, or a highlight or a citation from the list. One of those ticked takes them all',
   'Em um cartão, leva a página até o trecho dele, também em outra obra': 'On a card, takes the page to its passage, also in another work',
   'Salva o quadro no cofre do Obsidian': 'Saves the board to the Obsidian vault',
   'Com o quadro em uso, desfaz o que foi feito nele': 'With the board in use, undoes what was done on it',

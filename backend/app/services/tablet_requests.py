@@ -1,4 +1,4 @@
-"""What the user said of the citations while reading in the tablet: that one is right, that it is none, which work it is of, or what passage it has;
+"""What the user said of the citations while reading in the tablet: that one is right, that it is none, which work it is of, what passage it has or how its note is;
 and the citations that they made there, which the program had not found.
 
 The tablet leaves its requests in Koofr, or in a file (`src/requests.ts` of the reader has their shape), and `tablet.py` keeps the last ones it
@@ -7,8 +7,9 @@ wrote. Nothing changes until the user clicks. Then each request goes through `co
 A request names its citations by the reference they were extracted from and by how the package had them, never by id, as ids change with each
 reading. If the citation is as it was, the request is carried out. If it changed here meanwhile, or is not here any more, the user chooses.
 
-What is said of the work and what is said of the passage are requests apart, and neither gets in the way of the other: changing the passage, here or
-there, does not make the citation another one for the first, and only the passage counts for the second.
+What is said of the work, of the passage and of the note are requests apart, and none gets in the way of the others: changing the passage or the note, here
+or there, does not make the citation another one for the first, and only the passage, or the note, counts for the others. Those of notes (`note`) come in
+`renoted`, beside `requests`, as a Cotejo that did not know them would refuse the whole file.
 
 A citation made there (`create`) has no reference to be named by. It is `made`, a number that stays the same when the user changes it there, as each
 change is a new request, and the one before it is taken back: here the citation is undone and made again. If it was corrected here meanwhile, it
@@ -30,12 +31,12 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from pydantic import BaseModel, Field, FiniteFloat, ValidationError
 
-from app.services import corrections, figures, reviewing
+from app.services import corrections, figures, note_edits, reviewing
 from app.services.documents import size_of
+from app.services.primary_sources import Kind
 
 Row = Dict[str, Any]
 FORMAT = 1  # of the file, which is the one of the tablet
-Kind = Literal["work", "letter", "newspaper", "periodical piece", "court case", "archive", "law", "report", "parliament"]
 
 
 # --------------------------------------------------------------------------- what the tablet writes
@@ -67,6 +68,18 @@ class Passage(BaseModel):
     printed: str = ""
 
 
+class Renoted(BaseModel):
+    """How a note is corrected, as `note_edits.py` has it but for what is marked in the page, and what the citation had of it (`note_text`)."""
+
+    join: Optional[Literal["before", "after"]] = None
+    number: str = Field(default="", max_length=20)
+    text: str = Field(default="", max_length=note_edits.MAX_NOTE)
+    was: str = Field(min_length=1)
+
+    def wish(self) -> Row:
+        return {"join": self.join} if self.join else {"number": " ".join(self.number.split()), "text": " ".join(self.text.split())}
+
+
 class Name(BaseModel):
     """A citation, as the package had it."""
 
@@ -88,11 +101,12 @@ class Request(BaseModel):
     id: str = Field(min_length=4, max_length=40)
     at: str
     about: About
-    what: Literal["confirm", "reject", "update", "resize", "create"]
+    what: Literal["confirm", "reject", "update", "resize", "create", "note"]
     of: List[Name] = Field(max_length=20000)  # none with `create`
     made: Optional[int] = None  # only with `create`
     cited: Optional[Cited] = None
     passage: Optional[Passage] = None
+    note: Optional[Renoted] = None
     withdrawn: bool = False
 
 
@@ -127,6 +141,8 @@ def _whole(r: Request) -> bool:
     """Whether a request has what it needs."""
     if r.what == "create":
         return bool(r.cited and r.passage and r.made) and not r.of
+    if r.what == "note":
+        return bool(r.note) and all(r.note.wish().values()) and len(r.of) == 1
     return bool(r.of) and (r.what != "update" or bool(r.cited)) and (r.what != "resize" or bool(r.passage) and len(r.of) == 1)
 
 
@@ -137,7 +153,7 @@ def understood(said: Any) -> Row:
     try:
         if said.get("format") != FORMAT:
             raise ValueError
-        requests = [Request.model_validate(r) for r in said["requests"]]
+        requests = [Request.model_validate(r) for r in [*said["requests"], *(said.get("renoted") or [])]]
         kept = [Kept.model_validate(k) for k in said.get("kept") or []]
         framed = [Framed.model_validate(f) for f in said.get("figures") or []]
         if not all(map(_whole, requests)):
@@ -173,7 +189,7 @@ def _but_for_passages(edits: Sequence[Row]) -> Tuple[Dict[int, str], List[Tuple[
         for r in edit["before"]:
             if edit["action"] == "resize":
                 reviews.setdefault(r["id"], r["review"])
-            else:
+            elif edit["action"] != "note":  # which says nothing of it either, and leaves the review as it was
                 reviews.pop(r["id"], None)
     return reviews, befores
 
@@ -197,11 +213,11 @@ class _Work:
         self.rows = [dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? ORDER BY page_num, id", (work_id,))]
         self.origins = {r["id"]: json.loads(r["origins_json"]) for r in self.rows}
         self.reviews, self.befores = _but_for_passages(corrections.edits_of(conn, work_id))
-        self.used: Dict[bool, Set[int]] = {False: set(), True: set()}
+        self.used: Dict[str, Set[int]] = {"": set(), "passage": set(), "note": set()}
 
-    def find(self, name: Name, passage: Optional[Passage] = None) -> Tuple[Optional[Row], bool]:
-        """The citation, and whether it is as the tablet had it: its passage, if the request is about it, or its work."""
-        used = self.used[bool(passage)]
+    def find(self, name: Name, passage: Optional[Passage] = None, note: Optional[Renoted] = None) -> Tuple[Optional[Row], bool]:
+        """The citation, and whether it is as the tablet had it: its passage or its note, if the request is about it, or its work."""
+        used = self.used["passage" if passage else "note" if note else ""]
         scored = [(s, r) for r in self.rows if r["id"] not in used and (s := _likeness(name, self.origins[r["id"]]))]
         top = max((s for s, _ in scored), default=0)
         near = [r for s, r in scored if s == top]
@@ -210,6 +226,10 @@ class _Work:
             own = [r for r in near if _identity(r) == _said(name.cited)]
             found = next((r for r in own if r["quote_passage"] in (passage.was, passage.text)), None) or (own[0] if own else self._changed(name, near, used))
             fits = bool(found) and found["quote_passage"] == passage.was
+        elif note:
+            own = [r for r in near if _identity(r) == _said(name.cited)]
+            found = next((r for r in own if r["note_text"] == note.was), None) or (own[0] if own else self._changed(name, near, used))
+            fits = bool(found) and found["note_text"] == note.was
         else:
             found, fits = same[0] if same else self._changed(name, near, used), bool(same)
         if found:
@@ -230,7 +250,7 @@ class _Work:
         """The last correction made here to the citation as the tablet had it."""
         origins = [o.model_dump() for o in name.origins]
         made = [e for e, r in self.befores if json.loads(r["origins_json"]) == origins and _as_it_was(name, r)]
-        return next((e for e in reversed(made) if e["action"] != "resize"), None)
+        return next((e for e in reversed(made) if e["action"] not in ("resize", "note")), None)
 
     def was_rejected(self, name: Name) -> bool:
         edit = self._edit(name)
@@ -251,6 +271,11 @@ def _already(request: Request, target: Row, row: Row) -> bool:
     """Whether it is already here, by the hand of the user, what the request wants."""
     if request.what == "resize":
         return row["quote_passage"] == request.passage.text
+    if request.what == "note":
+        note, now = request.note, row["note_text"]
+        if not note.join:
+            return now == note_edits.said(note.wish())
+        return now != note.was and note.was.partition("] ")[2] in now  # it is joined, or was read right by now
     if not row["review"]:
         return False
     if request.what == "confirm":
@@ -279,7 +304,7 @@ class _Plan:
             self.nothing = any(r["review"] for r in same)
             return
         for name in request.of:
-            row, same = work.find(name, request.passage)
+            row, same = work.find(name, request.passage, request.note)
             if not row:
                 self.missing += not (request.what == "reject" and work.was_rejected(name))
             elif not _already(request, self.target, row):
@@ -298,6 +323,8 @@ class _Plan:
         first, also = rows[0]["id"], [r["id"] for r in rows[1:]]
         if self.request.what == "reject":
             return corrections.reject(conn, first, also)["edit_id"]
+        if note := self.request.note:
+            return corrections.correct_note(conn, first, note.wish())["edit_id"]
         if passage := self.request.passage:
             return corrections.resize_as(conn, first, passage.start, passage.end, passage.text)["edit_id"]
         if self.request.what == "confirm" and rows[0] in self.fits:
@@ -354,7 +381,7 @@ def _pending(conn: sqlite3.Connection, said: Sequence[Row]) -> List[Pending]:
     again = {r["made"] for r in said if r["what"] == "create" and not r["withdrawn"] and not kept.get(r["id"], {}).get("outcome")}
     before: Dict[int, Set[int]] = {}  # by `made`
     leaving: Set[int] = set()
-    for request in sorted((Request.model_validate(r) for r in said), key=lambda r: (not r.withdrawn, r.what != "resize", r.at)):  # a passage before its citation is rejected
+    for request in sorted((Request.model_validate(r) for r in said), key=lambda r: (not r.withdrawn, {"note": 0, "resize": 1}.get(r.what, 2), r.at)):  # a passage before its citation is rejected, and after its note, which may give it another
         old = kept.get(request.id)
         problem = old["problem"] if old else ""
         if request.withdrawn:
@@ -383,7 +410,7 @@ def _pending(conn: sqlite3.Connection, said: Sequence[Row]) -> List[Pending]:
 
 
 def _row(r: Row) -> Row:
-    return {**{k: r[k] for k in ("id", "page_num", "printed_page", "review", "quote_passage")}, "author": r["cited_author_name"], "title": r["cited_title"], "year": r["cited_year"], "kind": r["cited_kind"]}
+    return {**{k: r[k] for k in ("id", "page_num", "printed_page", "review", "quote_passage", "note_text")}, "author": r["cited_author_name"], "title": r["cited_title"], "year": r["cited_year"], "kind": r["cited_kind"]}
 
 
 def _take_back(conn: sqlite3.Connection, request: Request, edit_id: int) -> None:
@@ -441,15 +468,16 @@ def status(conn: sqlite3.Connection, said: Row) -> Row:
         if state == "forget":
             continue
         if request.what == "create":
-            of = {"page_num": request.passage.end[0], "printed_page": request.passage.printed, "review": "", "quote_passage": request.passage.text}
+            of = {"page_num": request.passage.end[0], "printed_page": request.passage.printed, "review": "", "quote_passage": request.passage.text, "note_text": ""}
         else:
             name = request.of[0]
-            of = {"page_num": name.page, "printed_page": name.printed, "review": name.review, "quote_passage": name.quote}
+            of = {"page_num": name.page, "printed_page": name.printed, "review": name.review, "quote_passage": name.quote, "note_text": request.note.was if request.note else ""}
         items.append({
             "id": request.id, "state": "choose" if problem else state, "problem": problem, "withdrawn": request.withdrawn, "what": request.what, "work_id": work_id, "book": request.about.title, "count": len(request.of) or 1,
             "was": {**(request.cited if request.what == "create" else name.cited).model_dump(include={"author", "title", "year", "kind"}), **of},
             "cited": request.cited.model_dump(include={"author", "title", "year", "kind"}) if request.cited else None,
             "passage": request.passage.model_dump(include={"was", "text"}) if request.passage else None,
+            "note": request.note.wish() if request.note else None,
             "fits": len(plan.fits) if plan else 0, "missing": plan.missing if plan else 0,
             "changed": [_row(r) for r in plan.changed[:SHOWN]] if plan else [], "changed_count": len(plan.changed) if plan else 0,
             "event_id": next((r["id"] for r in [*plan.fits, *plan.changed]), None) if plan else None,

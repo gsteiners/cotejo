@@ -11,6 +11,10 @@ corrected does not come back wrong, and what was rejected does not come back at 
 When only the text of a scan was done again, the old and the new words may have nothing in common, and it is the
 place in the page that tells (`carry.py`). Then the rows of `citation_edits` are rewritten too, with what they
 say in the new text: undoing puts back a citation as it is in the text that is there.
+
+A note may be corrected too, with all its citations (`correct_note`, by the rules of `note_edits.py`). It leaves unreviewed the citations that were so,
+which are then replaced as the others, and so the note is corrected again before anything is matched. The rows such an edit keeps are always
+those of the reading that is there.
 """
 
 import json
@@ -21,9 +25,11 @@ from bisect import bisect_left
 from datetime import datetime
 from difflib import SequenceMatcher
 from functools import lru_cache
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from app.db import index_passages, insert_row
+from app.services import note_edits
+from app.services.note_edits import Renoted
 from app.services.pages import Flow, Page, Position, flow, load_pages, passage_text
 
 if TYPE_CHECKING:
@@ -61,7 +67,7 @@ def _write(conn: sqlite3.Connection, row: Row) -> int:
     return insert_row(conn, "citation_events", {**row, **({"id": event_id} if event_id else {})})
 
 
-def _make(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[Row], after: Sequence[Row], batch: int = 0) -> Tuple[int, List[Row]]:
+def _make(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[Row], after: Sequence[Row], batch: int = 0, notes: Optional[Row] = None) -> Tuple[int, List[Row]]:
     """Makes a change and records it: gives the number of the edit and the citations as they are now."""
     for event_id in {r["id"] for r in before} - {r.get("id") for r in after}:
         conn.execute("DELETE FROM citation_events WHERE id = ?", (event_id,))
@@ -70,14 +76,14 @@ def _make(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[
     index_passages(conn, [*ids, *(r["id"] for r in before)])
     edit_id = insert_row(conn, "citation_edits", {
         "work_id": work_id, "action": action, "batch": batch, "before_json": json.dumps(before, ensure_ascii=False), "after_json": json.dumps(after, ensure_ascii=False),
-        "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
+        "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "notes_json": json.dumps(notes, ensure_ascii=False) if notes else "",
     })
     return edit_id, after
 
 
-def _change(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[Row], after: Sequence[Row]) -> Row:
+def _change(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[Row], after: Sequence[Row], notes: Optional[Row] = None) -> Row:
     """Makes a change in one work, and tells the screen of it. A row of `after` without an id is a new citation."""
-    edit_id, after = _make(conn, work_id, action, before, after)
+    edit_id, after = _make(conn, work_id, action, before, after, notes=notes)
     ids = [r["id"] for r in after]
     return {
         "edit_id": edit_id, "changed": after, "removed": sorted({r["id"] for r in before} - set(ids)), "undoable": undoable(conn, work_id),
@@ -105,7 +111,7 @@ def undoable(conn: sqlite3.Connection, work_id: int) -> Optional[Row]:
 
 def edits_of(conn: sqlite3.Connection, work_id: int) -> List[Row]:
     return [
-        {**dict(r), "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"])}
+        {**dict(r), "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]), "notes": json.loads(r["notes_json"] or "null")}
         for r in conn.execute("SELECT * FROM citation_edits WHERE work_id = ? AND undone = 0 ORDER BY id", (work_id,))
     ]
 
@@ -128,7 +134,8 @@ def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool)
     edits = edits_of(conn, work_id)
     edit = next(e for e in edits if e["id"] == edit_id)
     before, touched = edit["before"], {r["id"] for r in edit["before"] + edit["after"]}
-    if any(e["id"] > edit_id and touched & {r["id"] for r in e["before"]} for e in edits):
+    renoted = _notes_in(edit)
+    if any(e["id"] > edit_id and (touched & {r["id"] for r in e["before"]} or renoted & _notes_in(e)) for e in edits):
         title = conn.execute("SELECT title FROM works WHERE id = ?", (work_id,)).fetchone()[0]
         raise CorrectionError(
             f"Em “{title}”, uma destas citações foi corrigida de novo depois. Desfaça primeiro essa correção, no Leitor." if elsewhere
@@ -137,6 +144,9 @@ def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool)
     removed = {r["id"] for r in edit["after"]} - {r["id"] for r in before}
     for event_id in removed:
         conn.execute("DELETE FROM citation_events WHERE id = ?", (event_id,))
+    if edit["notes"]:
+        before = _put_back(conn, work_id, edit)
+        touched |= {r["id"] for r in before}
     # The file may have been read again since, so each citation is found again in it.
     place = _Finder(conn)
     ids = [_write(conn, place.settle(r)) for r in before]
@@ -377,32 +387,196 @@ def create_as(conn: sqlite3.Connection, work_id: int, start: Position, end: Posi
 
 def create_from_note(conn: sqlite3.Connection, work_id: int, note_id: int, raw: str, fields: Row, how: str = "criada por você") -> Row:
     """A citation the program did not find in one of the notes it read. The passage is the one the note supports, if its marker was found."""
-    from app.services.citations.notes import section_at, sentence_before
-
-    note = conn.execute("SELECT n.*, d.work_id, d.outline_json FROM notes n JOIN documents d ON d.id = n.document_id WHERE n.id = ?", (note_id,)).fetchone()
+    note = conn.execute("SELECT n.*, d.work_id FROM notes n JOIN documents d ON d.id = n.document_id WHERE n.id = ?", (note_id,)).fetchone()
     if not note or note["work_id"] != work_id:
         raise CorrectionError("Esta nota não existe mais. Recarregue a página.")
-    document_id, at = note["document_id"], (note["marker_page"], note["marker_start"])
-    neighbour = conn.execute("SELECT * FROM citation_events WHERE note_id = ? AND start_page > 0 ORDER BY id LIMIT 1", (note_id,)).fetchone()
-    if neighbour:
-        place = _place(conn, document_id, (neighbour["start_page"], neighbour["start_pos"]), (neighbour["end_page"], neighbour["end_pos"]))
-    elif note["marker_page"]:
-        page = load_pages(conn, document_id, at[0], at[0])[0]
-        start, end = sentence_before(page.text, at[1], page.body_start)
-        place = _place(conn, document_id, (at[0], start), (at[0], end)) if start < end else {}
-    else:
-        place, at = {}, (note["start_page"], note["start_pos"])
-    if not place:
-        page = load_pages(conn, document_id, at[0], at[0])[0]
-        place = {**NOWHERE, "document_id": document_id, "page_num": at[0], "printed_page": page.printed_at(at[1]) if note["marker_page"] or note["kind"] == "footnote" else ""}
+    at = (note["marker_page"], note["marker_start"]) if note["marker_page"] else (note["start_page"], note["start_pos"])
     row = {
-        "citing_work_id": work_id, **_cited(conn, {"cited_work_id": None, "cited_zotero_key": "", "cited_year": 0, "cited_kind": "work", **{k: v for k, v in fields.items() if k in IDENTITY and v is not None}}), **place, "where_loc": "footnotes", "how_cited": "not_named",
-        "stance": fields.get("stance") or "cites", "engagement_depth": fields.get("engagement_depth") or "undetermined", "section_name": (note["section"] or section_at(json.loads(note["outline_json"]), at))[:120],
+        "citing_work_id": work_id, **_cited(conn, {"cited_work_id": None, "cited_zotero_key": "", "cited_year": 0, "cited_kind": "work", **{k: v for k, v in fields.items() if k in IDENTITY and v is not None}}), **_supported(conn, dict(note)), "where_loc": "footnotes", "how_cited": "not_named",
+        "stance": fields.get("stance") or "cites", "engagement_depth": fields.get("engagement_depth") or "undetermined",
         "note_id": note_id, "note_text": f"[{note['number']}] {note['text']}"[:4000], "explanation": f"Nota {note['number']} · {how}",
         "confidence": "high", "review": "created", "verified": 1,
         "origins_json": json.dumps([{"page": at[0], "pos": at[1], "note": note["number"], "raw": raw[:200]}], ensure_ascii=False),
     }
     return _change(conn, work_id, "create", [], [row])
+
+
+# --------------------------------------------------------------------------- the notes themselves
+
+
+def _supported(conn: sqlite3.Connection, note: Row) -> Row:
+    """The passage that a note supports: that of its other citations or, without any, the sentence before its marker. Without a marker, where the note is."""
+    from app.services.citations.notes import section_at, sentence_before
+
+    document_id, at = note["document_id"], (note["marker_page"], note["marker_start"])
+    neighbour = conn.execute("SELECT * FROM citation_events WHERE note_id = ? AND start_page > 0 ORDER BY id LIMIT 1", (note["id"],)).fetchone()
+    place: Row = {}
+    if neighbour:
+        place = _place(conn, document_id, (neighbour["start_page"], neighbour["start_pos"]), (neighbour["end_page"], neighbour["end_pos"]))
+    elif note["marker_page"]:
+        running = flow(load_pages(conn, document_id, at[0] - 1, at[0]))  # it may begin in the page before
+        start, end = sentence_before(running.text, running.index(at))
+        place = _place(conn, document_id, *running.interval(start, end)) if start < end else {}
+    else:
+        at = note["start_page"], note["start_pos"]
+    if not place:
+        page = load_pages(conn, document_id, at[0], at[0])[0]
+        place = {**NOWHERE, "document_id": document_id, "page_num": at[0], "printed_page": page.printed_at(at[1]) if note["marker_page"] or note["kind"] == "footnote" else ""}
+    outline = json.loads(conn.execute("SELECT outline_json FROM documents WHERE id = ?", (document_id,)).fetchone()[0])
+    return {**place, "section_name": (note["section"] or section_at(outline, at))[:120]}
+
+
+def _notes_in(edit: Row) -> Set[int]:
+    return {n["id"] for side in ("before", "after") for n in edit["notes"][side]} if edit["notes"] else set()
+
+
+def _save_notes(conn: sqlite3.Connection, rows: Sequence[Row]) -> List[Row]:
+    """Writes whole notes, whether they are there or not, and gives them with their ids. What the model said of a text is known again by the text."""
+    from app.services import ai_review  # which imports this module
+
+    saved = []
+    for row in rows:
+        answered = conn.execute("SELECT 1 FROM ai_answers WHERE key = ?", (ai_review.key_of(row["text"]),)).fetchone()
+        row = {**row, "ai_read": int(bool(answered))}
+        if row.get("id") and conn.execute("SELECT 1 FROM notes WHERE id = ?", (row["id"],)).fetchone():
+            conn.execute(f"UPDATE notes SET {', '.join(f'{k} = ?' for k in row)} WHERE id = ?", [*row.values(), row["id"]])
+            saved.append(row)
+        else:
+            saved.append({**row, "id": insert_row(conn, "notes", row)})
+    return saved
+
+
+def _drop_notes(conn: sqlite3.Connection, work_id: int, change: Renoted) -> None:
+    """The notes that are not there any more, once their citations left them. One that was only a comment is known now by the note it is in, if this has no citation."""
+    from app.services import checking  # which imports this module
+
+    for n in change.before:
+        if n["id"] not in {a["id"] for a in change.after}:
+            conn.execute("DELETE FROM notes WHERE id = ?", (n["id"],))
+    pairs = []
+    for old in change.before:
+        new = next((n for n in change.after if n["id"] == old["id"]), change.after[change.chosen])
+        if not conn.execute("SELECT 1 FROM citation_events WHERE note_id = ?", (new["id"],)).fetchone():
+            pairs.append((old, new))
+    checking.carry(conn, work_id, pairs)
+
+
+def _taken(conn: sqlite3.Connection, change: Renoted, rows: Sequence[Row], chosen: Optional[int] = None) -> List[Row]:
+    """The citations of the notes that changed, as they are now: with the note, what is said of it, and the passage when it was only known by another marker. `chosen` is the citation that the user had open."""
+    found = []
+    for row in rows:
+        new = note_edits.follow(change, row, change.after[change.chosen] if row["id"] == chosen else None)
+        note = next(n for n in change.after if n["id"] == new["note_id"])
+        called = next(((n["marker_page"], n["marker_start"]) for n in change.before if n["id"] == row["note_id"]), (0, 0))
+        moved = called != (note["marker_page"], note["marker_start"])
+        if note["marker_page"] and (not row["start_page"] or moved and not row["review"]):
+            new.update(_supported(conn, note))
+            new["explanation"] = " · ".join(p for p in new["explanation"].split(" · ") if p != "chamada não encontrada no texto")
+        if note["number"] != "?":
+            new["explanation"] = re.sub(r"^((?:Nota\b[^·]*?) )(?:\d+|sem número)(?= ·|$)", lambda m: f"{m[1]}{note['number']}", new["explanation"])
+        found.append(new)
+    return found
+
+
+def _of_notes(conn: sqlite3.Connection, notes: Sequence[Row]) -> List[Row]:
+    return [dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE note_id IN (SELECT value FROM json_each(?)) ORDER BY id", (json.dumps([n["id"] for n in notes if n.get("id")]),))]
+
+
+def correct_note(conn: sqlite3.Connection, event_id: int, wish: Row) -> Row:
+    """
+    Corrects the note of a citation, and so of all those that it has. `wish` is one of the three of `note_edits.py`: `join`, `span` with its
+    `document_id`, or `number` and `text`. What is cited stays as it was, and so does whether somebody looked at it.
+    """
+    row = get(conn, event_id)
+    note = conn.execute("SELECT * FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
+    note = dict(note) if note else None
+    if "span" in wish:
+        document_id = wish["document_id"]
+        _check_document(conn, row["citing_work_id"], document_id)
+        note = note if note and note["document_id"] == document_id else None
+    elif not note:
+        raise CorrectionError("Esta citação não tem nota. Marque na página o texto da nota.")
+    else:
+        document_id = note["document_id"]
+    pages = load_pages(conn, document_id)
+    if "join" in wish:
+        notes = note_edits.notes_of(conn, document_id)
+        at = next(n for n, other in enumerate(notes) if other["id"] == note["id"])
+        beside = at - 1 if wish["join"] == "before" else at + 1
+        if not 0 <= beside < len(notes):
+            raise CorrectionError("Não há nota antes desta neste arquivo." if wish["join"] == "before" else "Não há nota depois desta neste arquivo.")
+        change = note_edits.join(pages, *(notes[n] for n in sorted((at, beside))))
+        kept = {"join": wish["join"]}
+    elif "span" in wish:
+        start, end = wish["span"]
+        if not pages or not 1 <= start[0] <= end[0] <= len(pages) or start >= end:
+            raise CorrectionError("O trecho está vazio.")
+        change = note_edits.span(conn, pages, document_id, note, start, end)
+        if not change:
+            raise CorrectionError("O trecho está vazio.")
+        kept = {"span": [list(start), list(end)], "says": note_edits.words(pages, start, end)}
+    else:
+        number, text = " ".join(wish["number"].split()), " ".join(wish["text"].split())
+        if not number or not text:
+            raise CorrectionError("Informe o número e o texto da nota.")
+        change = note_edits.typed(conn, pages, note, number, text)
+        kept = {"number": number, "text": text}
+    if any(len(n["text"]) > note_edits.MAX_NOTE for n in change.after):
+        raise CorrectionError("O trecho é grande demais para uma nota.")
+    rows = _of_notes(conn, change.before)
+    if row["id"] not in {r["id"] for r in rows}:
+        rows.append(row)
+    if change.before == change.after and row["note_id"] == change.after[change.chosen]["id"]:
+        raise CorrectionError("Nada a corrigir: a nota já é essa.")
+    change = change._replace(after=_save_notes(conn, change.after))
+    after = _taken(conn, change, rows, event_id)
+    said = _change(conn, row["citing_work_id"], "note", rows, after, {"wish": kept, "note": change.note, "before": change.before, "after": change.after, "chosen": change.chosen})
+    _drop_notes(conn, row["citing_work_id"], change)
+    return said
+
+
+def _put_back(conn: sqlite3.Connection, work_id: int, edit: Row) -> List[Row]:
+    """Undoes the correction of a note, and gives the citations as they were. Those made since go to the note that is there again."""
+    was, now = edit["notes"]["before"], edit["notes"]["after"]
+    if not now:  # the note that was read last was already right
+        return edit["before"]
+    was = _save_notes(conn, was)
+    of = {n["id"]: n for n in was}
+    before = [{**r, "note_text": note_edits.said(of[r["note_id"]])} if r["note_id"] in of and "\n[" not in r["note_text"] else r for r in edit["before"]]
+    if was:
+        back = Renoted(now, was)
+        known = {r["id"] for r in before}
+        for r in _of_notes(conn, now):
+            if r["id"] not in known:
+                before.append(note_edits.follow(back, r))
+        for r in before:  # they leave the notes that go before these go
+            _write(conn, r)
+        _drop_notes(conn, work_id, back)
+    else:
+        conn.executemany("DELETE FROM notes WHERE id = ?", [(n["id"],) for n in now])
+    return before
+
+
+def _renote(conn: sqlite3.Connection, edits: Sequence[Row], document_id: int, pages: Sequence[Page], before: "Optional[carry.Before]") -> Dict[int, List[Tuple[Row, Row]]]:
+    """Corrects again the notes that were just read. Gives, for each edit, the citations that nobody reviewed, as they were read and as they are."""
+    found: Dict[int, List[Tuple[Row, Row]]] = {}
+    for e in edits:
+        if not e["notes"]:
+            continue
+        change, found[e["id"]] = note_edits.again(conn, e, document_id, pages, before), []
+        if change and change.after:
+            change = change._replace(after=_save_notes(conn, change.after))
+            rows = _of_notes(conn, change.before)
+            after = _taken(conn, change, rows)
+            for r in after:
+                _write(conn, r)
+            _drop_notes(conn, e["work_id"], change)
+            found[e["id"]] = list(zip(rows, after))
+            e["notes"].update(note=change.note, before=change.before, after=change.after, chosen=change.chosen)
+        else:  # nothing to undo in this reading. What it was about stays, for the next one
+            e["notes"]["after"] = []
+        conn.execute("UPDATE citation_edits SET notes_json = ? WHERE id = ?", (json.dumps(e["notes"], ensure_ascii=False), e["id"]))
+    return found
 
 
 def _check_document(conn: sqlite3.Connection, work_id: int, document_id: int) -> None:
@@ -481,7 +655,7 @@ class _Finder:
         """The same citation, with the place its passage has now, or none if the passage is not there any more."""
         row = self.placed(row, document_id)
         note = self.conn.execute("SELECT id FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
-        if row["quote_passage"] and not note and row["note_text"] and self.pages(row["document_id"] or 0):
+        if not note and row["note_text"] and self.pages(row["document_id"] or 0):
             number, _, text = row["note_text"].partition("] ")
             same = self.conn.execute(
                 "SELECT id FROM notes WHERE document_id = ? AND number = ? ORDER BY substr(text, 1, 40) != ?, abs(marker_page - ?) LIMIT 1",
@@ -548,7 +722,8 @@ def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Seq
 
     kept = [dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? AND review != ''", (work_id,))]
     edits = edits_of(conn, work_id)
-    handled = kept + [r for e in edits for r in e["before"]]
+    renoted = _renote(conn, edits, document_id, pages, before)
+    handled = kept + [r for e in edits if not e["notes"] for r in e["before"]]
     if not handled and not edits:
         return []
     place = _Finder(conn, pages, document_id)
@@ -621,8 +796,14 @@ def reapply(conn: sqlite3.Connection, work_id: int, document_id: int, pages: Seq
         twin = next((found[key] for o in json.loads(row["origins_json"]) if (key := _key(o, row)) in found), None)
         return {**twin, "id": row["id"]} if twin and not row["review"] else final(row, row_now, same)
 
+    ours = {r["id"] for r in handled} | {r["id"] for e in edits if not e["notes"] for r in e["after"]}
     for e in edits:
-        sides = [[rewritten(r) for r in e[side]] for side in ("before", "after")]
+        rows = {side: [r for r in e[side] if not e["notes"] or r["id"] in ours] for side in ("before", "after")}
+        sides = [[rewritten(r) for r in rows[side]] for side in ("before", "after")]
+        for pair in renoted.get(e["id"], ()):  # what nobody reviewed is what was read now, and not what was read then
+            if conn.execute("SELECT 1 FROM citation_events WHERE id = ? AND review = ''", (pair[0]["id"],)).fetchone():
+                for side, r in zip(sides, pair):
+                    side.append(r)
         if sides != [e["before"], e["after"]]:
             conn.execute("UPDATE citation_edits SET before_json = ?, after_json = ? WHERE id = ?", (*(json.dumps(rows, ensure_ascii=False) for rows in sides), e["id"]))
     return carried

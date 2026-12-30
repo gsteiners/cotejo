@@ -11,7 +11,7 @@ import type { Scene } from './scene';
 /** The part of Excalidraw, apart so that it is only brought when a board is opened. It knows nothing of files or of the server. */
 
 const BETWEEN = 24;
-/** What a card says of the highlight it is of: in both its boxes, and not in the text inside them. */
+/** What a card says of the highlight, or the citation, it is of: in both its boxes, and not in the text inside them. */
 const markOf = (e: ExcalidrawElement): MarkLink | undefined => e.customData?.cotejo;
 
 /** What the board asks of the drawing. */

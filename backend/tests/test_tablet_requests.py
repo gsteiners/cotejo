@@ -59,7 +59,9 @@ class TestRequests(ReaderCase):
 
     def bring(self, *requests, at=None, status=200):
         self.turn += 1
-        return self.call("POST", "/api/tablet/requests", {"format": 1, "at": at or f"2026-03-01T11:00:{self.turn:02}Z", "requests": list(requests)}, status=status)
+        renoted = [r for r in requests if r["what"] == "note"]
+        said = {"requests": [r for r in requests if r not in renoted], **({"renoted": renoted} if renoted else {})}
+        return self.call("POST", "/api/tablet/requests", {"format": 1, "at": at or f"2026-03-01T11:00:{self.turn:02}Z", **said}, status=status)
 
     def apply(self):
         return self.call("POST", "/api/tablet/requests/apply")
@@ -207,6 +209,47 @@ class TestRequests(ReaderCase):
         self.bring({**again, "withdrawn": True}, other)
         self.apply()
         self.assertEqual(self.cited("Eva Luz")["quote_passage"], was)
+
+    def renote(self, author, **wish):
+        return self.ask("note", author, note={**wish, "was": self.rows[author]["note_text"]})
+
+    def test_a_note_changes_apart_from_the_work_and_the_passage(self):
+        note, moved, yes = self.renote("Ana Prado", number="1", text="Ana  Prado, O livro certo"), self.move("Ana Prado", 3), self.ask("confirm", "Ana Prado")
+        got = self.bring(yes, moved, note)
+        self.assertEqual({(i["what"], i["state"]) for i in got["items"]}, {("note", "ready"), ("resize", "ready"), ("confirm", "ready")})
+        [item] = [i for i in got["items"] if i["what"] == "note"]
+        self.assertEqual((item["was"]["note_text"], item["note"]), (self.rows["Ana Prado"]["note_text"], {"number": "1", "text": "Ana Prado, O livro certo"}))
+        self.assertEqual(self.apply()["applied"], 3)
+        c = self.cited("Ana Prado")
+        self.assertEqual((c["note_text"], c["quote_passage"], c["review"]), ("[1] Ana Prado, O livro certo", moved["passage"]["text"], "corrected"))
+        self.assertEqual(self.bring(yes, moved, note)["items"], [])
+        # What is said later of the work still finds the citation as the package had it.
+        self.assertEqual([i["state"] for i in self.bring(self.ask("confirm", "Bento Lima"), note)["items"]], ["ready"])
+
+    def test_a_note_joined_there_is_joined_here_and_taken_back(self):
+        joined = self.renote("David Hale", join="after")
+        got = self.bring(joined)
+        self.assertEqual((got["items"][0]["state"], got["items"][0]["note"]), ("ready", {"join": "after"}))
+        got = self.apply()
+        self.assertEqual((got["done"][0]["what"], "Elisa Rocha" in got["done"][0]["now"]["note_text"]), ("note", True))
+        self.assertEqual(self.cited("Elisa Rocha")["note_id"], self.cited("David Hale")["note_id"])
+        self.bring({**joined, "withdrawn": True})
+        self.apply()
+        self.assertEqual(self.cited("David Hale")["note_text"], self.rows["David Hale"]["note_text"])
+        self.assertNotEqual(self.cited("Elisa Rocha")["note_id"], self.cited("David Hale")["note_id"])
+
+    def test_a_note_that_changed_here_is_for_the_user_to_choose(self):
+        self.call("PATCH", f"/api/citations/{self.rows['David Hale']['id']}/note", {"number": "4", "text": "O que está aqui"})
+        note, same = self.renote("David Hale", number="4", text="O que veio de lá"), self.renote("David Hale", number="4", text="O que está aqui")
+        self.assertEqual(self.bring(same)["items"], [], "it is already so")
+        [item] = self.bring(note)["items"]
+        self.assertEqual((item["state"], item["changed"][0]["note_text"]), ("choose", "[4] O que está aqui"))
+        self.assertEqual(self.choose(note, "tablet")["items"], [])
+        self.assertEqual(self.cited("David Hale")["note_text"], "[4] O que veio de lá")
+
+    def test_a_correction_of_a_note_says_what_is_wanted(self):
+        self.bring(self.renote("David Hale", number="4"), status=400)
+        self.bring({**self.renote("David Hale", number="4", text="x"), "of": []}, status=400)
 
     def test_a_passage_and_a_rejection_come_together(self):
         moved, no = self.move("Ana Prado", 3), self.ask("reject", "Ana Prado")

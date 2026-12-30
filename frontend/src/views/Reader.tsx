@@ -2,7 +2,7 @@ import { CSSProperties, DragEvent, ReactNode, useCallback, useEffect, useMemo, u
 import { api } from '../api';
 import { useShared } from '../App';
 import { BoardPlace, BoardUse, useBoard } from '../board/Board';
-import { liftMarks } from '../board/drag';
+import { liftCitation, liftMarks } from '../board/drag';
 import { CardsDialog, copyCard } from '../cards/CopyCards';
 import { ObsidianDialog } from './ObsidianNote';
 import { CodePicker } from '../codes/CodePicker';
@@ -42,12 +42,12 @@ import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
-import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, PageContent, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
+import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, NoteWish, PageContent, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 
 const LAST = 'cotejo.leitor';
 
-/** The tab that brought a highlight here has closed. If this one is still behind another, the highlight is opened in a tab of its own. */
+/** The tab that brought a highlight or a citation here has closed. If this one is still behind another, it is opened in a tab of its own. */
 function comeForward(link: MarkLink) {
   let seen = !document.hidden;
   const look = () => { seen ||= !document.hidden; };
@@ -61,7 +61,7 @@ function comeForward(link: MarkLink) {
 export function Reader() {
   const { id, params } = useRoute();
   const link = id ? null : linkIn(params);
-  return link ? <Arrival key={link.highlight} link={link} /> : <Opening />;
+  return link ? <Arrival key={link.citation || link.highlight} link={link} /> : <Opening />;
 }
 
 function Opening() {
@@ -123,7 +123,7 @@ const ASKED: Record<string, Show> = { conferir: 'doubtful', destaques: 'marked',
 /** Where a citation stays after it is checked; from the other queues it leaves. */
 const STAYS: Show[] = ['all', 'reviewed', 'marked', 'coded'];
 const UNDO: Record<Undoable['action'], string> = {
-  confirm: tr`a confirmação`, update: tr`a correção`, resize: tr`a mudança de trecho`, split: tr`a divisão`, merge: tr`a junção`, reject: tr`a exclusão`, create: tr`a citação criada`,
+  confirm: tr`a confirmação`, update: tr`a correção`, resize: tr`a mudança de trecho`, split: tr`a divisão`, merge: tr`a junção`, reject: tr`a exclusão`, create: tr`a citação criada`, note: tr`a correção da nota`,
 };
 const UNDO_MARK: Record<HighlightEdit['action'], string> = { create: tr`o destaque criado`, update: tr`a mudança no destaque`, delete: tr`a exclusão do destaque`, code: tr`a mudança nos códigos`, join: tr`a junção de destaques`, text: tr`a atualização do texto dos destaques`, essential: tr`a mudança nos essenciais`, review: tr`a revisão de destaques` };
 const LAST_COLOR = 'cotejo.cor';
@@ -222,7 +222,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const [creating, setCreating] = useState(false);
   /** The note a citation is being written from, when the program read none in it. */
   const [fromNote, setFromNote] = useState<number | null>(null);
-  const [mode, setMode] = useState<'edit' | 'merge' | null>(null);
+  const [mode, setMode] = useState<'edit' | 'merge' | 'note' | null>(null);
   const [found, setFound] = useState<Range | null>(null);
   const [trail, setTrail] = useState(() => trailOf(work.id));
   /** A stretch of the text asked for in the address, as `t=page.offset.page.offset`: a word found in a map. */
@@ -649,18 +649,20 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const [carding, setCarding] = useState<number[] | null>(null);
   /** The note in Obsidian is being chosen, with these besides what it would have. */
   const [noting, setNoting] = useState<number[] | null>(null);
-  const cardOf = (id: number) => (board.ready ? board.put([id]) : copyAsCard(id));
-  const copyAsCard = (id: number) => run(async () => {
-    setCopied(await copyCard(id));
+  const cardOf = (id: number) => (board.ready ? board.put({ marks: [id] }) : copyAsCard(id));
+  const copyAsCard = (id: number, citation = false) => run(async () => {
+    setCopied(await copyCard(id, citation));
     clearTimeout(saying.current);
     saying.current = window.setTimeout(() => setCopied(''), 5000);
   });
   /** What is selected as a card, in the board that is open or in the clipboard: a passage is highlighted first, as the card goes by the highlight. */
+  const inZotero = (c: Citation) => !!work.documents.find((d) => d.id === c.document_id)?.zotero_key;
   const toCards = () => {
     if (selection) highlight('highlight', undefined, undefined, (h) => { cardOf(h.id); });
     else if (marked) { if (hasCard(marked)) cardOf(marked.id); }
+    else if (selected) { if (!inZotero(selected)) say(tr`Só a citação de um arquivo do Zotero vira cartão.`); else if (board.ready) board.put({ citations: [selected.id] }); else copyAsCard(selected.id, true); }
     else if (ticked.length === 1) cardOf(ticked[0]);
-    else if (ticked.length) (board.ready ? board.put : setCarding)(ticked);
+    else if (ticked.length) { if (board.ready) board.put({ marks: ticked }); else setCarding(ticked); }
   };
   // ------------------------------------------------------------- the reading note
 
@@ -688,10 +690,18 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (id) await bringToNote(id);
     setTimeout(() => { opening.current = false; }, 50); // the field gets the cursor once it is drawn
   };
-  /** An address in a note, or in a card of the board. A highlight of this work is shown without leaving the note; the one of a card is chosen too. */
+  /** An address in a note, or in a card of the board. A highlight or a citation of this work is shown without leaving the note; the one of a card is chosen too. */
   const follow = (address: string, choose = false) => {
     const asked = markIn(address);
     if (!asked) return openAddress(address);
+    if (asked.citation) return void run(async () => {
+      const at = await api.followCitation(asked.citation!, asked.file);
+      const c = at.work_id === work.id ? work.citations.find((x) => x.id === at.citation) : undefined;
+      if (c) { if ((choose ? c === selected : c.document_id === file?.id) && c.start_page) leap(c.start_page, c.start_pos); else select(c); return; }
+      if (at.citation) return go('leitor', at.work_id, { c: at.citation });
+      go('leitor', at.work_id, { d: at.document_id, p: asked.page || null });
+      if (at.work_id === work.id) say(tr`Esta citação não existe mais. Ela estava nesta página.`);
+    });
     const show = (h: Highlight) => ((choose ? h === marked : h.document_id === file?.id) ? leapToMark(h) : selectMark(h));
     const here = highlights.find((h) => h.zotero_key === asked.highlight);
     if (here) return show(here);
@@ -723,6 +733,12 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     then?.(r);
     if (all.length !== work.citations.length) refresh();
   });
+  /** The notes of the pages were changed, and the one that is open with them, though it may keep its id. */
+  const noteChanged = (now?: Citation) => {
+    onReread();
+    if (now?.note_id) api.note(now.note_id).then(setNote, () => {});
+  };
+  const correctNote = (wish: NoteWish) => correct(() => api.correctNote(selected!.id, wish), (r) => noteChanged(r.changed.find((c) => c.id === selected!.id)));
   /** The neighbour in the list; the selected citation may have just left it. */
   const neighbour = (by: number) => {
     const at = selected ? work.citations.indexOf(selected) : -1;
@@ -791,7 +807,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
 
   const markIsLast = !!all.undoable && (!work.undoable || all.undoable.at >= work.undoable.at);
   const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && (work.undoable.works > 1 ? tr`a correção em ${work.undoable.works} obras` : UNDO[work.undoable.action]);
-  const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), (r) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); }) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), (r) => select(r.changed[0] ?? null, null, true));
+  const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), (r) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); }) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), (r) => {
+    const back = r.changed.find((c) => c.id === selected?.id) ?? r.changed[0];
+    select(back ?? null, null, true);
+    if (work.undoable!.action === 'note') noteChanged(back);
+  });
   const splitAt = selection && selected && passageOf(selected) && before(passageOf(selected)![0], selection[0]) && before(selection[0], passageOf(selected)![1]) ? selection[0] : null;
   const split = (at: Range[0] | null) => correct(() => api.splitCitation(selected!.id, at), () => setMode('edit'));
 
@@ -842,7 +862,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
       else return;
     } else if (key === 'e' && !creating && (selection || marked || (picked.size && tab === 'highlights' && !selected))) openCodes();
     else if (key === 'r' && (selection || marked)) repeatCode();
-    else if (key === 'q' && !creating && aim) toCards();
+    else if (key === 'q' && !creating && (aim || selected)) toCards();
     else if (key === 'n' && !creating && !fresh && (!selection || shown?.in_zotero)) toNote();
     else if (key === 'c' && !creating && (selection ? shown?.in_zotero : marked)) comment();
     else if (key === 's' && !creating && !fresh && (selection ? shown?.in_zotero : chosenMarks().length)) {
@@ -955,6 +975,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (o.do === 'open') {
       if (!creating) setSelection(null);
       if (marked && o.to === href('leitor', work.id, { h: marked.id })) leapToMark(marked);
+      if (selected?.start_page && o.to === href('leitor', work.id, { c: selected.id })) leap(selected.start_page, selected.start_pos);
       return;
     }
     if (busy) return tr`O Leitor ainda está gravando a mudança anterior.`;
@@ -1131,6 +1152,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                   <IconButton picture="cite" name={tr`Nova citação`} hint={tr`Diz que obra é citada neste trecho`} onClick={() => setCreating(true)} />
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
                   {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>{tr`Usar como trecho desta citação`}</button>}
+                  {selected && <button className="btn" disabled={busy} title={tr`O texto da nota de rodapé ou do fim, com o número. As citações dela vão junto`} onClick={() => correctNote({ passage: { document_id: shown.id, start: selection[0], end: selection[1] } })}>{tr`Usar como nota desta citação`}</button>}
                   {splitAt && <button className="btn" disabled={busy} onClick={() => split(splitAt)}>{tr`Dividir a partir daqui`}</button>}
                 </div>
                 </>
@@ -1141,7 +1163,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
             <CitationPanel work={work} citation={selected} note={note?.id === selected.note_id ? note : null} citations={citations} position={index < 0 ? tr`fora do filtro (${citations.length})` : tr`${index + 1} de ${citations.length}`}
               figure={figureButton} suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
-              onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
+              {...(inZotero(selected) && { onCopyCard: () => copyAsCard(selected.id, true), ...(board.ready && { onBoard: toCards, onLift: (e: DragEvent) => liftCitation(e, selected) }) })}
+              onNote={correctNote} onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
               onMerge={(o) => correct(() => api.mergeCitation(selected.id, o.id))}
               onShow={(what) => what === 'passage' ? leap(selected.start_page, selected.start_pos) : what === 'note' ? leap(...beginningOf(note!)) : leap(note!.marker_page, note!.marker_start)}
               onSave={(body) => api.updateCitation(selected.id, body).then((r) => {
@@ -1155,7 +1178,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               codes={codes} last={lastCode} onCode={() => setCoding([marked.id])} onUncode={(key) => mark(() => api.codeHighlights([marked.id], { remove: [key] }))} onRepeat={() => repeatCode()}
               onEssential={() => setEssential([marked.id])} onReview={(kept) => keep([marked.id], kept)} left={sequence === 'review' ? highlights.filter((h) => h.review === 'todo').length : undefined}
               onJoinNext={joinable && (() => setJoining({ ids: [marked.id, joinable.id] }))}
-              figure={figureButton} onCopyCard={() => copyAsCard(marked.id)} onBoard={liftMarked && (() => board.put([marked.id]))} onLift={liftMarked} onNote={toNote}
+              figure={figureButton} onCopyCard={() => copyAsCard(marked.id)} onBoard={liftMarked && (() => board.put({ marks: [marked.id] }))} onLift={liftMarked} onNote={toNote}
               onCopyLink={() => { const f = work.documents.find((d) => d.id === marked.document_id)!; copy(async () => markLink({ highlight: marked.zotero_key, file: f.zotero_key, page: f.format === 'pdf' ? marked.page_num : 0 })); }}
               onCopy={() => copy(async () => (held ? (await api.quote(marked.document_id, ...held)).with_reference : marked.text))}>
               <Held work={work.id} citations={work.citations.filter((c) => checking?.marks[marked.id]?.citations.includes(c.id))} bare={bare.filter((n) => checking?.marks[marked.id]?.missed.includes(n.id))} suggestions={suggestions}
@@ -1207,12 +1230,12 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                   {comments.length > 0 && <details><summary className="text-xs text-muted px-3 py-2">{tr`Só comentário (${comments.length})`}</summary>{comments.map((n) => <BareRow key={n.id} work={work.id} note={n} />)}</details>}
                 </div>
               ) : tab === 'citations' ? (
-                <CitationList work={work} citations={citations} page={page} isDoubtful={isDoubtful}>
+                <CitationList work={work} citations={citations} page={page} isDoubtful={isDoubtful} onLift={board.ready ? (e, c) => (inZotero(c) ? liftCitation(e, c) : e.preventDefault()) : undefined}>
                   {!citations.length && <p className="text-muted p-4">{work.citations.length ? (show === 'doubtful' && !doubtful ? tr`Não há mais nada para conferir nesta obra.` : inHighlights && !counts[show] ? tr`Nenhuma citação cai nesses trechos.` : tr`Nenhuma citação com esse filtro.`) : whyNoCitations(work, main)}</p>}
                 </CitationList>
               ) : (
                 <HighlightList work={work} all={highlights} marks={marks} latest={lastSeen.mark} drawn={inDrawings} doc={file?.id} page={page} q={q} onQuery={setQ} filter={only} onFilter={filterMarks} picked={picked} onPicked={setPicked}
-                  busy={busy} texts={texts} onTexts={() => setUpdating(true)} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? copyAsCard(ids[0]) : setCarding(ids))} onBoard={board.ready ? board.put : undefined} onLift={board.ready ? lift : undefined} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
+                  busy={busy} texts={texts} onTexts={() => setUpdating(true)} onCode={setCoding} onDropCode={dropCode} onSequence={() => startSequence()} onReview={startOver} onEssential={setEssential} onKeep={keep} onDelete={setDeleting} onJoin={(ids) => setJoining({ ids: ids ?? null })} onCards={(ids) => (ids.length === 1 ? copyAsCard(ids[0]) : setCarding(ids))} onBoard={board.ready ? (marks) => board.put({ marks }) : undefined} onLift={board.ready ? lift : undefined} onObsidian={obsidian && work.zotero_key ? setNoting : undefined}>
                   {!marks.length && <p className="text-muted p-4">{highlights.length ? tr`Nenhum destaque com esse filtro.` : work.zotero_key ? tr`Nenhum destaque ainda. Marque um trecho na página e escolha uma cor.` : tr`Os destaques ficam no Zotero, e esta obra não veio de lá.`}</p>}
                 </HighlightList>
               )}
@@ -1316,14 +1339,14 @@ const BareRow = ({ work, note: n }: { work: number; note: BareNote }) => (
   </a>
 );
 
-function CitationList({ work, citations, page, isDoubtful, children }: { work: WorkDetail; citations: Citation[]; page: number; isDoubtful: (c: Citation) => boolean; children: ReactNode }) {
+function CitationList({ work, citations, page, isDoubtful, onLift, children }: { work: WorkDetail; citations: Citation[]; page: number; isDoubtful: (c: Citation) => boolean; /** Begins to drag one to the board. */ onLift?: (e: DragEvent, c: Citation) => void; children: ReactNode }) {
   const list = useFollowing(citations, page, lastSeen.citation);
   return (
     <div ref={list} className="overflow-y-auto flex-1">
       {children}
       {citations.map((c) => (
         <a key={c.id} data-id={c.id} className="row block border-b border-line px-3 py-2 rounded-none" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 54px' }}
-          href={href('leitor', work.id, { c: c.id })}>
+          href={href('leitor', work.id, { c: c.id })} onDragStart={onLift && ((e) => onLift(e, c))}>
           <span className="flex gap-2 items-baseline">
             <span className="font-medium flex-1 truncate">{c.cited_author_name || tr`Autor não identificado`}</span>
             <span className="text-muted text-xs whitespace-nowrap max-w-32 truncate">{pageLabel(c)}</span>
