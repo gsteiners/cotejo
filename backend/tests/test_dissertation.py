@@ -206,6 +206,18 @@ class TestSupport(WholeCase):
         self.works()
         self.assertEqual(self.data["divide"], "R")
 
+    def test_where_the_cited_page_is_in_the_file(self):
+        self.assertEqual({p["page_num"] for w in self.works().values() for p in w["places"]}, {0})  # no file was read
+        with db.db_session() as conn:
+            for work, form, printed in ((PALCO, "pdf", ("", "2-3", "4")), (STAGE, "epub", ("9",))):
+                doc = db.insert_row(conn, "documents", {"work_id": work, "source": "upload", "path": "p", "format": form, "is_main": 1, "status": "read"})
+                self.addCleanup(self.drop, doc)
+                for n, label in enumerate(printed, 1):
+                    db.insert_row(conn, "pages", {"document_id": doc, "page_num": n, "printed_page": label, "text": ""})
+        found = self.works()
+        self.assertEqual([(p["page"], p["page_num"]) for p in found["Ana Prado"]["places"]], [("p. 3", 2), ("p. 5", 0)])
+        self.assertEqual([p["page_num"] for p in found["David Hale"]["places"]], [0])  # the 9 of an EPUB is no page
+
     def test_what_was_coded_and_not_used(self):
         with db.db_session() as conn:
             doc = db.insert_row(conn, "documents", {"work_id": STAGE, "source": "upload", "path": "h.pdf", "format": "pdf", "is_main": 0, "status": "read"})

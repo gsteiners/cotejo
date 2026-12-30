@@ -4,6 +4,7 @@ import { SaveSvg } from '../components/SaveAs';
 import { EvidenceButton } from '../components/Evidence';
 import { tr } from '../lang';
 import { CaptionedFigures } from '../reader/Captioned';
+import { OPENS, useOpening } from '../reader/opening';
 import { href, LINKS } from '../route';
 import { FocusMap, MapPassage, pageLabel, STANCES } from '../types';
 import { Empty, Loading, saveSvg, Stance, useData } from '../ui';
@@ -123,15 +124,17 @@ const angle = (i: number, count: number, r: number) => {
 
 function Reading({ data, over, onOver, onFocus }: { data: FocusMap; over: number | string; onOver: (k: number | string) => void; onFocus: (id: number) => void }) {
   const { choose } = useMap();
+  const { link, passage } = useOpening();
   const p = data.centre;
   const list = (title: string, passages: MapPassage[], sameWork = false) => passages.length > 0 && (
     <section className="mt-4">
       <h3 className="font-semibold text-xs mb-1">{title} <span className="text-muted font-normal">{passages.length}</span></h3>
       <div className="max-h-64 overflow-y-auto">
         {passages.map((x) => (
-          <button key={x.id} className={`row w-full text-left text-xs px-1.5 py-1 ${over === x.id ? 'bg-raised' : ''}`} onMouseEnter={() => onOver(x.id)} onMouseLeave={() => onOver('')} onClick={() => onFocus(x.id)}>
-            {sameWork ? <><span className="text-muted">{pageLabel(x)}</span> {cut(x.quote_passage || x.note_text, 110)}</> : cut(about(x), 120)}
-          </button>
+          <div key={x.id} className={`row flex items-baseline gap-2 text-xs px-1.5 py-1 ${over === x.id ? 'bg-raised' : ''}`} onMouseEnter={() => onOver(x.id)} onMouseLeave={() => onOver('')}>
+            <button className="flex-1 min-w-0 text-left" onClick={() => onFocus(x.id)}>{sameWork ? cut(x.quote_passage || x.note_text, 110) : cut(about(x), 120)}</button>
+            <a className="link shrink-0" href={href('leitor', x.work_id, { c: x.id })} title={LINKS ? tr`Abrir no Leitor` : undefined}>{pageLabel(x)}</a>
+          </div>
         ))}
       </div>
     </section>
@@ -140,9 +143,9 @@ function Reading({ data, over, onOver, onFocus }: { data: FocusMap; over: number
     <>
       <p className="text-xs text-muted">{data.work.author}, {data.work.title}</p>
       <h2 className="title mt-1">{about(p)}</h2>
-      <div className="flex items-center gap-3 my-2">{LINKS ? <a className="link" href={href('leitor', p.work_id, { c: p.id })}>{tr`Abrir no Leitor, ${pageLabel(p)}`}</a> : pageLabel(p)}<Stance value={p.stance} /></div>
+      <div className="flex items-center gap-3 my-2">{LINKS ? <a ref={link} className="link" href={href('leitor', p.work_id, { c: p.id })}>{tr`Abrir no Leitor, ${pageLabel(p)}`}</a> : pageLabel(p)}<Stance value={p.stance} /></div>
       <CaptionedFigures id={`c${p.id}`} about={p.quote_passage} on={!!p.quote_passage} />
-      <p className="quote"><span className="text-muted">{p.context_before && `${p.context_before} `}</span>{p.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}<span className="text-muted">{p.context_after && ` ${p.context_after}`}</span></p>
+      <p className={`quote -mx-1.5 px-1.5 rounded ${OPENS}`} {...passage}><span className="text-muted">{p.context_before && `${p.context_before} `}</span>{p.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}<span className="text-muted">{p.context_after && ` ${p.context_after}`}</span></p>
       {p.note_text && <p className="text-xs text-muted border-l-2 border-line pl-2.5 mt-3">{cut(p.note_text, 700)}</p>}
       <div className="flex items-center gap-3 mt-3 saved:hidden">
         <EvidenceButton eventId={p.id} />

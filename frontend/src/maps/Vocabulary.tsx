@@ -3,6 +3,7 @@ import { api } from '../api';
 import { listed, Row } from '../csv';
 import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
+import { OPENS, useOpening } from '../reader/opening';
 import { LINKS, href } from '../route';
 import { MapWork, pageLabel, Tried, Vocabulary as Counted, VocabularyBy, VocabularyEntry, VocabularyKind, yearLabel } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -175,18 +176,23 @@ function OfEntry({ entry, works, where, total, notes, onEdit }: { entry: Vocabul
   );
 }
 
+function Place({ work, hit: h }: { work: number; hit: Awaited<ReturnType<typeof api.vocabularyPassages>>['hits'][number] }) {
+  const { link, passage } = useOpening();
+  return (
+    <article className="border-t border-line py-2.5">
+      <p className="text-xs mb-1"><a ref={link} className="link" href={href('leitor', work, { t: [...h.start, ...h.end].join('.') })}>{pageLabel(h)}</a>{h.in_note && <span className="text-muted"> {tr`· em nota`}</span>}</p>
+      <p className={`quote -mx-1.5 px-1.5 rounded ${OPENS}`} {...passage}>{h.before}<mark className="bg-[#ffd400] text-black rounded-sm">{h.match}</mark>{h.after}</p>
+    </article>
+  );
+}
+
 function Places({ entry, work, notes }: { entry: VocabularyEntry; work: number; notes: boolean }) {
   const [shown, setShown] = useState(15);
   const { data, error } = useData(() => api.vocabularyPassages(entry.id, work, notes), [entry, work, notes]);
   if (!data) return <Loading error={error} />;
   return (
     <>
-      {data.hits.slice(0, shown).map((h) => (
-        <article key={h.start.join()} className="border-t border-line py-2.5">
-          <p className="text-xs mb-1"><a className="link" href={href('leitor', work, { t: [...h.start, ...h.end].join('.') })}>{pageLabel(h)}</a>{h.in_note && <span className="text-muted"> {tr`· em nota`}</span>}</p>
-          <p className="quote">{h.before}<mark className="bg-[#ffd400] text-black rounded-sm">{h.match}</mark>{h.after}</p>
-        </article>
-      ))}
+      {data.hits.slice(0, shown).map((h) => <Place key={h.start.join()} work={work} hit={h} />)}
       {data.hits.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 40)}>{tr`Mostrar mais (${number(data.hits.length - shown)})`}</button>}
       {data.total > data.hits.length && shown >= data.hits.length && <p className="text-xs text-muted mt-2">{tr`Aparecem os primeiros ${data.hits.length} de ${number(data.total)}. Para ver os outros, use a busca no texto, no Leitor.`}</p>}
     </>

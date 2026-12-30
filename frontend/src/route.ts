@@ -7,9 +7,12 @@ export const LINKS: boolean = true;
 export type Area = 'biblioteca' | 'leitor' | 'codigos' | 'mapas' | 'dissertacao';
 type Params = Record<string, string | number | null | undefined>;
 
+/** In a window that has one area alone (`popout.ts`), the addresses of that area go on in it. */
+const alone = (area: Area) => (location.hash.startsWith(`#/${area}`) && /[?&]janela=1(&|$)/.test(location.hash) ? '1' : null);
+
 /** Addresses look like #/leitor/2?p=52, so the browser's back button works. */
 export function href(area: Area, id?: number | string | null, params: Params = {}) {
-  const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString();
+  const q = new URLSearchParams(Object.entries({ janela: alone(area), ...params }).filter(([, v]) => v != null && v !== '').map(([k, v]) => [k, String(v)])).toString();
   return `#/${area}${id ? `/${id}` : ''}${q ? `?${q}` : ''}`;
 }
 

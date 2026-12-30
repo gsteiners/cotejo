@@ -12,6 +12,7 @@ import { LINKS, go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
 import { useTheme, valueOf } from '../theme';
 import { CaptionedFigures } from '../reader/Captioned';
+import { OPENS, useOpening } from '../reader/opening';
 import { CitationLimit, CodeLimit, CurrentNode, MapPassage, MapPassages, MapWork, pageLabel, Reviewed, Scope, STANCES, yearLabel } from '../types';
 import { ErrorNote, Loading, Stance, useAction, useData } from '../ui';
 
@@ -283,16 +284,19 @@ export async function loadPassages(ids: number[]): Promise<MapPassages> {
 const says = (p: MapPassage) => p.quote_passage || p.note_text;
 
 export function PassageCard({ p, focus = true }: { p: MapPassage; focus?: boolean }) {
+  const { link, passage } = useOpening();
   return (
     <article className="border-t border-line py-3">
       <div className="flex items-center gap-3 mb-1.5">
-        <a className="link" href={href('leitor', p.work_id, { c: p.id })}>{pageLabel(p)}</a>
+        <a ref={link} className="link" href={href('leitor', p.work_id, { c: p.id })}>{pageLabel(p)}</a>
         <Stance value={p.stance} />
         {p.review && <span className="text-xs text-muted ml-auto">{tr`conferida`}</span>}
       </div>
       <CaptionedFigures id={`c${p.id}`} about={p.quote_passage} on={!!p.quote_passage} />
-      <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || tr`Sem trecho extraído.`}</p>
-      <p className="text-muted text-xs my-2">{[p.cited_author_name, cut(p.cited_title, 160)].filter(Boolean).join(', ')}{p.cited_year ? ` (${p.cited_year})` : ''}</p>
+      <div className={`-mx-1.5 px-1.5 mb-2 rounded ${OPENS}`} {...passage}>
+        <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || tr`Sem trecho extraído.`}</p>
+        <p className="text-muted text-xs mt-2">{[p.cited_author_name, cut(p.cited_title, 160)].filter(Boolean).join(', ')}{p.cited_year ? ` (${p.cited_year})` : ''}</p>
+      </div>
       <div className="flex items-center gap-3 saved:hidden">
         <EvidenceButton eventId={p.id} />
         {focus && <a className="link text-xs" href={href('mapas', 'foco', { c: p.id })}>{tr`Pôr em foco`}</a>}

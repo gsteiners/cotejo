@@ -5,7 +5,6 @@ import { CardsDialog } from '../cards/CopyCards';
 import { AimBanner, useAim } from '../codes/Aim';
 import { CodedItem, EditCodes } from '../codes/CodedItem';
 import { CodePicker } from '../codes/CodePicker';
-import { openCodesWindow } from '../codes/popout';
 import { Query, add, combine, isCrossed, toggle, wantedIn } from '../codes/query';
 import { Chip, CodeColors, Combine, Path, above, find, isUnder, listOf, nameOf } from '../codes/shared';
 import { Tree } from '../codes/Tree';
@@ -14,6 +13,7 @@ import { IconButton } from '../icons';
 import { tr } from '../lang';
 import { Filters, OutsideOption, codeParams, scopeKey, times, useMap, useScope } from '../maps/shared';
 import { href } from '../route';
+import { openWindow } from '../popout';
 import { announce } from '../sync';
 import { Code, CodedPassages, CodeTree, HighlightChange, yearLabel } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, fileName, saveFile, useAction, useData } from '../ui';
@@ -129,7 +129,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
         <div className="flex gap-1.5 mb-2">
           <button className="btn btn-primary" onClick={() => setCreating('')}>{tr`Novo código`}</button>
           <IconButton picture="undo" className="min-w-0" name={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} disabled={!undo || busy} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed && <span className="truncate">{tr`Desfazer nos códigos`}</span>}</IconButton>
-          {!windowed && <IconButton picture="codesWindow" className="ml-auto" name={tr`Janela separada`} hint={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`} onClick={() => openCodesWindow(Object.fromEntries(params))} />}
+          {!windowed && <IconButton picture="codesWindow" className="ml-auto" name={tr`Janela separada`} hint={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`} onClick={() => openWindow('codigos', { params })} />}
         </div>
         {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
         {focus && tree.codes.length > 0 && <p className="text-xs text-muted mt-2">{tr`A árvore e os números dela são de todo o acervo. Os trechos seguem o foco, ${focus.name}.`}</p>}

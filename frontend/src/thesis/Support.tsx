@@ -211,7 +211,7 @@ function OneWork({ work: w, data, chapter }: { work: SupportWork; data: Rests; c
       <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{named(w, 200)}</h2>
       <p className="text-muted text-xs mt-1">{[w.place !== 'source' && w.author, times(places.length), !chapter && w.quotes > 0 && tr`${w.quotes} entre aspas`, PLACES[w.place]].filter(Boolean).join(' · ')}{w.work_id && <> · <a className="link" href={href('leitor', w.work_id)}>{tr`abrir`}</a></>}</p>
-      <ByChapter places={places} chapters={data.chapters} />
+      <ByChapter places={places} chapters={data.chapters} to={(p) => (w.work_id && p.page_num ? href('leitor', w.work_id, { p: p.page_num }) : undefined)} />
     </>
   );
 }

@@ -170,6 +170,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     title: tr`Mapas e Dissertação`,
     areas: ['mapas', 'dissertacao'],
     items: [
+      [tr`Clique`, tr`Em uma citação do painel, abre o livro no ponto em que ela está. Na janela separada, usa o Leitor que já estiver aberto ou a janela de onde ela foi aberta`],
       ['Esc', tr`Solta o que está escolhido e fecha o painel dos trechos`],
       ['Tab | Enter', tr`Anda pelos itens do desenho e escolhe um`],
       ['Enter', tr`Na busca da Rede do acervo, escolhe a primeira obra encontrada`],
@@ -209,6 +210,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
   },
   { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
   { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
+  { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`]] },
   { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
 ];
 

@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from './api';
-import { keepSize, openOutside, useWindowed } from './codes/popout';
 import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog } from './components/SettingsDialog';
@@ -8,8 +7,9 @@ import { keepFocus, useFocusKey } from './focus';
 import { IconButton, Tips, named } from './icons';
 import { LOCALE, keepLanguage, tr } from './lang';
 import { CollectionOptions } from './maps/shared';
+import { Alone, keepSize, openInMain, openOutside, useWindowed } from './popout';
 import { Area, go, goInPlace, href, useRoute } from './route';
-import { announce, useChanges } from './sync';
+import { announce, findReader, useChanges } from './sync';
 import { figuresChanged } from './reader/Captioned';
 import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading, Rescans } from './types';
 import { Empty, Loading, useData } from './ui';
@@ -75,23 +75,33 @@ const HelpButton = ({ onClick, className = '' }: { onClick: () => void; classNam
   <button className={`btn btn-icon ${className}`} {...named(tr`Ajuda (tecla ?)`, tr`O que é cada ícone, e os atalhos do teclado`)} onClick={onClick}>?</button>
 );
 
-/** The codes alone, in a window beside the Reader. */
-function CodesWindow({ outbox, onHelp }: { outbox: Outbox | null; onHelp: () => void }) {
-  const { params } = useRoute();
+/** One area alone, in a window beside the Reader. */
+function AreaWindow({ area, outbox, onHelp }: { area: Alone; outbox: Outbox | null; onHelp: () => void }) {
+  const { id, params } = useRoute();
+  const { refresh } = useShared();
   useEffect(() => {
-    document.title = tr`Códigos · Cotejo`;
-    addEventListener('pagehide', keepSize);
-    return () => { document.title = 'Cotejo'; removeEventListener('pagehide', keepSize); };
-  }, []);
+    const keep = () => keepSize(area);
+    document.title = tr`${AREAS[area]} · Cotejo`;
+    addEventListener('pagehide', keep);
+    return () => { document.title = 'Cotejo'; removeEventListener('pagehide', keep); };
+  }, [area]);
+  useEffect(() => { findReader(); }, []); // the Readers that are already open say so, for the first click
+  // What was corrected in the Reader is not in the numbers that are here. They are only read again when asked, as something may be being written.
+  const [old, setOld] = useState(false);
+  const [turn, setTurn] = useState(0);
+  useChanges(({ what }) => { if (area !== 'codigos' && ['citations', 'marks', 'text'].includes(what)) setOld(true); });
+  useEffect(() => setOld(false), [id]);
+  const update = async () => { await refresh(); setOld(false); setTurn(turn + 1); };
   return (
     <div className="h-screen flex flex-col" onClick={openOutside}>
       <header className="flex items-center px-3 py-1.5 border-b border-line">
-        <span className="font-semibold mr-auto">{tr`Códigos`}</span>
+        <span className="font-semibold mr-auto">{AREAS[area]}</span>
         <OutboxNote outbox={outbox} className="ml-3 min-w-0 truncate" />
-        <a className="link text-xs shrink-0" target="cotejo-principal" href={href('codigos', null, { ...Object.fromEntries(params), janela: null, ver: null })} title={tr`Os códigos em uma aba, com o resto do programa`}>{tr`Abrir no Cotejo ↗`}</a>
+        {old && <button className="link text-xs shrink-0 mr-3" title={tr`Houve mudanças em outra janela depois que esta tela foi aberta`} onClick={update}>{tr`Atualizar`}</button>}
+        <a className="link text-xs shrink-0" onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); openInMain(e.currentTarget.getAttribute('href')!); }} href={href(area, id, { ...Object.fromEntries(params), janela: null, ...(area === 'codigos' && { ver: null }) })} title={tr`Esta tela na janela de onde esta foi aberta, com o resto do programa`}>{tr`Abrir no Cotejo ↗`}</a>
         <HelpButton onClick={onHelp} className="ml-3" />
       </header>
-      <main className="flex-1 min-h-0"><Codes windowed /></main>
+      <main key={turn} className="flex-1 min-h-0 overflow-y-auto">{area === 'codigos' ? <Codes windowed /> : area === 'mapas' ? <Maps /> : <Thesis />}</main>
     </div>
   );
 }
@@ -111,7 +121,8 @@ export default function App() {
       if ((e.target as HTMLElement).closest?.('.excalidraw')) return; // the board of the Reader has its own
       if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
         e.preventDefault();
-        if (windowed) return document.getElementById('procurar-codigo')?.focus();
+        if (windowed === 'codigos') return document.getElementById('procurar-codigo')?.focus();
+        if (windowed) return void openInMain(href('biblioteca'));
         const field = () => document.getElementById('busca') as HTMLInputElement | null;
         if (!field()) go('biblioteca');
         setTimeout(() => { field()?.focus(); field()?.select(); }, 50);
@@ -198,7 +209,7 @@ export default function App() {
   const { works, citations } = inFocus ?? data.counts;
   return (
     <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: () => setDialog('settings') }}>
-      {windowed ? <CodesWindow outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
+      {windowed ? <AreaWindow key={windowed} area={windowed} outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
           <span className="title mr-4 flex items-center gap-2 !text-xl !font-bold"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
           <nav className="flex gap-1">

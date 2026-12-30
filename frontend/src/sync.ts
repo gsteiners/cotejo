@@ -6,7 +6,7 @@ import type { MarkLink } from './reader/links';
  *
  * - `changed`: something was changed, and whoever shows it reads it again.
  * - `reader`: what is open in a Reader, and what a code would go to there; null when it closes. `hello` asks for it.
- * - `order` and `answer`: the window of codes asks a Reader to do something. It is the Reader that does it, so that undoing, the
+ * - `order` and `answer`: the window of codes, of maps or of the dissertation asks a Reader to do something. It is the Reader that does it, so that undoing, the
  *   sequence and the pages on the screen follow, and it refuses when what it has now is not what the other window was showing.
  */
 type Message =
@@ -16,7 +16,7 @@ type Message =
   | { type: 'order'; to: string; turn: string; order: Order }
   | { type: 'answer'; turn: string; problem: string };
 
-/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected outside the Reader. `figures` are those that the user drew. `text`: the PDF of a work is another, and all that is known of its pages is old. `notes` is the reading note of a work. */
+/** `marks` are highlights: those of a work or, without one, any. `citations` are those corrected, in the Reader or outside it. `figures` are those that the user drew. `text`: the PDF of a work is another, and all that is known of its pages is old. `notes` is the reading note of a work. */
 export type Change = { what: 'codes' | 'outbox' | 'citations' | 'figures' } | { what: 'marks'; work?: number } | { what: 'notes' | 'text'; work: number };
 
 export interface Aim {

@@ -4,7 +4,8 @@ import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
 import { isLimited, scopeKey } from '../maps/shared';
-import { pageLabel, Scope, yearLabel } from '../types';
+import { OPENS, useOpening } from '../reader/opening';
+import { Ledger as Told, pageLabel, Scope, yearLabel } from '../types';
 import { Loading, Stance, useData } from '../ui';
 import { EvidenceButton } from './Evidence';
 import { MemoBox } from './MemoBox';
@@ -40,21 +41,28 @@ export function Ledger({ sourceId, target, limit, onClose }: Props) {
           {data.texts.map((t) => (
             <section key={t.work_id} className="mt-5">
               <h3 className="font-semibold">{t.title} <span className="text-muted font-normal">({yearLabel(t.year)})</span></h3>
-              {t.events.map((e) => (
-                <article key={e.id} className="border-t border-line py-3 mt-3">
-                  <div className="flex items-center gap-3 mb-1.5">
-                    <a className="link" href={href('leitor', t.work_id, { c: e.id })}>{pageLabel(e)}</a>
-                    <Stance value={e.stance} />
-                  </div>
-                  <p className="quote">{e.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}</p>
-                  <p className="text-muted text-xs my-2">{e.cited_title}{e.cited_year ? `, ${e.cited_year}` : ''}<br />{e.explanation}</p>
-                  <span className="saved:hidden"><EvidenceButton eventId={e.id} /></span>
-                </article>
-              ))}
+              {t.events.map((e) => <Passage key={e.id} work={t.work_id} event={e} />)}
             </section>
           ))}
         </>
       )}
     </aside>
+  );
+}
+
+function Passage({ work, event: e }: { work: number; event: Told['texts'][number]['events'][number] }) {
+  const { link, passage } = useOpening();
+  return (
+    <article className="border-t border-line py-3 mt-3">
+      <div className="flex items-center gap-3 mb-1.5">
+        <a ref={link} className="link" href={href('leitor', work, { c: e.id })}>{pageLabel(e)}</a>
+        <Stance value={e.stance} />
+      </div>
+      <div className={`-mx-1.5 px-1.5 mb-2 rounded ${OPENS}`} {...passage}>
+        <p className="quote">{e.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}</p>
+        <p className="text-muted text-xs mt-2">{e.cited_title}{e.cited_year ? `, ${e.cited_year}` : ''}<br />{e.explanation}</p>
+      </div>
+      <span className="saved:hidden"><EvidenceButton eventId={e.id} /></span>
+    </article>
   );
 }

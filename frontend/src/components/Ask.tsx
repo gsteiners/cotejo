@@ -3,6 +3,7 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { tr } from '../lang';
 import { FocusNote } from '../maps/shared';
+import { OPENS, useOpening } from '../reader/opening';
 import { href } from '../route';
 import { Answer, AskKind, pageLabel, yearLabel } from '../types';
 import { ErrorNote, Markdown } from '../ui';
@@ -62,19 +63,7 @@ export function AnswerView({ answer, actions }: { answer: Answer; actions?: (eve
       {collection && <p className="text-xs text-muted mb-3">{tr`Só nas obras da coleção ${collection}.`}</p>}
       {text && <div className="card p-4 mb-4"><Markdown>{text}</Markdown><p className="text-muted text-xs mt-3">{tr`${model_used}. Os números remetem aos trechos abaixo.`}</p></div>}
       {!passages.length && !others.length && <p className="text-muted">{tr`Nada ${collection ? tr`nesta coleção` : tr`no acervo`} usa essas palavras. Tente outras, ou no idioma da obra.`}</p>}
-      {passages.map((p, i) => (
-        <article key={i} className="border-t border-line py-3">
-          <div className="flex gap-2 text-xs mb-1.5">
-            <span className="text-muted">[{i + 1}]</span>
-            <a className="link" href={href('leitor', p.work_id, p.event_id ? { c: p.event_id } : { p: p.page_num })}>{p.title} ({yearLabel(p.year)}), {pageLabel(p)}</a>
-          </div>
-          <p className="quote">{p.quote}</p>
-          <div className="flex flex-wrap items-center gap-3 mt-2">
-            {p.cited.length > 0 && <span className="text-muted text-xs flex-1">{tr`Cita`} {[...new Set(p.cited.map((c) => c.author))].join('; ')}</span>}
-            {p.event_id && (actions ? actions(p.event_id) : <EvidenceButton eventId={p.event_id} />)}
-          </div>
-        </article>
-      ))}
+      {passages.map((p, i) => <Passage key={i} p={p} number={i + 1} actions={actions} />)}
       {others.length > 0 && (
         <section className="mt-5">
           <h3 className="font-semibold mb-2">{tr`Outras obras que usam essas palavras`}</h3>
@@ -84,5 +73,22 @@ export function AnswerView({ answer, actions }: { answer: Answer; actions?: (eve
         </section>
       )}
     </div>
+  );
+}
+
+function Passage({ p, number, actions }: { p: Answer['passages'][number]; number: number; actions?: (event: number) => ReactNode }) {
+  const { link, passage } = useOpening();
+  return (
+    <article className="border-t border-line py-3">
+      <div className="flex gap-2 text-xs mb-1.5">
+        <span className="text-muted">[{number}]</span>
+        <a ref={link} className="link" href={href('leitor', p.work_id, p.event_id ? { c: p.event_id } : { p: p.page_num })}>{p.title} ({yearLabel(p.year)}), {pageLabel(p)}</a>
+      </div>
+      <p className={`quote -mx-1.5 px-1.5 rounded ${OPENS}`} {...passage}>{p.quote}</p>
+      <div className="flex flex-wrap items-center gap-3 mt-2">
+        {p.cited.length > 0 && <span className="text-muted text-xs flex-1">{tr`Cita`} {[...new Set(p.cited.map((c) => c.author))].join('; ')}</span>}
+        {p.event_id && (actions ? actions(p.event_id) : <EvidenceButton eventId={p.event_id} />)}
+      </div>
+    </article>
   );
 }

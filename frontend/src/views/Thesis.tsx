@@ -5,6 +5,7 @@ import { AreaNav, Groups } from '../components/AreaNav';
 import { AnswerView, AskStatus, AskWhere, useAsk } from '../components/Ask';
 import { SideButtons } from '../components/Evidence';
 import { tr } from '../lang';
+import { OPENS, useOpening } from '../reader/opening';
 import { href, useRoute } from '../route';
 import { Bridge } from '../thesis/Bridge';
 import { Excerpts } from '../thesis/Excerpts';
@@ -159,12 +160,13 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
 function Item({ e, onRemove }: { e: Evidence; onRemove: () => void }) {
   // The copy stays when the highlight is no longer in Zotero, and then only the page can be opened.
   const place = e.highlight_id ? { h: e.highlight_id } : { p: e.page_num };
+  const { link, passage } = useOpening();
   return (
     <article className="border-t border-line py-2">
-      {e.quote && <p className="quote">{e.quote}</p>}
+      {e.quote && <p className={`quote -mx-1.5 px-1.5 rounded ${OPENS}`} {...passage}>{e.quote}</p>}
       {e.comment && <p className="mt-1 whitespace-pre-wrap">{e.comment}</p>}
       <p className="text-xs mt-1 flex gap-2">
-        <a className="link flex-1" href={href('leitor', e.work_id, place)}>{e.title} ({yearLabel(e.year)}){e.page_num || e.printed_page ? `, ${pageLabel(e)}` : ''}</a>
+        <a ref={link} className="link flex-1" href={href('leitor', e.work_id, place)}>{e.title} ({yearLabel(e.year)}){e.page_num || e.printed_page ? `, ${pageLabel(e)}` : ''}</a>
         <button className="btn" onClick={onRemove}>{tr`Tirar`}</button>
       </p>
     </article>

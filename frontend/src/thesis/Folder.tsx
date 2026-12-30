@@ -2,6 +2,7 @@ import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { cut, times } from '../maps/shared';
+import { OPENS, useOpening } from '../reader/opening';
 import { Chapter, ChapterPlace, Dissertation } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
 
@@ -99,18 +100,20 @@ function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Disserta
   );
 }
 
-/** Some text of a chapter, with what was found in it. There is no way to open Word at a place, so the section says where it is. */
-export function InChapter({ place, children }: { place: ChapterPlace; children?: ReactNode }) {
+/** Some text of a chapter, with what was found in it. There is no way to open Word at a place, so the section says where it is. With `to`, it opens in the Reader the page that it cites. */
+export function InChapter({ place, to, children }: { place: ChapterPlace; to?: string; children?: ReactNode }) {
+  const { link, passage } = useOpening();
   return (
     <article className="border-t border-line py-2.5">
-      <p className="quote">{place.before}<mark className="bg-[#ffd400] text-black rounded-sm">{place.hit}</mark>{place.after}</p>
+      <p className={to ? `quote -mx-1.5 px-1.5 rounded ${OPENS}` : 'quote'} {...(to && passage)}>{place.before}<mark className="bg-[#ffd400] text-black rounded-sm">{place.hit}</mark>{place.after}</p>
+      {to && <p className="text-xs mt-1"><a ref={link} className="link" href={to}>{tr`Ver no Leitor a página citada`}</a></p>}
       {(place.section || place.note > 0 || children) && <p className="text-xs text-muted mt-1">{[place.note > 0 && tr`Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}{children}</p>}
     </article>
   );
 }
 
 /** Places by chapter, with the first ones of each. */
-export function ByChapter<T extends ChapterPlace>({ places, chapters, note }: { places: T[]; chapters: Chapter[]; note?: (p: T, at: number) => ReactNode }) {
+export function ByChapter<T extends ChapterPlace>({ places, chapters, to, note }: { places: T[]; chapters: Chapter[]; to?: (p: T) => string | undefined; note?: (p: T, at: number) => ReactNode }) {
   const [shown, setShown] = useState(30);
   let last = '';
   return (
@@ -118,7 +121,7 @@ export function ByChapter<T extends ChapterPlace>({ places, chapters, note }: { 
       {places.slice(0, shown).map((p, i) => {
         const head = p.chapter !== last && chapters.find((c) => c.key === p.chapter)?.name;
         last = p.chapter;
-        return <div key={i}>{head && <h3 className="font-semibold mt-4 mb-1">{head}</h3>}<InChapter place={p}>{note?.(p, i)}</InChapter></div>;
+        return <div key={i}>{head && <h3 className="font-semibold mt-4 mb-1">{head}</h3>}<InChapter place={p} to={to?.(p)}>{note?.(p, i)}</InChapter></div>;
       })}
       {places.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 50)}>{tr`Mostrar mais (${places.length - shown})`}</button>}
     </>

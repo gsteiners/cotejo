@@ -1469,7 +1469,8 @@ export interface SupportWork {
   counts: Record<string, number>;
   citations: number;
   quotes: number;
-  places: (ChapterPlace & { page: string })[];
+  /** `page` is the one that is cited, as it is written, and `page_num` where it is in the file of the work; 0 when it is not known. */
+  places: (ChapterPlace & { page: string; page_num: number })[];
 }
 export interface Support {
   chapters: Chapter[];

@@ -6,7 +6,6 @@ import { liftCitation, liftMarks } from '../board/drag';
 import { CardsDialog, copyCard } from '../cards/CopyCards';
 import { ObsidianDialog } from './ObsidianNote';
 import { CodePicker } from '../codes/CodePicker';
-import { openCodesWindow } from '../codes/popout';
 import { find, isEssential, keysOf } from '../codes/shared';
 import { CloseButton, IconButton, Picture, named } from '../icons';
 import { tr } from '../lang';
@@ -41,6 +40,7 @@ import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forget
 import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
+import { openWindow } from '../popout';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
 import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, NoteWish, PageContent, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -756,6 +756,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     const touched = new Set([...r.removed, ...r.changed.map((c) => c.id)]);
     const all = [...work.citations.filter((c) => !touched.has(c.id)), ...r.changed].sort((a, b) => a.page_num - b.page_num || a.end_pos - b.end_pos || a.id - b.id);
     onWork({ ...work, citations: all, undoable: r.undoable, ai: r.ai });
+    announce({ what: 'citations' });
     setMode(null);
     setSelection(null);
     setCreating(false);
@@ -1027,7 +1028,14 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (o.do === 'open') {
       if (!creating) setSelection(null);
       if (marked && o.to === href('leitor', work.id, { h: marked.id })) leapToMark(marked);
-      if (selected?.start_page && o.to === href('leitor', work.id, { c: selected.id })) leap(selected.start_page, selected.start_pos);
+      else if (selected && o.to === href('leitor', work.id, { c: selected.id })) {
+        if (selected.start_page) leap(selected.start_page, selected.start_pos);
+        else if (note) leap(...beginningOf(note));
+        else leap(selected.page_num, null);
+      } else if (o.to === location.hash) { // the address does not change, so nothing else would move the page
+        if (pointed) leap(...pointed[0]);
+        else if (Number(params.get('p'))) leap(Number(params.get('p')), null);
+      }
       return;
     }
     if (busy) return tr`O Leitor ainda está gravando a mudança anterior.`;
@@ -1084,7 +1092,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title={tr`Uma de cada vez, só as citações que caem nos seus destaques`}>{tr`Conferir nos destaques ${toCheck || ''}`}</button>}
         <button className={`btn ${inMarks.marked.size ? '' : 'btn-primary'}`} disabled={!doubtful} onClick={() => startReview('doubtful')} title={tr`Uma de cada vez, só as citações em que o programa tem dúvida`}>{tr`Conferir dúvidas ${doubtful || ''}`}</button>
         {checking && highlights.length > 0 && <IconButton picture="done" name={!checking.closing.closed_at ? tr`Fechar a obra` : checking.closing.reopened ? tr`Obra reaberta` : tr`Obra fechada`} hint={checking.closing.reopened ? tr`Reabriu: ${checking.closing.reopened}` : checking.closing.closed_at ? undefined : tr`O que falta codificar e conferir para dar esta obra por terminada`} onClick={() => setClosing(true)}>{!!checking.closing.closed_at && (checking.closing.reopened ? tr`Obra reaberta` : tr`Obra fechada`)}</IconButton>}
-        <IconButton picture="codesWindow" name={tr`Códigos em janela`} hint={tr`A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página`} onClick={() => openCodesWindow()} />
+        <IconButton picture="codesWindow" name={tr`Códigos em janela`} hint={tr`A árvore de códigos em uma janela ao lado, para codificar o que está selecionado aqui sem cobrir a página`} onClick={() => openWindow('codigos')} />
         <IconButton picture="panel" name={tr`Painel`} hint={panel ? tr`Esconder as citações e os destaques, para só ler` : tr`Mostrar as citações e os destaques`} pressed={panel} onClick={() => toggle('panel')} />
         </div>
       </div>
