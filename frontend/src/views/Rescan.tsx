@@ -45,7 +45,7 @@ function Progress({ job }: { job: Rescan }) {
       <p>{DOING[job.doing]}</p>
       {job.doing === 'reading' && (
         <>
-          <progress className="w-full accent-[#3b82f6]" max={job.pages} value={job.done} aria-label={tr`Páginas lidas`} />
+          <progress className="w-full accent-accent" max={job.pages} value={job.done} aria-label={tr`Páginas lidas`} />
           <p>{tr`${job.done} de ${job.pages} páginas.`} {job.seconds_left != null && (job.measured ? tr`Faltam cerca de ${lasting(job.seconds_left)}.` : tr`Medindo quanto vai levar…`)}</p>
         </>
       )}
@@ -103,8 +103,8 @@ export function RescanOf({ id, known, faulty }: { id: number; known: Known; faul
       {going && <Progress job={job} />}
       {going && all.problem && <p className="text-xs text-muted">{all.problem}</p>}
       {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} inPlace={job.in_place} />}
-      {job?.outdated && <p className="text-xs text-[#ffb4b4]">{tr`O arquivo do Zotero mudou depois desta cópia: refaça-a.`}</p>}
-      {(job?.state === 'refused' || job?.state === 'failed') && <p className="text-xs text-[#ffb4b4]">{job.problem}</p>}
+      {job?.outdated && <p className="text-xs text-bad">{tr`O arquivo do Zotero mudou depois desta cópia: refaça-a.`}</p>}
+      {(job?.state === 'refused' || job?.state === 'failed') && <p className="text-xs text-bad">{job.problem}</p>}
       {job?.state === 'refused' && job.result && <Compared r={job.result} />}
       {job?.state === 'failed' && <p className="text-xs text-muted">{tr`O que já foi lido está guardado, e dá para continuar de onde parou.`}</p>}
       <ExchangeOf id={id} known={known} ready={job?.state === 'ready' && !job.outdated && !job.in_place} />

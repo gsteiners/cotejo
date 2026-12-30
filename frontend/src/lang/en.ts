@@ -403,7 +403,7 @@ export const EN: Record<string, string> = {
   // components/SharedUniverseChart.tsx
   'Só {0} cita': 'Only {0} cites',
   'Ninguém.': 'Nobody.',
-  '{0} em comum{1} ({2}% de todos os citados). Metade esquerda = {3}; direita = {4}. Mais claro = citação de maior peso.': '{0} in common{1} ({2}% of all those cited). Left half = {3}; right = {4}. Lighter = citation of greater weight.',
+  '{0} em comum{1} ({2}% de todos os citados). Metade esquerda = {3}; direita = {4}. Mais destacado do fundo = citação de maior peso.': '{0} in common{1} ({2}% of all those cited). Left half = {3}; right = {4}. Standing out more from the background = citation of greater weight.',
   ', os {0} principais no desenho': ', the top {0} in the drawing',
   '{0}-e-{1}': '{0}-and-{1}',
   'citado igualmente pelos dois': 'cited equally by both',
@@ -422,7 +422,7 @@ export const EN: Record<string, string> = {
   'antes': 'before',
   'mediana': 'median',
   'O ano é posterior ao da própria obra: a leitura ou a ficha está errada.': 'The year is later than that of the work itself: the reading or the record is wrong.',
-  'Cada linha é uma obra e cada quadrado, um ano: mais claro quer dizer mais obras citadas daquele ano. O traço branco é o ano da própria obra e o losango, a mediana do que ela cita. À direita, quantos anos separam os dois, em cinza apagado quando há menos de cinco obras com ano.': 'Each row is a work and each square a year: lighter means more cited works from that year. The white line is the year of the work itself and the diamond, the median of what it cites. On the right, how many years separate the two, dimmed when fewer than five works have a year.',
+  'Cada linha é uma obra e cada quadrado, um ano: quanto mais se destaca do fundo, mais obras citadas são daquele ano. O traço é o ano da própria obra e o losango, a mediana do que ela cita. À direita, quantos anos separam os dois, em cinza apagado quando há menos de cinco obras com ano.': 'Each row is a work and each square a year: the more it stands out from the background, the more cited works are from that year. The line is the year of the work itself and the diamond, the median of what it cites. On the right, how many years separate the two, dimmed when fewer than five works have a year.',
   'Cada obra citada conta uma vez, por mais que se repita. O ano é o da edição citada, então um clássico em edição nova aparece como recente. As fontes primárias ficam de fora.': 'Each cited work counts once, however often it is repeated. The year is that of the edition cited, so a classic in a new edition appears as recent. Primary sources are left out.',
   'Ano posterior ao da obra: só pode ser erro de leitura ou da ficha. Clique para conferir.': 'Year later than that of the work: it can only be an error in the reading or in the record. Click to check.',
   'Clique num quadrado para ler as citações, ou no nome da obra para ver todas.': 'Click a square to read the citations, or the name of the work to see them all.',
@@ -542,7 +542,7 @@ export const EN: Record<string, string> = {
   '{0} em {1}. As obras sem destaque codificado não aparecem.': '{0} in {1}. Works without coded highlights do not appear.',
   '{0} Um destaque com dois códigos conta nas duas linhas.': '{0} A highlight with two codes counts in both rows.',
   'A porcentagem é a parte dos destaques codificados da coluna que tem o código, para que um livro com centenas de destaques possa ser comparado com um artigo. A soma pode passar de 100%. O número embaixo de cada nome é o total: com poucos destaques, a porcentagem diz pouco.': 'The percentage is the share of the column\'s coded highlights that have the code, so that a book with hundreds of highlights can be compared with an article. The sum may exceed 100%. The number under each name is the total: with few highlights, the percentage says little.',
-  'Obras com muitos destaques ficam mais claras só por isso. Para compará-las, use': 'Works with many highlights are lighter for that reason alone. To compare them, use',
+  'Obras com muitos destaques ficam com cores mais fortes só por isso. Para compará-las, use': 'Works with many highlights have stronger colours for that reason alone. To compare them, use',
   '{0} Uma obra que está em duas conta nas duas.': '{0} A work that is in two counts in both.',
   'As colunas são as coleções do primeiro nível ou, com uma escolhida no filtro, as que estão dentro dela.': 'The columns are the top-level collections or, with one chosen in the filter, those inside it.',
   'As colunas são as correntes do primeiro nível ou, com uma escolhida no filtro, as que estão dentro dela. A corrente de uma obra é a dos seus autores.': 'The columns are the top-level currents or, with one chosen in the filter, those inside it. The current of a work is that of its authors.',
@@ -3070,4 +3070,7 @@ export const EN: Record<string, string> = {
   'cópia pronta': 'copy ready',
   'não foi feito': 'not done',
   'Textos refeitos': 'Texts redone',
+
+  // theme.ts
+  'Branco': 'White',
 };

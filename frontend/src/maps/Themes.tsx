@@ -7,7 +7,7 @@ import { tr } from '../lang';
 import { href } from '../route';
 import { CodeLimit, ThemesBy, ThemesMap } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
-import { Checked, codeParams, cut, ExportCsv, Hint, inkOn, Passages, scopeKey, shade, theseCodes, times, useCodeLimit, useEscape, useMap, useScope, WithPanel } from './shared';
+import { Checked, codeParams, cut, ExportCsv, Hint, inkOn, Passages, scopeKey, theseCodes, times, useCodeLimit, useEscape, useMap, useScope, useShade, WithPanel } from './shared';
 
 const BY: Record<ThemesBy, string> = { author: tr`Autores`, work: tr`Obras`, primary: tr`Fontes primárias` };
 const FIRST = 60;
@@ -30,7 +30,7 @@ export function Themes() {
         {codes.code && (
           <p className="text-muted">
             <button className="link" onClick={() => change({ ...codeParams({}), s: null }, true)}>{tr`Todos os códigos`}</button>
-            {only && [...above(path), path].map((p) => <span key={p}> › {p === path ? <strong className="text-[#e8ecf3]">{nameOf(p)}</strong> : <button className="link" onClick={() => change({ codigo: p.toLowerCase(), s: null }, true)}>{nameOf(p)}</button>}</span>)}
+            {only && [...above(path), path].map((p) => <span key={p}> › {p === path ? <strong className="text-ink">{nameOf(p)}</strong> : <button className="link" onClick={() => change({ codigo: p.toLowerCase(), s: null }, true)}>{nameOf(p)}</button>}</span>)}
           </p>
         )}
       </div>
@@ -48,7 +48,7 @@ function Table({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
   const [over, setOver] = useState<{ row: string; column: number } | null>(null);
   const [shown, setShown] = useState(FIRST);
   useEscape(() => chosen && choose(null));
-  const color = useMemo(() => shade(Math.max(1, ...data.rows.flatMap((r) => r.cells.map((c) => c.ids.length)))), [data]);
+  const color = useShade(useMemo(() => Math.max(1, ...data.rows.flatMap((r) => r.cells.map((c) => c.ids.length))), [data]));
   const inside = new Set((tree?.codes ?? []).flatMap((c) => above(c.key)));
   const many = (codes.code?.length ?? 0) > 1;
   const only = many ? '' : codes.code?.[0] ?? '';
@@ -85,7 +85,7 @@ function Table({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
   return (
     <WithPanel panel={picked?.ids.length ? <Passages {...picked} onBack={() => choose(null)} /> : <About data={data} by={by} codes={codes} />}>
       <div className="card overflow-hidden min-w-0">
-        <Hint action={data.rows.length > 0 && <ExportCsv name={tr`temas-e-citacoes-${{ author: tr`autores`, work: tr`obras`, primary: tr`fontes` }[by]}`} rows={sheet} />}>{hinted && hintedIds ? <><b className="text-[#e8ecf3]">{cut(labelOf(hinted), 90)}</b> {tr`em ${nameIn(data.columns[over!.column].key)}: ${times(hintedIds.length)}.`}</> : tr`O número é o de citações. Clique nele, num nome ou num código para ler os trechos; ▾ abre os códigos que estão dentro de um.`}</Hint>
+        <Hint action={data.rows.length > 0 && <ExportCsv name={tr`temas-e-citacoes-${{ author: tr`autores`, work: tr`obras`, primary: tr`fontes` }[by]}`} rows={sheet} />}>{hinted && hintedIds ? <><b className="text-ink">{cut(labelOf(hinted), 90)}</b> {tr`em ${nameIn(data.columns[over!.column].key)}: ${times(hintedIds.length)}.`}</> : tr`O número é o de citações. Clique nele, num nome ou num código para ler os trechos; ▾ abre os códigos que estão dentro de um.`}</Hint>
         {!data.rows.length ? <p className="text-muted p-4">{tr`Não há citação de ${by === 'primary' ? tr`fonte primária` : tr`obra`} nestes trechos${(scope.reviewed || scope.stance) && tr`, com estes filtros`}.`}</p> : (
           <div className="overflow-auto max-h-[calc(100vh-280px)]">
             <table className="border-separate border-spacing-0.5 text-xs" onMouseLeave={() => setOver(null)}>
@@ -95,12 +95,12 @@ function Table({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
                   <th className="sticky top-0 z-10 bg-card align-bottom font-normal text-muted text-right px-1.5">{tr`Obras que citam`}</th>
                   <th className="sticky top-0 z-10 bg-card align-bottom font-normal text-muted text-right px-1.5">{tr`Citações`}</th>
                   {columns.map((c, n) => (
-                    <th key={c.key} className={`sticky top-0 z-10 bg-card align-bottom p-0 font-normal ${over?.column === n ? 'text-white' : 'text-muted'}`}>
+                    <th key={c.key} className={`sticky top-0 z-10 bg-card align-bottom p-0 font-normal ${over?.column === n ? 'text-strong' : 'text-muted'}`}>
                       <div className="flex flex-col items-center gap-1 pb-0.5">
-                        <button className="[writing-mode:vertical-rl] rotate-180 max-h-40 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-8 leading-8 hover:text-white" aria-pressed={kind === 'o' && theme === c.key}
+                        <button className="[writing-mode:vertical-rl] rotate-180 max-h-40 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-8 leading-8 hover:text-strong" aria-pressed={kind === 'o' && theme === c.key}
                           title={tr`${find(tree, c.key)?.path ?? c.key}: ${times(c.ids.length)} em ${times(c.highlights, tr`destaque`, tr`destaques`)}`} onClick={() => choose(`o\n${c.key}`)}>{nameIn(c.key)}</button>
                         <Dot color={find(tree, c.key)?.color} />
-                        {c.key !== only && inside.has(c.key) ? <button className="hover:text-white text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.key}`} title={tr`Ver os códigos que estão dentro dele`} onClick={() => change({ ...codeParams({ code: [c.key] }), s: null }, true)}>▾</button> : <span className="h-4" />}
+                        {c.key !== only && inside.has(c.key) ? <button className="hover:text-strong text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.key}`} title={tr`Ver os códigos que estão dentro dele`} onClick={() => change({ ...codeParams({ code: [c.key] }), s: null }, true)}>▾</button> : <span className="h-4" />}
                       </div>
                     </th>
                   ))}
@@ -110,12 +110,12 @@ function Table({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
                 {data.rows.slice(0, shown).map((r) => (
                   <tr key={r.key} className={kind === 'l' && who === r.key ? 'bg-raised' : ''}>
                     <th className="sticky left-0 z-10 bg-card font-normal text-left min-w-64 w-80 max-w-80 pr-2 py-1" style={{ paddingLeft: 8 + r.depth * 16 }}>
-                      <button className="text-left hover:text-white" aria-pressed={kind === 'l' && who === r.key} onClick={() => choose(`l\n\n${r.key}`)}>
+                      <button className="text-left hover:text-strong" aria-pressed={kind === 'l' && who === r.key} onClick={() => choose(`l\n\n${r.key}`)}>
                         <span className="line-clamp-2">{labelOf(r)}</span>{r.detail && <span className="text-muted line-clamp-1">{r.detail}</span>}
                       </button>
                     </th>
                     <td className="text-right tabular-nums px-1.5">{r.works}</td>
-                    <td className="text-right tabular-nums px-1.5"><button className="hover:text-white" aria-label={`${labelOf(r)}: ${times(r.ids.length)}`} onClick={() => choose(`l\n\n${r.key}`)}>{r.ids.length}</button></td>
+                    <td className="text-right tabular-nums px-1.5"><button className="hover:text-strong" aria-label={`${labelOf(r)}: ${times(r.ids.length)}`} onClick={() => choose(`l\n\n${r.key}`)}>{r.ids.length}</button></td>
                     {columns.map((c, n) => {
                       const cell = r.cells.find((x) => x.column === n);
                       if (!cell) return <td key={c.key} className="w-8 min-w-8 h-7 bg-page rounded-sm" onMouseEnter={() => setOver({ row: r.key, column: n })} />;
@@ -123,7 +123,7 @@ function Table({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
                       const here = kind === 'c' && theme === c.key && who === r.key;
                       return (
                         <td key={c.key} className="p-0 h-7">
-                          <button className="w-8 h-full min-h-7 rounded-sm tabular-nums" style={{ background: fill, color: inkOn(fill), outline: here ? '2px solid #fff' : undefined }}
+                          <button className="w-8 h-full min-h-7 rounded-sm tabular-nums" style={{ background: fill, color: inkOn(fill), outline: here ? '2px solid var(--color-strong)' : undefined }}
                             aria-label={`${labelOf(r)}, ${nameIn(c.key)}: ${times(cell.ids.length)}`} onClick={() => choose(`c\n${c.key}\n${r.key}`)}
                             onMouseEnter={() => setOver({ row: r.key, column: n })} onFocus={() => setOver({ row: r.key, column: n })}>{cell.ids.length}</button>
                         </td>

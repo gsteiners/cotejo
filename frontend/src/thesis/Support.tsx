@@ -5,7 +5,7 @@ import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { Marks } from '../maps/Heat';
 import { GREY, PALETTE } from '../maps/Network';
-import { codeKey, codeParams, CodeSelect, cut, ExportCsv, fullWork, LINE, MUTED, ORANGE, surname, times, useCodeLimit, useEscape, useMap, WithPanel } from '../maps/shared';
+import { codeKey, codeParams, CodeSelect, cut, ExportCsv, fullWork, LINE, MUTED, surname, times, useCodeLimit, useEscape, useMap, WithPanel } from '../maps/shared';
 import { href } from '../route';
 import { Support as Rests, SupportWork, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -36,7 +36,7 @@ function Loaded({ version }: { version: string }) {
   const [kind, key] = chosen.split('\n');
   // The colours go to the collections, and what has none is grey.
   const own = data.groups.filter((g) => g.key && g.key !== 'fontes' && g.key !== 'fora');
-  const colorOf = (g: string) => (g === 'fontes' ? '#dfe5ee' : g === 'fora' ? LINE : PALETTE[own.findIndex((x) => x.key === g)] ?? GREY);
+  const colorOf = (g: string) => (g === 'fontes' ? 'var(--color-ink)' : g === 'fora' ? LINE : PALETTE[own.findIndex((x) => x.key === g)] ?? GREY);
   const count = (w: SupportWork, c = chapter) => (c ? w.counts[c] ?? 0 : w.citations);
   const work = kind === 'o' ? data.works.find((w) => w.key === key) : undefined;
   const group = kind === 'g' ? data.groups.find((g) => g.key === key) : undefined;
@@ -62,7 +62,7 @@ function Loaded({ version }: { version: string }) {
                   <button className="text-left hover:text-accent truncate" title={c.name} aria-pressed={c.key === chapter} onClick={() => change({ cap: c.key, s: null })}>{c.name}</button>
                   <span className="flex gap-0.5 h-5">
                     {!all && <span className="text-muted">{tr`nenhuma citação`}</span>}
-                    {parts.map((p) => p.n > 0 && <button key={p.key} className="rounded-sm min-w-1" style={{ background: colorOf(p.key), flexGrow: p.n, flexBasis: 0, outline: group?.key === p.key ? '2px solid #fff' : undefined, border: p.key === 'fora' ? `1px solid ${MUTED}` : undefined }}
+                    {parts.map((p) => p.n > 0 && <button key={p.key} className="rounded-sm min-w-1" style={{ background: colorOf(p.key), flexGrow: p.n, flexBasis: 0, outline: group?.key === p.key ? '2px solid var(--color-strong)' : undefined, border: p.key === 'fora' ? `1px solid ${MUTED}` : undefined }}
                       title={`${p.label}: ${times(p.n)}, ${percent(p.n, all)}`} aria-label={`${c.name}, ${p.label}: ${times(p.n)}, ${percent(p.n, all)}`} onClick={() => choose(`g\n${p.key}`)} />)}
                   </span>
                   <span className="text-right tabular-nums text-muted">{all}</span>
@@ -89,7 +89,7 @@ function Legend({ data, count, colorOf, chosen, onPick }: { data: Rests; count: 
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs">
       {data.groups.map((g) => (
-        <button key={g.key} className={`inline-flex items-center gap-1.5 hover:text-white ${chosen === g.key ? 'text-white' : 'text-muted'}`} aria-pressed={chosen === g.key} onClick={() => onPick(g.key)}>
+        <button key={g.key} className={`inline-flex items-center gap-1.5 hover:text-strong ${chosen === g.key ? 'text-strong' : 'text-muted'}`} aria-pressed={chosen === g.key} onClick={() => onPick(g.key)}>
           <span className="w-2.5 h-2.5 rounded-sm" style={{ background: colorOf(g.key), border: g.key === 'fora' ? `1px solid ${MUTED}` : undefined }} />{g.label} <span className="tabular-nums">{percent(data.works.filter((w) => w.group === g.key).reduce((n, w) => n + count(w), 0), all)}</span>
         </button>
       ))}
@@ -152,9 +152,9 @@ function Sections({ data, chapter, onPick }: { data: Rests; chapter: string; onP
               <tr key={i} className="border-t border-line">
                 <td className="p-1.5">{s.name}{!chapter && names.get(s.chapter) !== s.name && <span className="block text-muted">{cut(names.get(s.chapter)!, 70)}</span>}</td>
                 <td className="p-1.5 text-right tabular-nums text-muted">{many(s.words)}</td>
-                <td className="p-1.5 text-right tabular-nums" style={bare ? { color: ORANGE } : undefined}>{s.citations}</td>
+                <td className="p-1.5 text-right tabular-nums" style={bare ? { color: 'var(--color-orange)' } : undefined}>{s.citations}</td>
                 <td className="p-1.5 text-right tabular-nums">{s.works}</td>
-                <td className="p-1.5" style={leans ? { color: ORANGE } : undefined}>{top && s.most > 1 ? <button className="text-left hover:text-accent" onClick={() => onPick(top.key)}>{tr`${brief(top)}, ${s.most} de ${s.citations} (${percent(s.most, s.citations)})`}</button> : <span className="text-muted">{s.citations ? tr`nenhuma se repete` : '–'}</span>}</td>
+                <td className="p-1.5" style={leans ? { color: 'var(--color-orange)' } : undefined}>{top && s.most > 1 ? <button className="text-left hover:text-accent" onClick={() => onPick(top.key)}>{tr`${brief(top)}, ${s.most} de ${s.citations} (${percent(s.most, s.citations)})`}</button> : <span className="text-muted">{s.citations ? tr`nenhuma se repete` : '–'}</span>}</td>
               </tr>
             );
           })}

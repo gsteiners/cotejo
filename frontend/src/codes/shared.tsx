@@ -48,7 +48,7 @@ export function Chip({ path, code, onRemove }: { path: string; code?: Code; onRe
   return (
     <span className="inline-flex items-center gap-1.5 text-xs bg-raised border border-line rounded px-2 py-0.5 max-w-full" title={code?.memo || undefined}>
       <Dot color={code?.color} /><span className="break-words min-w-0"><Path path={code?.path ?? path} /></span>
-      {onRemove && <button className="text-muted hover:text-white" onClick={onRemove} aria-label={tr`Tirar ${path}`} title={tr`Tirar`}>×</button>}
+      {onRemove && <button className="text-muted hover:text-strong" onClick={onRemove} aria-label={tr`Tirar ${path}`} title={tr`Tirar`}>×</button>}
     </span>
   );
 }
@@ -65,7 +65,7 @@ export function CodeColors({ value, disabled, onPick }: { value: string; disable
   return (
     <span className="inline-flex flex-wrap gap-1.5" role="group" aria-label={tr`Cor do código`}>
       {[...Object.entries(CODE_COLORS), ['', tr`Sem cor`]].map(([c, name]) => (
-        <button key={c} disabled={disabled} className={`w-6 h-6 rounded-full border border-line ${c === value ? 'ring-2 ring-white' : 'hover:ring-2 hover:ring-muted'} disabled:opacity-50`} style={{ background: c || 'transparent' }}
+        <button key={c} disabled={disabled} className={`w-6 h-6 rounded-full border border-line ${c === value ? 'ring-2 ring-strong' : 'hover:ring-2 hover:ring-muted'} disabled:opacity-50`} style={{ background: c || 'transparent' }}
           title={name} aria-label={name} aria-pressed={c === value} onClick={() => onPick(c)}>{c ? '' : '×'}</button>
       ))}
     </span>

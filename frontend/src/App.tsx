@@ -68,7 +68,7 @@ function outboxLabel({ waiting, codes, notes, stuck, state }: Outbox) {
 
 /** What is on its way to Zotero, where the user solves what stopped. A note goes a little after each pause in the writing, which is only told if it stops. */
 const OutboxNote = ({ outbox, className = '' }: { outbox: Outbox | null; className?: string }) => (outbox && (outbox.waiting || outbox.codes || outbox.stuck.length || outbox.notes.stuck.length || (outbox.notes.waiting && outbox.state !== 'ready')) ? (
-  <a className={`text-xs mr-3 ${className} ${outbox.stuck.length || outbox.notes.stuck.length || !['ready', 'closed'].includes(outbox.state) ? 'text-[#ffb4b4]' : 'text-muted'}`} href={href('biblioteca', 'zotero')} title={[outboxLabel(outbox), outbox.message].filter(Boolean).join('. ')}>{outboxLabel(outbox)}</a>
+  <a className={`text-xs mr-3 ${className} ${outbox.stuck.length || outbox.notes.stuck.length || !['ready', 'closed'].includes(outbox.state) ? 'text-bad' : 'text-muted'}`} href={href('biblioteca', 'zotero')} title={[outboxLabel(outbox), outbox.message].filter(Boolean).join('. ')}>{outboxLabel(outbox)}</a>
 ) : null);
 
 const HelpButton = ({ onClick, className = '' }: { onClick: () => void; className?: string }) => (
@@ -200,7 +200,7 @@ export default function App() {
     <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: () => setDialog('settings') }}>
       {windowed ? <CodesWindow outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
-          <span className="title mr-4 flex items-center gap-2"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
+          <span className="title mr-4 flex items-center gap-2 !text-xl !font-bold"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
           <nav className="flex gap-1">
             {(Object.keys(AREAS) as Area[]).map((a) => (
               <a key={a} href={href(a)} className="tab" aria-selected={a === area} aria-current={a === area ? 'page' : undefined}>{AREAS[a]}</a>
@@ -222,7 +222,7 @@ export default function App() {
             </a>
           )}
           {!!review?.waiting && (review.problem ? (
-            <span className="text-xs mr-3 text-[#ffb4b4]">{tr`A revisão pela IA parou. ${review.problem}`} <button className="link" onClick={() => api.startAi().then(watchReview, () => {})}>{tr`Tentar de novo`}</button></span>
+            <span className="text-xs mr-3 text-bad">{tr`A revisão pela IA parou. ${review.problem}`} <button className="link" onClick={() => api.startAi().then(watchReview, () => {})}>{tr`Tentar de novo`}</button></span>
           ) : <span className="text-xs text-accent mr-3">{tr`IA revisando: faltam ${review.waiting.toLocaleString(LOCALE)} notas`}</span>)}
           <OutboxNote outbox={outbox} />
           <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
@@ -230,7 +230,7 @@ export default function App() {
           <IconButton picture="settings" name={tr`Configurações`} onClick={() => setDialog('settings')} />
           <HelpButton onClick={() => setDialog('help')} />
         </header>
-        {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-[#ffb4b4]" role="status">{tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
+        {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
         <main className="flex-1 min-h-0 overflow-y-auto">
           {inZotero ? <Zotero /> : !data.counts.works && area !== 'dissertacao' ? (
             <Empty title={tr`Seu acervo está vazio`}>

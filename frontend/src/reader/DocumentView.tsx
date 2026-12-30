@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
+import { isLight, useTheme } from '../theme';
 import type { Box, Citation, DocumentInfo, Figure, Note, PageContent, PageInfo } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
@@ -236,7 +237,8 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
   const passage = resizing ?? chosen;
   const hue = noteHeld ? COLOURS.note : marked ? COLOURS.marker : COLOURS.passage;
   const ends = useMemo(() => (selection ? [] : endsOf(passage, content, noteHeld ? note : null)), [selection, passage, content, noteHeld, note]);
-  const light = THEMES[look.theme].light;
+  const programTheme = useTheme();
+  const light = THEMES[look.theme].text ? THEMES[look.theme].light : isLight(programTheme); // the original has the colours of the program
   const [codeOver, codeDrop] = useCodeDrop((e) => {
     const span = showHighlights && (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
     return span ? highlightToCode(content, marked, Number(span.dataset.o)) : null;

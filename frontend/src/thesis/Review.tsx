@@ -19,10 +19,10 @@ const STATUS: Record<CheckedQuote['status'], { label: string; color: string }> =
   words: { label: tr`Palavras diferentes`, color: '#e76624' },
   page: { label: tr`Página diferente`, color: '#e76624' },
   missing: { label: tr`Não encontrada`, color: '#e76624' },
-  slight: { label: tr`Quase igual`, color: '#519ced' },
+  slight: { label: tr`Quase igual`, color: 'var(--ramp-4)' },
   same: { label: tr`Igual`, color: '#00a888' },
-  translated: { label: tr`Traduzida`, color: '#64748b' },
-  absent: { label: tr`Sem como conferir`, color: '#64748b' },
+  translated: { label: tr`Traduzida`, color: 'var(--color-grey)' },
+  absent: { label: tr`Sem como conferir`, color: 'var(--color-grey)' },
 };
 const ORDER = Object.keys(STATUS) as CheckedQuote['status'][];
 
@@ -138,7 +138,7 @@ function Copy({ runs }: { runs: Finding['suggestion'] }) {
 function Where({ place }: { place: ReviewPlace }) {
   return (
     <div className="border-t border-line py-2 mt-2">
-      <p className="quote">{place.before}<mark className="bg-[#5a3a16] text-inherit rounded-sm">{place.hit}</mark>{place.after}</p>
+      <p className="quote">{place.before}<mark className="bg-mark text-inherit rounded-sm">{place.hit}</mark>{place.after}</p>
       {place.better && <p className="mt-1 text-xs">{tr`Sugestão:`} <span className="text-[15px] text-accent">{place.better}</span></p>}
       {(place.note > 0 || place.section) && <p className="text-xs text-muted mt-1">{[place.note > 0 && tr`Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}</p>}
     </div>

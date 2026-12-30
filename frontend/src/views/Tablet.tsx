@@ -13,8 +13,8 @@ import { TabletBoards as Boards, boardsFailed, boardsSaid } from './TabletBoards
 import { TabletRequests } from './TabletRequests';
 
 const STATES: Record<Exclude<TabletState, ''>, { label: string; title: string; style: string }> = {
-  here: { label: tr`No tablet`, title: tr`O tablet avisou que tem este livro`, style: 'border-[#2f6f4f] text-[#8fdcb4]' },
-  behind: { label: tr`No tablet, falta atualizar`, title: tr`O Koofr tem dados mais novos, que o tablet ainda não baixou`, style: 'border-[#7a6426] text-[#ecd283]' },
+  here: { label: tr`No tablet`, title: tr`O tablet avisou que tem este livro`, style: 'border-good/40 text-good' },
+  behind: { label: tr`No tablet, falta atualizar`, title: tr`O Koofr tem dados mais novos, que o tablet ainda não baixou`, style: 'border-warn/40 text-warn' },
   waiting: { label: tr`Falta baixar no tablet`, title: tr`Está no Koofr, e o tablet ainda não avisou que o baixou`, style: 'border-line text-muted' },
 };
 export const at = (when: string) => when.replace(/^(\d+)-(\d+)-(\d+) /, '$3/$2/$1, ');

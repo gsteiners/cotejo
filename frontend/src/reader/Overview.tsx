@@ -34,7 +34,7 @@ export function Outline({ doc, citations, page, onGo }: { doc: DocumentInfo; cit
       {entries.map((o, i) => {
         const most = Math.max(1, ...o.bars);
         return (
-          <button key={i} className={`row flex w-full items-center gap-2 text-left text-xs py-1 pr-2 ${i === current ? 'bg-raised text-white' : 'text-muted'}`} style={{ paddingLeft: `${o.level * 0.6}rem` }}
+          <button key={i} className={`row flex w-full items-center gap-2 text-left text-xs py-1 pr-2 ${i === current ? 'bg-raised text-strong' : 'text-muted'}`} style={{ paddingLeft: `${o.level * 0.6}rem` }}
             aria-current={i === current || undefined} onClick={() => onGo(o.page_num, o.offset)} title={`${o.title}: ${o.count} ${o.count === 1 ? tr`citação` : tr`citações`}`}>
             <span className="flex-1 truncate">{o.title}</span>
             {o.count > 0 && (
@@ -90,10 +90,10 @@ export function Strip({ doc, citations, selected, page, onGo }: { doc: DocumentI
     <div className="border-t border-line px-3 py-1.5" title={tr`Clique para ir a esse ponto do livro`}>
       <svg viewBox="0 0 1000 40" preserveAspectRatio="none" className="w-full h-10 cursor-pointer block" role="img" aria-label={tr`Distribuição das citações pelo livro`}
         onClick={(e) => onGo(...place(e))} onMouseMove={(e) => { e.currentTarget.parentElement!.title = name(place(e)[0]); }}>
-        <rect x={x([page, 0])} width={Math.max(3, x([page + 1, 0]) - x([page, 0]))} y="0" height="40" fill="#fff" opacity="0.25" />
+        <rect x={x([page, 0])} width={Math.max(3, x([page + 1, 0]) - x([page, 0]))} y="0" height="40" fill="var(--color-strong)" opacity="0.25" />
         {chapters.map((c, i) => <rect key={i} x={x([c.page_num, c.offset])} width="0.8" y="0" height="40" fill="var(--color-line)" />)}
         {bars.map((n, i) => n > 0 && <rect key={i} x={i * width} width={width * 0.8} y={36 - Math.max(3, (n / most) * 34)} height={Math.max(3, (n / most) * 34)} fill={COLOURS.passage} opacity={selected ? 0.55 : 1} />)}
-        {same.map((c) => <rect key={c.id} x={x(placeOf(c)) - 1} width={c.id === selected!.id ? 3.5 : 2} y={c.id === selected!.id ? 0 : 8} height="36" fill="#fff" />)}
+        {same.map((c) => <rect key={c.id} x={x(placeOf(c)) - 1} width={c.id === selected!.id ? 3.5 : 2} y={c.id === selected!.id ? 0 : 8} height="36" fill="var(--color-strong)" />)}
         <rect x="0" width="1000" y="36" height="0.8" fill="var(--color-line)" />
       </svg>
     </div>

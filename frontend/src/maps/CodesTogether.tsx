@@ -109,7 +109,7 @@ function About({ data, near, names, rows }: { data: Together; near: Near; names:
             {data.alone.map((r, i) => (
               <li key={r.key} className="flex gap-2 py-0.5 px-1.5">
                 {r.count ? <button className="link flex-1 min-w-0" title={alone[i].title} onClick={() => choose(`l\n\n${r.key}`)}>{alone[i].name}</button> : <span className="flex-1 min-w-0">{alone[i].name}</span>}
-                {alone[i].open && <button className="text-muted hover:text-white px-1" aria-label={tr`Abrir ${alone[i].name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={alone[i].open}>▾</button>}
+                {alone[i].open && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${alone[i].name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={alone[i].open}>▾</button>}
                 <span className="text-muted">{counted(r.count, near)}</span>
               </li>
             ))}

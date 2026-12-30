@@ -69,7 +69,7 @@ function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Disserta
     <section className="card px-4 py-3 mb-4 text-xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="flex-1 min-w-60">
-          {data.is_example && <strong className="text-[#ffb38a]">{tr`Exemplo, com texto inventado.`} </strong>}
+          {data.is_example && <strong className="text-warn">{tr`Exemplo, com texto inventado.`} </strong>}
           {tr`${times(data.chapters.length, tr`capítulo`, tr`capítulos`)}, ${many(words)} palavras, ${times(data.references, tr`referência`, tr`referências`)}.`}
           <span className="text-muted break-all"> {data.folder}</span>
         </p>

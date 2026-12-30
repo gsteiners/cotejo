@@ -275,24 +275,24 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
         onMouseUp={() => (drag.current = null)}
         onMouseLeave={() => (drag.current = null)}
       >
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[72vh] block" fontFamily="Inter Variable, sans-serif">
-          <rect width={W} height={H} fill="#11141a" />
+        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[72vh] block" fontFamily="var(--font-sans)">
+          <rect width={W} height={H} fill="var(--color-card)" />
           <g transform={`translate(${pan.x + CX}, ${pan.y + CY}) scale(${zoom}) translate(${-CX}, ${-CY})`}>
             {layout.rings.map((ring) => (
               <g key={ring.label}>
-                <circle cx={CX} cy={CY} r={ring.r} fill="none" stroke="#242b38" />
-                <text x={CX} y={CY - ring.r + 12} textAnchor="middle" fill="#7c8599" fontSize="9.5">{ring.label}</text>
+                <circle cx={CX} cy={CY} r={ring.r} fill="none" stroke="var(--color-line)" />
+                <text x={CX} y={CY - ring.r + 12} textAnchor="middle" fill="var(--color-muted)" fontSize="9.5">{ring.label}</text>
               </g>
             ))}
             {layout.yearTicks.map((t) => (
               <g key={t.year}>
-                <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="#363f52" />
-                <text x={t.lx} y={t.ly + 3} textAnchor="middle" fill="#7c8599" fontSize="10">{t.year}</text>
+                <line x1={t.x1} y1={t.y1} x2={t.x2} y2={t.y2} stroke="var(--color-line)" />
+                <text x={t.lx} y={t.ly + 3} textAnchor="middle" fill="var(--color-muted)" fontSize="10">{t.year}</text>
               </g>
             ))}
-            <circle cx={CX} cy={CY} r={INNER_R} fill="#1a202c" stroke="#2d3546" />
-            <text x={CX} y={CY - 2} textAnchor="middle" fill="#f1f4f9" fontSize="14.5" fontWeight="600">{surname}</text>
-            <text x={CX} y={CY + 15} textAnchor="middle" fill="#8b94a6" fontSize="10.5">{texts} {texts === 1 ? tr`obra` : tr`obras`}</text>
+            <circle cx={CX} cy={CY} r={INNER_R} fill="var(--color-raised)" stroke="var(--color-line)" />
+            <text x={CX} y={CY - 2} textAnchor="middle" fill="var(--color-ink)" fontSize="14.5" fontWeight="600">{surname}</text>
+            <text x={CX} y={CY + 15} textAnchor="middle" fill="var(--color-muted)" fontSize="10.5">{texts} {texts === 1 ? tr`obra` : tr`obras`}</text>
 
             {layout.placed.map((n: any) => {
               const active = selectedKey === n.key || hovered?.key === n.key;
@@ -305,13 +305,13 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
                   onClick={() => onSelect(n)} onKeyDown={(e) => e.key === 'Enter' && onSelect(n)}
                 >
                   {labelled && n.leaderDist > 14 && (
-                    <line x1={n.edgeX} y1={n.edgeY} x2={n.lx + (n.isRight ? -3 : 3)} y2={n.ly} stroke={active ? '#7ab3ff' : '#434f68'} />
+                    <line x1={n.edgeX} y1={n.edgeY} x2={n.lx + (n.isRight ? -3 : 3)} y2={n.ly} stroke={active ? 'var(--color-accent)' : 'var(--color-edge)'} />
                   )}
-                  <circle cx={n.x} cy={n.y} r={n.r} fill={fill(n)} stroke={active ? '#ffffff' : '#11141a'} strokeWidth={2} />
+                  <circle cx={n.x} cy={n.y} r={n.r} fill={fill(n)} stroke={active ? 'var(--color-strong)' : 'var(--color-card)'} strokeWidth={2} />
                   {labelled && (
-                    <g pointerEvents="none" textAnchor={anchor} paintOrder="stroke" stroke="#11141a" strokeWidth={3} strokeLinejoin="round">
-                      <text x={n.lx} y={n.ly + (n.showSub ? -1 : 3.5)} fill="#e2e7f0" fontSize={n.origIdx < 6 ? 11.5 : 10.2} fontWeight={n.origIdx < 6 ? 600 : 500}>{n.name}</text>
-                      {n.showSub && <text x={n.lx} y={n.ly + 11} fill="#8a95ab" fontSize="9">{subLabel(n)}</text>}
+                    <g pointerEvents="none" textAnchor={anchor} paintOrder="stroke" stroke="var(--color-card)" strokeWidth={3} strokeLinejoin="round">
+                      <text x={n.lx} y={n.ly + (n.showSub ? -1 : 3.5)} fill="var(--color-ink)" fontSize={n.origIdx < 6 ? 11.5 : 10.2} fontWeight={n.origIdx < 6 ? 600 : 500}>{n.name}</text>
+                      {n.showSub && <text x={n.lx} y={n.ly + 11} fill="var(--color-muted)" fontSize="9">{subLabel(n)}</text>}
                     </g>
                   )}
                 </g>
@@ -319,19 +319,19 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
             })}
           </g>
 
-          <text x={24} y={34} fill="#eef1f7" fontSize="19" fontWeight="600" fontFamily="Georgia, serif">{tr`Quem ${author} cita`}</text>
-          <text x={24} y={53} fill="#8b94a6" fontSize="11.5">
+          <text x={24} y={34} fill="var(--color-ink)" fontSize="19" fontWeight="600" fontFamily="var(--font-title)">{tr`Quem ${author} cita`}</text>
+          <text x={24} y={53} fill="var(--color-muted)" fontSize="11.5">
             {nodes.length < total ? tr`os ${nodes.length} principais de ${total} autores e fontes` : tr`${total} autores e fontes`}
           </text>
           <g transform={`translate(24, ${H - 50})`}>
             {LEGENDS[colorBy].map(([label, color], i) => (
               <g key={label} transform={`translate(${i * 100}, 0)`}>
                 <circle cx={5} cy={-3} r={5} fill={color} />
-                <text x={15} fill="#9aa3b5" fontSize="10.5">{label}</text>
+                <text x={15} fill="var(--color-muted)" fontSize="10.5">{label}</text>
               </g>
             ))}
-            <text y={20} fill="#7c8599" fontSize="10">{tr`área = número de citações · mais perto do centro = citado em mais obras`}</text>
-            <text y={34} fill="#7c8599" fontSize="10">{tr`sentido horário = ano da obra em que aparece primeiro`}</text>
+            <text y={20} fill="var(--color-muted)" fontSize="10">{tr`área = número de citações · mais perto do centro = citado em mais obras`}</text>
+            <text y={34} fill="var(--color-muted)" fontSize="10">{tr`sentido horário = ano da obra em que aparece primeiro`}</text>
           </g>
         </svg>
 

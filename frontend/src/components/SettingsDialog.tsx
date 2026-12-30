@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { LANG, keepLanguage, tr } from '../lang';
+import { keepTheme, PROGRAM_THEMES, ProgramTheme, useTheme } from '../theme';
 import { LANGUAGES } from '../types';
 import { Originals } from '../views/Exchange';
 import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
@@ -9,6 +10,24 @@ import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
 const TRANSLATES = 'translategemma';
 /** How it calls the languages. */
 const TESSERACT: Record<string, string> = { por: 'PT', eng: 'EN', spa: 'ES', fra: 'FR', deu: 'DE', ita: 'IT' };
+
+/** Changes at once, with nothing to save: it is of this browser, as the widths and the look of the pages, and not of the database. */
+function Themes() {
+  const theme = useTheme();
+  return (
+    <div role="group" aria-label={tr`Tema`} className="mb-3">
+      <p className="label">{tr`Tema`}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {(Object.keys(PROGRAM_THEMES) as ProgramTheme[]).map((k) => (
+          <button key={k} type="button" data-theme={k} className={`flex-1 rounded border border-line bg-card text-ink px-2 py-1.5 text-xs ${k === theme ? 'outline-2 outline-accent' : ''}`} aria-pressed={k === theme} onClick={() => keepTheme(k)}>
+            {PROGRAM_THEMES[k]}
+            <span className="flex justify-center gap-1 mt-1" aria-hidden>{['bg-accent', 'bg-main', 'bg-warn', 'bg-bad'].map((c) => <span key={c} className={`w-2.5 h-2.5 rounded-full ${c}`} />)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function SettingsDialog({ onClose }: { onClose: () => void }) {
   const { refresh, watchReview } = useShared();
@@ -42,6 +61,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog title={tr`Configurações`} onClose={onClose}>
+      <Themes />
       {!data ? <Loading error={loadError} /> : (
         <form onSubmit={submit} className="space-y-3">
           <label className="block">

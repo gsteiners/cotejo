@@ -182,8 +182,8 @@ function Dropped({ busy, error, did, onClose }: { busy: boolean; error: string; 
   const shown = busy || error || did;
   return (
     <div role="status" className={shown ? 'fixed bottom-6 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-4 py-2 flex items-center gap-3 w-max max-w-[calc(100vw-2rem)]' : 'sr-only'}>
-      {busy ? tr`Aguarde…` : error ? <span className="text-[#ffb4b4]">{error}</span> : did && <><span>{did.said}</span><button className="link" onClick={did.undo}>{tr`Desfazer`}</button></>}
-      {!busy && shown && <button className="text-muted hover:text-white" aria-label={tr`Fechar`} onClick={onClose}>×</button>}
+      {busy ? tr`Aguarde…` : error ? <span className="text-bad">{error}</span> : did && <><span>{did.said}</span><button className="link" onClick={did.undo}>{tr`Desfazer`}</button></>}
+      {!busy && shown && <button className="text-muted hover:text-strong" aria-label={tr`Fechar`} onClick={onClose}>×</button>}
     </div>
   );
 }

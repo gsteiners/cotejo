@@ -47,7 +47,7 @@ export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnTyp
   const what = !aim ? '' : aim.marks > 1 ? tr`${aim.marks} destaques escolhidos` : aim.marks ? tr`Destaque` : tr`Trecho marcado`;
   return (
     <section className={`card h-40 shrink-0 mb-2 p-2.5 flex flex-col gap-1.5 ${aim && !aim.locked ? 'border-accent/60' : ''}`} aria-label={tr`Selecionado no Leitor`}>
-      <p className="text-xs text-muted truncate shrink-0" title={reader?.title}>{tr`No Leitor`}{what && <> · <span className="text-[#e8ecf3]">{what}</span></>}{reader?.title && ` · ${reader.title}`}</p>
+      <p className="text-xs text-muted truncate shrink-0" title={reader?.title}>{tr`No Leitor`}{what && <> · <span className="text-ink">{what}</span></>}{reader?.title && ` · ${reader.title}`}</p>
       {!aim ? (
         <p className="text-xs text-muted flex-1">{reader ? tr`Marque um trecho ou selecione um destaque no Leitor, e aplique os códigos daqui. Ou arraste um código até um destaque de lá.` : tr`Nenhum Leitor aberto. Com uma obra aberta em outra janela, os códigos podem ser aplicados daqui.`}</p>
       ) : (
@@ -61,7 +61,7 @@ export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnTyp
         </>
       )}
       <p className="text-xs text-muted shrink-0 flex gap-2" role="status">
-        {problem ? <span className="text-[#ffb4b4] flex-1 min-w-0 truncate" title={problem}>{problem}</span>
+        {problem ? <span className="text-bad flex-1 min-w-0 truncate" title={problem}>{problem}</span>
           : <span className="flex-1 min-w-0 truncate">{aim && !aim.locked && (reader!.sequence ? tr`+ aplica e vem o próximo; com Shift, fica neste` : tr`+ aplica o código; o nome mostra os trechos`)}</span>}
         {last && <button className="link shrink-0" title={tr`Desfazer ${last.label} (Ctrl+Z)`} onClick={undo}>{tr`Desfazer`}</button>}
       </p>

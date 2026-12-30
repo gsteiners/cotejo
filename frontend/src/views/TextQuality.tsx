@@ -74,7 +74,7 @@ export function QualityOf({ id, known }: { id: number; known: Known }) {
       <h3 className="font-semibold mb-1">{tr`Qualidade do texto`}</h3>
       {state && isFaulty(state) && (
         <>
-          <p className="text-[#ffb4b4] first-letter:uppercase">{NAMES[state]}</p>
+          <p className="text-bad first-letter:uppercase">{NAMES[state]}</p>
           <p className="text-xs text-muted mt-1">{MEANING[state]}</p>
           {state !== 'none' && <p className="text-xs mt-1">{work!.notes == null ? tr`Das palavras das páginas medidas, ${percent(work!.score!)} batem com a imagem.` : tr`Das palavras das páginas medidas, ${percent(work!.score!)} batem com a imagem; nas páginas de notas, ${percent(work!.notes)}.`}</p>}
           <ul className="text-xs text-muted mt-1">
@@ -97,7 +97,7 @@ export function QualityOfItem({ item, known }: { item: string; known: Known }) {
   if (!found) return null;
   if (!found.state) return <span className="block text-xs text-muted mt-0.5">{tr`Não consegui medir:`} {found.problem}</span>;
   return (
-    <span className={`block text-xs mt-0.5 ${isFaulty(found.state) ? 'text-[#ffb4b4]' : 'text-muted'}`}>
+    <span className={`block text-xs mt-0.5 ${isFaulty(found.state) ? 'text-bad' : 'text-muted'}`}>
       <span className="inline-block first-letter:uppercase">{NAMES[found.state]}</span>
       {found.score != null && <> · {tr`${percent(found.score)} das palavras batem com a imagem`}{found.notes != null && tr`, ${percent(found.notes)} nas notas`}</>}
     </span>

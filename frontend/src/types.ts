@@ -1,15 +1,16 @@
 import { Language, tr } from './lang';
 
+/** Everything that has no hue of its own in a chart. */
+const GREY = 'var(--color-grey)';
+// One hue, further from the surface the more a source weighs: see the themes in `index.css`.
 export const DEPTHS: Record<string, { label: string; color: string }> = {
-  central: { label: 'Central', color: '#9dc8f7' },
-  substantive: { label: tr`Substantiva`, color: '#519ced' },
-  supporting: { label: tr`De apoio`, color: '#2370cd' },
-  passing: { label: tr`De passagem`, color: '#1757ac' },
-  undetermined: { label: tr`Sem avaliação`, color: '#64748b' },
+  central: { label: 'Central', color: 'var(--ramp-5)' },
+  substantive: { label: tr`Substantiva`, color: 'var(--ramp-4)' },
+  supporting: { label: tr`De apoio`, color: 'var(--ramp-3)' },
+  passing: { label: tr`De passagem`, color: 'var(--ramp-2)' },
+  undetermined: { label: tr`Sem avaliação`, color: GREY },
 };
 
-// Three hues that colour-blind readers can tell apart; everything else is grey.
-const GREY = '#64748b';
 /** What is cited, when it is not a work of the bibliography. */
 export const SOURCE_KINDS: Record<string, { label: string }> = {
   work: { label: tr`Obra` },
@@ -39,6 +40,7 @@ export const SYSTEMS: Record<string, string> = {
 };
 export const LANGUAGES: Record<string, string> = { PT: tr`português`, EN: tr`inglês`, ES: tr`espanhol`, FR: tr`francês`, DE: tr`alemão`, IT: tr`italiano` };
 
+// Three hues that colour-blind readers can tell apart, in every theme; everything else is grey.
 export const STANCES: Record<string, { label: string; color: string }> = {
   builds_on: { label: tr`Apoia-se`, color: '#338ced' },
   criticizes: { label: tr`Critica`, color: '#e76624' },

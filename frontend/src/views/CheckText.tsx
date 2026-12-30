@@ -269,7 +269,7 @@ function Answered({ check, takeBack, toPage }: Shared) {
         {all.slice(0, many).map((f) => (
           <li key={f.id} className="flex gap-3 px-3 py-1.5 text-xs">
             <a className="link w-24 shrink-0" href={toPage(f.page_num)}>{labelOf(check, f.page_num)}</a>
-            <span className="flex-1 min-w-0 break-words">{saidOf(f)}{f.lost && <span className="text-[#ffb4b4]"> · {tr`sem lugar no texto refeito depois`}</span>}</span>
+            <span className="flex-1 min-w-0 break-words">{saidOf(f)}{f.lost && <span className="text-bad"> · {tr`sem lugar no texto refeito depois`}</span>}</span>
             <button className="link shrink-0" disabled={busy} onClick={() => run(() => takeBack(f.id))}>{tr`Desfazer`}</button>
           </li>
         ))}

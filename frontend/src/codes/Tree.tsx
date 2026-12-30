@@ -105,7 +105,7 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
           <span className="text-xs text-muted tabular-nums" title={c.total !== c.own ? tr`${c.own} com este código, ${c.total} contando os que estão dentro dele` : undefined}>{c.total || ''}</span>
         </button>
         {aim && <Apply path={c.path} on={aim.codes?.includes(c.key) ?? null} onApply={aim.onApply} />}
-        {here && fits(c.key, true) && <span data-join className={`absolute right-1 inset-y-0.5 flex items-center rounded border px-3 text-xs ${here.join ? 'bg-[#1d5fb8] border-[#1d5fb8] text-white' : 'bg-raised border-line text-muted'}`}>{tr`Juntar`}</span>}
+        {here && fits(c.key, true) && <span data-join className={`absolute right-1 inset-y-0.5 flex items-center rounded border px-3 text-xs ${here.join ? 'bg-main border-main text-on-main' : 'bg-raised border-line text-muted'}`}>{tr`Juntar`}</span>}
       </li>
     );
   };
@@ -122,7 +122,7 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
 
 /** Its place is kept when there is nothing to put a code on, so that nothing moves under the mouse. The second click of two is not another one. */
 const Apply = ({ path, on, onApply }: { path: string; on: boolean | null; onApply: (path: string, on: boolean, stay: boolean) => void }) => (
-  <button className={`shrink-0 w-8 h-6 mr-1 rounded border ${on === null ? 'invisible' : ''} ${on ? 'bg-[#1d5fb8] border-[#1d5fb8] text-white' : 'border-line text-muted hover:border-accent hover:text-white'}`}
+  <button className={`shrink-0 w-8 h-6 mr-1 rounded border ${on === null ? 'invisible' : ''} ${on ? 'bg-main border-main text-on-main' : 'border-line text-muted hover:border-accent hover:text-strong'}`}
     aria-pressed={!!on} aria-label={on ? tr`Tirar ${path} do que está no Leitor` : tr`Aplicar ${path} ao que está no Leitor`} title={on ? tr`Tirar do que está selecionado no Leitor` : tr`Aplicar ao que está selecionado no Leitor`}
     onClick={(e) => { if (e.detail < 2) onApply(path, !on, e.shiftKey); }}>{on ? '✓' : '+'}</button>
 );

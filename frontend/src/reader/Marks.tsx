@@ -177,7 +177,7 @@ export function HighlightList({ work, all, marks, latest, drawn, doc, page, q, o
             {colors.map((c) => {
               const on = filter.colors.includes(c);
               return (
-                <button key={c} className={`w-4 h-4 rounded-sm ${on ? 'ring-2 ring-white' : filter.colors.length ? 'opacity-50' : ''}`} style={{ background: c }} aria-label={HIGHLIGHT_COLORS[c] ?? tr`Cor ${c}`} aria-pressed={on}
+                <button key={c} className={`w-4 h-4 rounded-sm ${on ? 'ring-2 ring-strong' : filter.colors.length ? 'opacity-50' : ''}`} style={{ background: c }} aria-label={HIGHLIGHT_COLORS[c] ?? tr`Cor ${c}`} aria-pressed={on}
                   title={`${HIGHLIGHT_COLORS[c] ?? c} (${all.filter((h) => h.color === c).length}): ${on ? tr`tirar do filtro` : filter.colors.length ? tr`somar às escolhidas` : tr`só esta cor`}`}
                   onClick={() => onFilter({ ...filter, colors: on ? filter.colors.filter((x) => x !== c) : [...filter.colors, c] })} />
               );

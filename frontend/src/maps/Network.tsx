@@ -15,9 +15,9 @@ const LEAST = [2, 3, 5, 10, 20, 50];
 const COLORS: Record<GroupBy, string> = { current: tr`Cores por corrente`, collection: tr`Cores por coleção` };
 const FILTER = { current: 'corrente', collection: 'colecao' };
 
-/** Six that can be told apart by those who do not see some colours, each from any other and from the grey; more than these there are not. */
-export const PALETTE = ['#53a9f5', '#e05a2b', '#f0cf4e', '#8b55e8', '#00ac82', '#f4a9c0'];
-export const GREY = '#64748b';
+/** Six that can be told apart by those who do not see some colours, each from any other and from the grey, on the card of each theme; more than these there are not. */
+export const PALETTE = [1, 2, 3, 4, 5, 6].map((n) => `var(--series-${n})`);
+export const GREY = 'var(--color-grey)';
 
 /** A work, with what decides its size, `weight`, and how many lines it has. */
 interface Node extends MapWork { was_read: number; cites: number; cited_by: number; references: number; weight: number; lines: number }
@@ -110,7 +110,7 @@ function Mark({ n, colors, chosen }: { n: Placed; colors: string[]; chosen: bool
           {slices(colors).map((s, i) => <path key={i} d={slice({ startAngle: s.startAngle, endAngle: s.endAngle, innerRadius: n.was_read ? 0 : n.r - 2.5, outerRadius: n.r })!} fill={colors[i]} stroke={SURFACE} strokeWidth={1} />)}
         </g>
       )}
-      {chosen && <circle cx={n.x} cy={n.y} r={n.r + 1} fill="none" stroke="#ffffff" strokeWidth={2} />}
+      {chosen && <circle cx={n.x} cy={n.y} r={n.r + 1} fill="none" stroke="var(--color-strong)" strokeWidth={2} />}
     </>
   );
 }
@@ -280,7 +280,7 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
                   <button className="row inline-flex items-center gap-1.5 px-1.5 py-1 aria-pressed:bg-line" aria-pressed={held === g.key} title={tr`Destacar na rede`} onClick={() => { setHeld(held === g.key ? null : g.key); if (chosen) choose(null); }} onFocus={() => setOver(`g${g.key}`)} onBlur={() => setOver('')}>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: g.color }} />{cut(g.label, 40)}<span className="text-muted tabular-nums">{g.works.length}</span>
                   </button>
-                  {g.more && <button className="text-muted hover:text-white px-1" aria-label={tr`Abrir ${g.label}`} title={by === 'collection' ? tr`Só as obras desta coleção, nas cores das que estão dentro dela` : tr`Só as obras desta corrente, nas cores das que estão dentro dela`} onClick={() => change({ [FILTER[by]]: g.key, s: null }, true)}>▾</button>}
+                  {g.more && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${g.label}`} title={by === 'collection' ? tr`Só as obras desta coleção, nas cores das que estão dentro dela` : tr`Só as obras desta corrente, nas cores das que estão dentro dela`} onClick={() => change({ [FILTER[by]]: g.key, s: null }, true)}>▾</button>}
                 </span>
               ))}
               {groups.length > PALETTE.length + 1 && <span className="text-muted">{tr`As menores ficam em cinza: aponte para o nome para ver onde estão.`}</span>}
@@ -290,10 +290,10 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
             <p className="p-6 text-muted">{data.coupled ? (data.of.most ? tr`Nenhuma obra tem tantas referências em comum com outra: o máximo aqui é ${data.of.most}.` : tr`Nenhuma obra cita o mesmo que outra, com esses filtros.`) : tr`Nenhuma obra cita outra, com esses filtros.`}</p>
           ) : (
             <>
-              <Hint>{node ? <><b className="text-[#e8ecf3]">{node.author || tr`Sem autor`}, {cut(node.title, 110)}</b> ({yearLabel(node.year)}): {says(node)}.</> : edge ? labelOf(edge) : group ? <><b className="text-[#e8ecf3]">{group.label}</b>{tr`: ${times(group.works.length, tr`obra ligada`, tr`obras ligadas`)} a outras.`}</> : tr`Aponte para uma obra para ver as ligações dela. Clique para fixar.`}</Hint>
+              <Hint>{node ? <><b className="text-ink">{node.author || tr`Sem autor`}, {cut(node.title, 110)}</b> ({yearLabel(node.year)}): {says(node)}.</> : edge ? labelOf(edge) : group ? <><b className="text-ink">{group.label}</b>{tr`: ${times(group.works.length, tr`obra ligada`, tr`obras ligadas`)} a outras.`}</> : tr`Aponte para uma obra para ver as ligações dela. Clique para fixar.`}</Hint>
               <div ref={ref} className="overflow-x-auto">
                 {width > 0 && (
-                  <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="Inter Variable, sans-serif" fontSize="11" onClick={(e) => { if (e.target === e.currentTarget) { choose(null); setHeld(null); } }}>
+                  <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="var(--font-sans)" fontSize="11" onClick={(e) => { if (e.target === e.currentTarget) { choose(null); setHeld(null); } }}>
                     <rect width={W} height={H} fill={SURFACE} pointerEvents="none" />
                     <defs>
                       {[BLUE, ORANGE].map((c) => <marker key={c} id={`seta${c.slice(1)}`} viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L8,4L0,8Z" fill={c} /></marker>)}
@@ -306,7 +306,7 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
                     ))}
                     {data.edges.map((e) => (
                       <g key={e.key} onClick={() => choose(e.key)} onMouseEnter={() => setOver(e.key)} onMouseLeave={() => setOver('')} className="cursor-pointer">
-                        <path d={curve(nodes.get(e.source)!, nodes.get(e.target)!, false)} fill="none" stroke="#56627a" strokeOpacity={near ? 0.18 : 0.5} strokeWidth={thick(e)} />
+                        <path d={curve(nodes.get(e.source)!, nodes.get(e.target)!, false)} fill="none" stroke="var(--color-edge)" strokeOpacity={near ? 0.18 : 0.5} strokeWidth={thick(e)} />
                         <path d={curve(nodes.get(e.source)!, nodes.get(e.target)!, false)} fill="none" stroke="transparent" strokeWidth={9} />
                       </g>
                     ))}

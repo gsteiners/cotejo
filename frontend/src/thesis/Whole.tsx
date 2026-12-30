@@ -4,7 +4,7 @@ import { listed, Row } from '../csv';
 import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
 import { Cell, Heat, useChosen } from '../maps/Heat';
-import { BLUE, cut, ExportCsv, inkOn, ORANGE, shade, times, useEscape, useMap, WithPanel } from '../maps/shared';
+import { BLUE, cut, ExportCsv, inkOn, ORANGE, times, useEscape, useMap, useShade, WithPanel } from '../maps/shared';
 import { href } from '../route';
 import { Dissertation, NamedPerson, People as Named, Told, VocabularyKind } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
@@ -47,13 +47,13 @@ function People({ version }: { version: string }) {
   const state = params.get('falta') ?? '';
   const gone = !!params.get('tirados');
   useEscape(() => chosen && choose(null));
+  const real = data?.people.filter((p) => !p.hidden) ?? [];
+  const color = useShade(Math.max(2, ...real.flatMap((p) => Object.values(p.counts))));
   if (!data) return <Loading error={error} />;
 
-  const real = data.people.filter((p) => !p.hidden);
   const shown = (gone ? data.people.filter((p) => p.hidden) : real).filter((p) => (!who || p.is_author === (who === 'autores')) && plain(p.name).includes(wanted)
     && (!state || (state === 'sem' ? stateOf(p) === 'never' : state === 'tarde' ? stateOf(p) === 'late' : p.returns.length > 0)));
   const open = data.people.find((p) => p.key === chosen);
-  const color = shade(Math.max(2, ...real.flatMap((p) => Object.values(p.counts))));
   const says = (p: NamedPerson) => ({ known: tr`dispensa`, told: tr`na primeira vez`, late: tr`só depois`, never: tr`não achei` })[stateOf(p)];
   const sheet = (): Row[] => [
     [tr`Pessoa`, tr`Formas`, tr`Autor citado`, tr`Primeira vez em`, tr`Apresentação`, tr`Voltas sem lembrete`, 'Total', ...data.chapters.map((c) => c.name)],
@@ -85,10 +85,10 @@ function People({ version }: { version: string }) {
                       <td className="p-1.5"><button className="text-left hover:text-accent" aria-pressed={p === open} onClick={() => choose(p.key)}>{p.name}</button>{p.is_author && <span className="text-muted"> {tr`· autor citado`}</span>}</td>
                       {data.chapters.map((c) => {
                         const n = p.counts[c.key];
-                        return <td key={c.key} className="p-1 text-center">{n ? <span className="inline-block min-w-8 px-1 py-0.5 rounded-sm tabular-nums" style={{ background: color(n), color: inkOn(color(n)), outline: p.first === c.key ? '2px solid #e8ecf3' : undefined }}>{n}</span> : <span className="text-muted">·</span>}</td>;
+                        return <td key={c.key} className="p-1 text-center">{n ? <span className="inline-block min-w-8 px-1 py-0.5 rounded-sm tabular-nums" style={{ background: color(n), color: inkOn(color(n)), outline: p.first === c.key ? '2px solid var(--color-strong)' : undefined }}>{n}</span> : <span className="text-muted">·</span>}</td>;
                       })}
                       <td className="p-1.5 text-right tabular-nums">{p.total}</td>
-                      <td className="p-1.5 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: s === 'never' ? ORANGE : s === 'late' ? '#f0cf4e' : s === 'told' ? BLUE : '#64748b' }} />{says(p)}</span>{p.returns.length > 0 && <span className="text-muted"> {tr`· volta sem lembrete`}</span>}</td>
+                      <td className="p-1.5 whitespace-nowrap"><span className="inline-flex items-center gap-1.5"><span className="w-2 h-2 rounded-full" style={{ background: s === 'never' ? ORANGE : s === 'late' ? 'var(--series-3)' : s === 'told' ? BLUE : 'var(--color-grey)' }} />{says(p)}</span>{p.returns.length > 0 && <span className="text-muted"> {tr`· volta sem lembrete`}</span>}</td>
                     </tr>
                   );
                 })}
@@ -152,7 +152,7 @@ function About({ data, real, onChange }: { data: Named; real: NamedPerson[]; onC
         <div className="flex gap-2"><input id="falta-nome" className="field" name="name" required minLength={3} maxLength={200} placeholder={tr`O nome, como está no texto`} /><button className="btn" disabled={busy}>{tr`Incluir`}</button></div>
         <ErrorNote>{error}</ErrorNote>
       </form>
-      {data.added.length > 0 && <p className="text-xs mt-2 flex flex-wrap gap-1.5">{data.added.map((name) => <button key={name} className="px-1.5 rounded bg-raised hover:text-white" title={tr`Tirar da lista`} disabled={busy} onClick={() => run(async () => { await api.sayOfPerson(name, 'added', false); await onChange(); })}>{name} ×</button>)}</p>}
+      {data.added.length > 0 && <p className="text-xs mt-2 flex flex-wrap gap-1.5">{data.added.map((name) => <button key={name} className="px-1.5 rounded bg-raised hover:text-strong" title={tr`Tirar da lista`} disabled={busy} onClick={() => run(async () => { await api.sayOfPerson(name, 'added', false); await onChange(); })}>{name} ×</button>)}</p>}
     </>
   );
 }

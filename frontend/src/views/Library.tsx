@@ -221,7 +221,7 @@ export function Library() {
           <a data-result href={href('biblioteca', w.id, { conjunto: bundleId, ...inSearch })} title={tr`${w.held ? tr`Dois cliques abrem no Leitor. ` : ''}Ctrl ou Shift e clique marcam várias`}
             onMouseDown={(e) => { if (e.shiftKey) e.preventDefault(); /* or it selects the text in between */ }} onClick={(e) => mark(e, i)}
             onDoubleClick={(e) => { if (w.held && !e.ctrlKey && !e.metaKey && !e.shiftKey) go('leitor', w.id); }}
-            className={`row block px-3 py-2.5 ${picked.has(w.id) ? 'bg-[#1d5fb8]/30' : String(w.id) === id ? 'bg-raised' : ''}`}>
+            className={`row block px-3 py-2.5 ${picked.has(w.id) ? 'bg-main/30' : String(w.id) === id ? 'bg-raised' : ''}`}>
             <div className="font-medium">{picked.has(w.id) && <span className="text-accent" role="img" aria-label={tr`Marcada`}>✓ </span>}{w.starred ? '★ ' : ''}{written && w.found?.title ? <Parts parts={w.found.title} /> : w.title} <TabletTag state={inTablet.get(w.id)} /></div>
             <div className="text-muted text-xs mt-0.5">
               {written && w.found?.authors ? <Parts parts={w.found.authors} /> : w.authors || tr`Autor não informado`} · {[yearLabel(w.year), WORK_TYPES[w.work_type] ?? w.work_type, w.cites && tr`${w.cites} citações`, !w.held && tr`só referência`, !!w.reading_only && tr`só leitura`, closed?.[w.id] && (closed[w.id].reopened ? tr`reaberta` : tr`✓ fechada`), faultOf(quality.data?.works[w.id]), ...leftIn(old.data?.works[w.id], marks === 'inside')].filter(Boolean).join(' · ')}
@@ -369,7 +369,7 @@ function FileRow({ file: d, onlyText }: { file: WorkFile; onlyText: boolean }) {
   return (
     <p className="py-0.5">
       <span className="break-words">{d.name}</span>
-      <span className={`block text-xs ${d.found && d.status !== 'error' ? 'text-muted' : 'text-[#ffb4b4]'}`}>
+      <span className={`block text-xs ${d.found && d.status !== 'error' ? 'text-muted' : 'text-bad'}`}>
         {d.found ? status : tr`O arquivo não está no caminho indicado.`}
         {d.zotero_key && d.found && <> · <a className="link" href={zoteroLink(d)}>{tr`Abrir no Zotero`}</a></>}
       </span>

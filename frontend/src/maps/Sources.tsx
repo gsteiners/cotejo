@@ -138,7 +138,7 @@ function Tree({ data }: { data: SourcesMap }) {
       <section className="min-w-0">
         {!node ? <Empty title={tr`Escolha uma fonte`}>{tr`A árvore desce do arquivo ao fundo, à série e à caixa, até onde a nota diz. Clique num nome para ver quem usou aquele documento e o que diz dele.`}</Empty> : (
           <>
-            <p className="text-xs text-muted">{path!.slice(0, -1).map((n, i) => <span key={n.key}>{i ? <button className="hover:text-white" onClick={() => choose(n.key)}>{n.label}</button> : n.label} › </span>)}</p>
+            <p className="text-xs text-muted">{path!.slice(0, -1).map((n, i) => <span key={n.key}>{i ? <button className="hover:text-strong" onClick={() => choose(n.key)}>{n.label}</button> : n.label} › </span>)}</p>
             <h2 className="title mt-1">{node.label}</h2>
             <div className="my-3 grid xl:grid-cols-2 gap-x-8 max-w-5xl">
               {node.works.slice().sort((a, b) => b[1] - a[1]).map(([id, count]) => (

@@ -17,7 +17,7 @@ export function Colors({ value, disabled, onPick }: { value?: string; disabled?:
   return (
     <span className="inline-flex gap-1.5" role="group" aria-label={tr`Cor`}>
       {Object.entries(HIGHLIGHT_COLORS).map(([c, name], i) => (
-        <button key={c} disabled={disabled} className={`w-6 h-6 rounded ${c === value ? 'ring-2 ring-white' : 'hover:ring-2 hover:ring-muted'} disabled:opacity-50`} style={{ background: c }}
+        <button key={c} disabled={disabled} className={`w-6 h-6 rounded ${c === value ? 'ring-2 ring-strong' : 'hover:ring-2 hover:ring-muted'} disabled:opacity-50`} style={{ background: c }}
           title={tr`${name} (tecla ${i + 1})`} aria-label={name} aria-pressed={c === value} onClick={() => onPick(c)} />
       ))}
     </span>

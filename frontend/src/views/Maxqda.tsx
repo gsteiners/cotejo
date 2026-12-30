@@ -81,7 +81,7 @@ export function Maxqda() {
               <>
                 <span className="flex-1 text-xs">
                   {chosen.length ? `${times(chosen.length, tr`obra`, tr`obras`)}, ${times(chosen.reduce((n, w) => n + w.marks, 0), tr`trecho`, tr`trechos`)}` : tr`Nenhuma obra marcada`}
-                  {replacing.length > 0 && <span className="block text-[#ffb4b4]">{tr`${times(replacing.length, tr`documento será substituído`, tr`documentos serão substituídos`)} no MAXQDA`}</span>}
+                  {replacing.length > 0 && <span className="block text-bad">{tr`${times(replacing.length, tr`documento será substituído`, tr`documentos serão substituídos`)} no MAXQDA`}</span>}
                 </span>
                 <label className="flex gap-1.5 text-xs" title={tr`Os códigos do catálogo que nenhum destes trechos usa, com cor e memo`}><input type="checkbox" checked={unused} onChange={(e) => setUnused(e.target.checked)} />{tr`Levar também os códigos sem uso`}</label>
                 <button className="btn btn-primary" disabled={action.busy || !chosen.length || !data.tool} onClick={start}>{tr`Preparar os documentos`}</button>

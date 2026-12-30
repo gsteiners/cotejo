@@ -159,26 +159,26 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
         <span>
-          {tr`${data.jaccard.shared_persons_total} em comum${data.jaccard.shared_persons_total > sharedPersons.length && tr`, os ${sharedPersons.length} principais no desenho`} (${data.jaccard.persons_pct}% de todos os citados). Metade esquerda = ${a}; direita = ${b}. Mais claro = citação de maior peso.`}
+          {tr`${data.jaccard.shared_persons_total} em comum${data.jaccard.shared_persons_total > sharedPersons.length && tr`, os ${sharedPersons.length} principais no desenho`} (${data.jaccard.persons_pct}% de todos os citados). Metade esquerda = ${a}; direita = ${b}. Mais destacado do fundo = citação de maior peso.`}
         </span>
         <button className="btn ml-auto" onClick={() => saveSvg(svgRef.current!, tr`${a}-e-${b}`)}>{tr`Salvar SVG`}</button>
       </div>
       <div className="grid lg:grid-cols-[190px_1fr_190px]">
         <OnlyList name={a} nodes={data.only_a} onPick={(n) => onSelect('a', n)} />
         <div className="relative">
-          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[68vh] block" fontFamily="Inter Variable, sans-serif">
-            <rect width={W} height={H} fill="#11141a" />
-            <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="#2a3242" />
-            <text x={W / 2} y={18} textAnchor="middle" fill="#8b94a6" fontSize="10">{tr`citado igualmente pelos dois`}</text>
+          <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[68vh] block" fontFamily="var(--font-sans)">
+            <rect width={W} height={H} fill="var(--color-card)" />
+            <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="var(--color-line)" />
+            <text x={W / 2} y={18} textAnchor="middle" fill="var(--color-muted)" fontSize="10">{tr`citado igualmente pelos dois`}</text>
             {anchors.map((t) => (
               <g key={t.x} textAnchor="middle">
-                <circle cx={t.x} cy={CY} r={44} fill="#1a202c" stroke="#2c3547" />
-                <text x={t.x} y={CY - 4} fill="#eef1f7" fontSize="13" fontWeight="600">{t.name}</text>
-                <text x={t.x} y={CY + 12} fill="#8b94a6" fontSize="10">{t.texts} {t.texts === 1 ? tr`obra` : tr`obras`}</text>
-                <text x={t.x} y={CY + 62} fill="#8b94a6" fontSize="9.5">{tr`cita ${t.other} ${t.cites}×`}</text>
+                <circle cx={t.x} cy={CY} r={44} fill="var(--color-raised)" stroke="var(--color-line)" />
+                <text x={t.x} y={CY - 4} fill="var(--color-ink)" fontSize="13" fontWeight="600">{t.name}</text>
+                <text x={t.x} y={CY + 12} fill="var(--color-muted)" fontSize="10">{t.texts} {t.texts === 1 ? tr`obra` : tr`obras`}</text>
+                <text x={t.x} y={CY + 62} fill="var(--color-muted)" fontSize="9.5">{tr`cita ${t.other} ${t.cites}×`}</text>
               </g>
             ))}
-            {!sharedPersons.length && <text x={W / 2} y={CY} textAnchor="middle" fill="#8b94a6" fontSize="13">{tr`Nenhum autor citado pelos dois.`}</text>}
+            {!sharedPersons.length && <text x={W / 2} y={CY} textAnchor="middle" fill="var(--color-muted)" fontSize="13">{tr`Nenhum autor citado pelos dois.`}</text>}
 
             {placed.map((p: any) => {
               const active = hovered?.key === p.key;
@@ -191,24 +191,24 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
                   onKeyDown={(e) => e.key === 'Enter' && onSelect(p.a_events >= p.b_events ? 'a' : 'b', p)}
                 >
                   {p.showLeader && (
-                    <line x1={p.edgeX} y1={p.edgeY} x2={p.lx + (p.anchor === 'start' ? -3 : p.anchor === 'end' ? 3 : 0)} y2={p.ly} stroke="#434f68" />
+                    <line x1={p.edgeX} y1={p.edgeY} x2={p.lx + (p.anchor === 'start' ? -3 : p.anchor === 'end' ? 3 : 0)} y2={p.ly} stroke="var(--color-edge)" />
                   )}
                   <g transform={`translate(${p.x}, ${p.y})`}>
                     <path d={`M 0 ${-r} A ${r} ${r} 0 0 0 0 ${r} Z`} fill={color(p.a_depth)} />
                     <path d={`M 0 ${-r} A ${r} ${r} 0 0 1 0 ${r} Z`} fill={color(p.b_depth)} />
-                    <line y1={-r} y2={r} stroke="#11141a" strokeWidth={2} />
-                    <circle r={r} fill="none" stroke={active ? '#ffffff' : '#11141a'} strokeWidth={2} />
+                    <line y1={-r} y2={r} stroke="var(--color-card)" strokeWidth={2} />
+                    <circle r={r} fill="none" stroke={active ? 'var(--color-strong)' : 'var(--color-card)'} strokeWidth={2} />
                   </g>
-                  <g pointerEvents="none" textAnchor={p.anchor} paintOrder="stroke" stroke="#11141a" strokeWidth={3} strokeLinejoin="round">
-                    <text x={p.lx} y={p.ly - 1} fill="#ffffff" fontSize="10.5" fontWeight="600">{p.surname}</text>
-                    <text x={p.lx} y={p.ly + 11} fill="#c3cde0" fontSize="9">{p.a_events} | {p.b_events}</text>
+                  <g pointerEvents="none" textAnchor={p.anchor} paintOrder="stroke" stroke="var(--color-card)" strokeWidth={3} strokeLinejoin="round">
+                    <text x={p.lx} y={p.ly - 1} fill="var(--color-strong)" fontSize="10.5" fontWeight="600">{p.surname}</text>
+                    <text x={p.lx} y={p.ly + 11} fill="var(--color-muted)" fontSize="9">{p.a_events} | {p.b_events}</text>
                   </g>
                 </g>
               );
             })}
 
-            <g transform={`translate(0, ${H - 42})`} fill="#8b94a6" fontSize="9.5" textAnchor="middle">
-              <line x1={120} x2={W - 120} stroke="#363f52" />
+            <g transform={`translate(0, ${H - 42})`} fill="var(--color-muted)" fontSize="9.5" textAnchor="middle">
+              <line x1={120} x2={W - 120} stroke="var(--color-line)" />
               <text x={160} y={16}>10×</text>
               <text x={265} y={16}>3×</text>
               <text x={W / 2} y={16}>{tr`igual`}</text>

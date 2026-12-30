@@ -9,7 +9,7 @@ import { Coverage as Covered, CoveredAuthor, Holding } from '../types';
 import { Empty, Loading, useData } from '../ui';
 
 const PLACES: Record<Holding, { label: string; color: string }> = {
-  here: { label: tr`No Cotejo`, color: BLUE }, zotero: { label: tr`Só no Zotero`, color: '#9dc8f7' }, missing: { label: tr`Faltam`, color: LINE },
+  here: { label: tr`No Cotejo`, color: BLUE }, zotero: { label: tr`Só no Zotero`, color: 'var(--ramp-5)' }, missing: { label: tr`Faltam`, color: LINE },
 };
 const WHERE = Object.keys(PLACES) as Holding[];
 const PART = { '': tr`Todos os autores`, nada: tr`De quem não tenho nada`, parte: tr`De quem tenho parte`, tudo: tr`De quem tenho tudo` };

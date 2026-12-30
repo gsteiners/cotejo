@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { CloseButton, Picture, PictureName, named } from './icons';
 import { tr } from './lang';
+import { valueOf } from './theme';
 import { STANCES } from './types';
 
 /** Loads on mount and whenever `deps` change; answers that arrive out of order are ignored. */
@@ -122,5 +123,6 @@ export function saveFile(name: string, content: Blob) {
 
 export const fileName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+/** Outside the page the names of the colours and of the letters say nothing: what they are now goes in their place. */
 export const saveSvg = (svg: SVGSVGElement, name: string) =>
-  download(`${fileName(name)}.svg`, new XMLSerializer().serializeToString(svg), 'image/svg+xml');
+  download(`${fileName(name)}.svg`, new XMLSerializer().serializeToString(svg).replace(/var\((--[\w-]+)\)/g, (_, of) => valueOf(of).replaceAll('"', "'")), 'image/svg+xml');

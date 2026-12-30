@@ -29,7 +29,7 @@ const PLACES: Record<ApudSource['where'], string> = { library: tr`No acervo`, re
 function Where({ of: s }: { of: ApudSource }) {
   const pill = 'inline-block rounded border px-1.5 py-px text-[11px] whitespace-nowrap';
   if (s.kind !== 'work') return <span className={`${pill} border-line text-muted`}>{SOURCE_KINDS[s.kind]?.label ?? tr`Fonte primária`}</span>;
-  if (s.where === 'library') return <a className={`${pill} border-[#1d5fb8] bg-[#1d5fb8] text-white hover:bg-[#2370cd]`} href={href('leitor', s.work_id)} title={tr`Abrir no Leitor`}>{PLACES.library}</a>;
+  if (s.where === 'library') return <a className={`${pill} border-main bg-main text-on-main hover:bg-main-hover`} href={href('leitor', s.work_id)} title={tr`Abrir no Leitor`}>{PLACES.library}</a>;
   if (s.where === 'record') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={href('biblioteca', s.work_id)} title={tr`A ficha está aqui, sem o arquivo`}>{PLACES.record}</a>;
   if (s.where === 'zotero') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={`zotero://select/library/items/${s.zotero_key}`} title={tr`Mostrar no Zotero`}>{PLACES.zotero}</a>;
   return <span className={`${pill} border-dashed border-line text-muted`}>{PLACES['']}</span>;
@@ -142,7 +142,7 @@ function Others({ group, by, chosen, onPick }: { group: Group; by: By; chosen?: 
     <ul className="mt-1 pl-3 border-l border-line">
       {group.pairs.slice(0, all ? undefined : FEW).map(({ other, pair }) => (
         <li key={other.key} className="flex items-start gap-2 py-0.5">
-          <button className={`text-left hover:text-accent flex-1 min-w-0 ${other.key === chosen ? 'text-white' : ''}`} aria-pressed={other.key === chosen} onClick={() => onPick(other.key)}>
+          <button className={`text-left hover:text-accent flex-1 min-w-0 ${other.key === chosen ? 'text-strong' : ''}`} aria-pressed={other.key === chosen} onClick={() => onPick(other.key)}>
             <span className="text-muted">{by === 'original' ? tr`em` : tr`cita`} </span>{whose(other) && `${whose(other)}, `}<span className="text-muted">{cut(named(other), 110)}</span>{pair.ids.length > 1 && <span className="text-muted"> · {times(pair.ids.length)}</span>}
           </button>
           {(by === 'via' || has(other)) && <Where of={other} />}

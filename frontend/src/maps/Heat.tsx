@@ -8,7 +8,7 @@ import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { CodedPassages, CodeTree, yearLabel } from '../types';
 import { Loading, Tabs, useData } from '../ui';
-import { codeParams, Hint, inkOn, shade, times, useCodeLimit, useMap } from './shared';
+import { codeParams, Hint, inkOn, times, useCodeLimit, useMap, useShade } from './shared';
 
 // What the tables of codes share: the table, the choice of the rows, and the highlights of a cell.
 
@@ -42,7 +42,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
   const [over, setOver] = useState<{ row: string; column: string } | null>(null);
   const pick = useRef(choose);
   pick.current = choose;
-  const color = useMemo(() => shade(Math.max(1, ...[...cells.values()].flatMap((r) => [...r.values()].map((c) => c.value ?? 0)))), [cells]);
+  const color = useShade(useMemo(() => Math.max(1, ...[...cells.values()].flatMap((r) => [...r.values()].map((c) => c.value ?? 0))), [cells]));
   const said = over && cells.get(over.row)?.get(over.column)?.says;
   // The mouse is on a cell of thousands: only the hint and the headings are drawn again.
   const at = (e: React.SyntheticEvent) => {
@@ -54,8 +54,8 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
       <th scope="row" className="sticky left-0 z-10 bg-card font-normal text-left min-w-44 max-w-72 px-2 py-1">
         <span className="flex items-center gap-2">
           {r.color != null && <Dot color={r.color} />}
-          <button className="text-left hover:text-white break-words min-w-0" title={r.title} aria-pressed={chosen === `l\n\n${r.key}`} onClick={() => pick.current(`l\n\n${r.key}`)}>{r.name}</button>
-          {r.open && <button className="text-muted hover:text-white px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
+          <button className="text-left hover:text-strong break-words min-w-0" title={r.title} aria-pressed={chosen === `l\n\n${r.key}`} onClick={() => pick.current(`l\n\n${r.key}`)}>{r.name}</button>
+          {r.open && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
         </span>
       </th>
       <td className="text-right tabular-nums px-1.5 text-muted">{r.total}</td>
@@ -67,7 +67,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
         return (
           <td key={c.key} className="p-0 h-7">
             <button className="w-10 h-full min-h-7 rounded-sm tabular-nums" data-row={r.key} data-column={c.key} aria-label={cell.says} aria-pressed={chosen === id}
-              style={{ background: fill, color: cell.value == null ? 'var(--color-muted)' : inkOn(fill), border: cell.value == null ? '1px dashed var(--color-line)' : undefined, outline: chosen === id ? '2px solid #fff' : undefined }}
+              style={{ background: fill, color: cell.value == null ? 'var(--color-muted)' : inkOn(fill), border: cell.value == null ? '1px dashed var(--color-line)' : undefined, outline: chosen === id ? '2px solid var(--color-strong)' : undefined }}
               onClick={() => pick.current(id)}>{cell.text}</button>
           </td>
         );
@@ -76,7 +76,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
   )), [rows, columns, cells, chosen, color]);
   return (
     <div className="card overflow-hidden min-w-0">
-      <Hint action={action}>{said ? <span className="text-[#e8ecf3]">{said}</span> : hint}</Hint>
+      <Hint action={action}>{said ? <span className="text-ink">{said}</span> : hint}</Hint>
       <div className="overflow-auto max-h-[calc(100vh-280px)]">
         <table className="border-separate border-spacing-0.5 text-xs" onMouseOver={at} onMouseLeave={() => setOver(null)} onFocus={at} onBlur={() => setOver(null)}>
           <thead>
@@ -84,12 +84,12 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
               <th className="sticky left-0 top-0 z-20 bg-card" />
               <th scope="col" className="sticky top-0 z-10 bg-card align-bottom font-normal text-muted text-right px-1.5">{total}</th>
               {columns.map((c) => (
-                <th key={c.key} scope="col" className={`sticky top-0 z-10 bg-card align-bottom p-0 font-normal ${over?.column === c.key || chosen === `o\n${c.key}` ? 'text-white' : 'text-muted'}`}>
+                <th key={c.key} scope="col" className={`sticky top-0 z-10 bg-card align-bottom p-0 font-normal ${over?.column === c.key || chosen === `o\n${c.key}` ? 'text-strong' : 'text-muted'}`}>
                   <div className="flex flex-col items-center gap-1 pb-0.5">
-                    <button className="[writing-mode:vertical-rl] rotate-180 max-h-44 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-10 leading-10 hover:text-white" aria-pressed={chosen === `o\n${c.key}`} title={c.title} onClick={() => choose(`o\n${c.key}`)}>{c.name}</button>
+                    <button className="[writing-mode:vertical-rl] rotate-180 max-h-44 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-10 leading-10 hover:text-strong" aria-pressed={chosen === `o\n${c.key}`} title={c.title} onClick={() => choose(`o\n${c.key}`)}>{c.name}</button>
                     {c.color != null && <Dot color={c.color} />}
                     <span className="tabular-nums">{c.total}</span>
-                    {columns.some((x) => x.open) && (c.open ? <button className="hover:text-white text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.name}`} title={tr`Ver o que está dentro`} onClick={c.open}>▾</button> : <span className="h-4" />)}
+                    {columns.some((x) => x.open) && (c.open ? <button className="hover:text-strong text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.name}`} title={tr`Ver o que está dentro`} onClick={c.open}>▾</button> : <span className="h-4" />)}
                   </div>
                 </th>
               ))}

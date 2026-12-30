@@ -107,7 +107,7 @@ function About({ data, by, relative, says }: { data: Matrix; by: MatrixBy; relat
       <p className="text-xs text-muted">{tr`${times(data.highlights, tr`destaque codificado`, tr`destaques codificados`)} em ${times(data.works.length, tr`obra`, tr`obras`)}. As obras sem destaque codificado não aparecem.`}</p>
       <p className="text-xs text-muted mt-2">{tr`${says} Um destaque com dois códigos conta nas duas linhas.`}</p>
       {relative ? <p className="text-xs text-muted mt-2">{tr`A porcentagem é a parte dos destaques codificados da coluna que tem o código, para que um livro com centenas de destaques possa ser comparado com um artigo. A soma pode passar de 100%. O número embaixo de cada nome é o total: com poucos destaques, a porcentagem diz pouco.`}</p>
-        : <p className="text-xs text-muted mt-2">{tr`Obras com muitos destaques ficam mais claras só por isso. Para compará-las, use`} <strong>{tr`% da coluna`}</strong>.</p>}
+        : <p className="text-xs text-muted mt-2">{tr`Obras com muitos destaques ficam com cores mais fortes só por isso. Para compará-las, use`} <strong>{tr`% da coluna`}</strong>.</p>}
       {by !== 'work' && <p className="text-xs text-muted mt-2">{tr`${by === 'collection' ? tr`As colunas são as coleções do primeiro nível ou, com uma escolhida no filtro, as que estão dentro dela.` : tr`As colunas são as correntes do primeiro nível ou, com uma escolhida no filtro, as que estão dentro dela. A corrente de uma obra é a dos seus autores.`} Uma obra que está em duas conta nas duas.`}</p>}
     </>
   );

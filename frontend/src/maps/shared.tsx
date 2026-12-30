@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { api } from '../api';
 import { useShared } from '../App';
@@ -10,23 +10,28 @@ import { IconButton } from '../icons';
 import { tr, trn } from '../lang';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
+import { useTheme, valueOf } from '../theme';
 import { CaptionedFigures } from '../reader/Captioned';
 import { CitationLimit, CodeLimit, CurrentNode, MapPassage, MapPassages, MapWork, pageLabel, Reviewed, Scope, STANCES, yearLabel } from '../types';
 import { ErrorNote, Loading, Stance, useAction, useData } from '../ui';
 
 export const BLUE = '#338ced';
 export const ORANGE = '#e76624';
-export const INK = '#e8ecf3';
-export const MUTED = '#98a2b5';
-export const LINE = '#272d3b';
-export const SURFACE = '#11141a';
+export const INK = 'var(--color-ink)';
+export const MUTED = 'var(--color-muted)';
+export const LINE = 'var(--color-line)';
+export const SURFACE = 'var(--color-card)';
 
-/** More is lighter, on the dark surface. */
-export const shade = (max: number) => {
-  const color = d3.scaleSequentialSqrt(d3.interpolateRgbBasis(['#17335c', '#1757ac', '#2370cd', '#519ced', '#9dc8f7'])).domain([1, Math.max(2, max)]);
-  return (n: number) => color(n);
-};
-export const inkOn = (color: string) => (d3.lab(color).l > 55 ? SURFACE : INK);
+/** More is further from the surface: lighter on a dark one, darker on a white one. */
+export function useShade(max: number) {
+  const theme = useTheme();
+  return useMemo(() => {
+    const color = d3.scaleSequentialSqrt(d3.interpolateRgbBasis([1, 2, 3, 4, 5].map((n) => valueOf(`--ramp-${n}`)))).domain([1, Math.max(2, max)]);
+    return (n: number) => color(n);
+  }, [max, theme]);
+}
+/** For letters over a colour of the scale, whatever the theme is. */
+export const inkOn = (color: string) => (d3.lab(color).l > 55 ? '#11141a' : '#ffffff');
 
 const SUFFIXES = /^(jr\.?|sr\.?|júnior|junior|filho|neto|sobrinho|i{2,3})$/i;
 export const surname = (author: string) => {

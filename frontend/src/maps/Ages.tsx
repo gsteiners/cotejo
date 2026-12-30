@@ -4,7 +4,7 @@ import { api } from '../api';
 import { tr } from '../lang';
 import { AgesMap } from '../types';
 import { Empty, Loading, saveSvg, useData } from '../ui';
-import { Checked, cut, Hint, INK, LINE, MUTED, ORANGE, Passages, pressable, scopeKey, shade, shortWork, SURFACE, times, useEscape, useMap, useScope, useWidth, WithPanel } from './shared';
+import { Checked, cut, Hint, INK, LINE, MUTED, ORANGE, Passages, pressable, scopeKey, shortWork, SURFACE, times, useEscape, useMap, useScope, useShade, useWidth, WithPanel } from './shared';
 
 type Row = AgesMap['works'][number];
 const ROW = 18;
@@ -45,7 +45,7 @@ function Drawing({ data }: { data: AgesMap }) {
   const H = TOP + rows.length * ROW + 10;
   const x = d3.scaleLinear([from, to + 1], [LEFT + OLD + 10, W - RIGHT]);
   const cell = Math.max(2, x(from + 1) - x(from) - 1);
-  const color = useMemo(() => shade(most), [most]);
+  const color = useShade(most);
 
   /** The cells of a work: the old years are one. A year after that of the work is a mistake. */
   const cells = (w: Row) => {
@@ -62,7 +62,7 @@ function Drawing({ data }: { data: AgesMap }) {
   const axis = (
     <g fill={MUTED} textAnchor="middle">
       <text x={LEFT + OLD / 2 - 6} y={16}>{tr`antes`}</text>
-      {ticks.filter((t) => x(t) > LEFT + OLD + 30).map((t) => <text key={t} x={x(t)} y={16}>{t}</text>)}
+      {ticks.filter((t) => x(t) > LEFT + OLD + 30 && x(t) < W - 68).map((t) => <text key={t} x={x(t)} y={16}>{t}</text>)}
       <text x={W - 8} y={16} textAnchor="end">{tr`mediana`}</text>
     </g>
   );
@@ -74,7 +74,7 @@ function Drawing({ data }: { data: AgesMap }) {
     ) : (
       <>
         <h2 className="title mb-2">{tr`Idade da bibliografia`}</h2>
-        <p className="text-xs text-muted">{tr`Cada linha é uma obra e cada quadrado, um ano: mais claro quer dizer mais obras citadas daquele ano. O traço branco é o ano da própria obra e o losango, a mediana do que ela cita. À direita, quantos anos separam os dois, em cinza apagado quando há menos de cinco obras com ano.`}</p>
+        <p className="text-xs text-muted">{tr`Cada linha é uma obra e cada quadrado, um ano: quanto mais se destaca do fundo, mais obras citadas são daquele ano. O traço é o ano da própria obra e o losango, a mediana do que ela cita. À direita, quantos anos separam os dois, em cinza apagado quando há menos de cinco obras com ano.`}</p>
         <p className="text-xs text-muted mt-3">{tr`Cada obra citada conta uma vez, por mais que se repita. O ano é o da edição citada, então um clássico em edição nova aparece como recente. As fontes primárias ficam de fora.`}</p>
         <p className="text-xs text-muted mt-3"><span className="inline-block w-2.5 h-2.5 mr-1.5" style={{ background: ORANGE }} />{tr`Ano posterior ao da obra: só pode ser erro de leitura ou da ficha. Clique para conferir.`}</p>
         <p className="text-xs text-muted mt-3">{tr`Clique num quadrado para ler as citações, ou no nome da obra para ver todas.`}</p>
@@ -86,12 +86,12 @@ function Drawing({ data }: { data: AgesMap }) {
           <label>{tr`Ordenar por`} <select className="input ml-1" value={order} onChange={(e) => change({ ordem: e.target.value })}>{Object.entries(ORDERS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
           <button className="btn ml-auto" onClick={() => saveSvg(svg.current!, tr`idade-das-bibliografias`)}>{tr`Salvar SVG`}</button>
         </div>
-        <Hint>{hint ? <><b className="text-[#e8ecf3]">{shortWork(over!.row)}</b> {tr`cita ${times(hint.sources, tr`obra`, tr`obras`)} ${hint.year ? tr`de ${hint.year}` : years(hint)}, em ${times(hint.ids.length)}.`}</>
-          : over ? <><b className="text-[#e8ecf3]">{over.row.author}, {cut(over.row.title, 90)}</b>. {times(over.row.sources, tr`obra citada`, tr`obras citadas`)} {tr`com ano`}{over.row.unknown > 0 && tr` e ${times(over.row.unknown)} sem ano`}.</> : tr`Aponte para um quadrado para ver quantas obras são daquele ano.`}</Hint>
+        <Hint>{hint ? <><b className="text-ink">{shortWork(over!.row)}</b> {tr`cita ${times(hint.sources, tr`obra`, tr`obras`)} ${hint.year ? tr`de ${hint.year}` : years(hint)}, em ${times(hint.ids.length)}.`}</>
+          : over ? <><b className="text-ink">{over.row.author}, {cut(over.row.title, 90)}</b>. {times(over.row.sources, tr`obra citada`, tr`obras citadas`)} {tr`com ano`}{over.row.unknown > 0 && tr` e ${times(over.row.unknown)} sem ano`}.</> : tr`Aponte para um quadrado para ver quantas obras são daquele ano.`}</Hint>
         <div ref={ref} className="overflow-auto max-h-[calc(100vh-220px)]">
           {width > 0 && <svg width={W} height={TOP} className="sticky top-0 z-10 block" style={{ marginBottom: -TOP }} aria-hidden fontSize="11"><rect width={W} height={TOP} fill={SURFACE} />{axis}</svg>}
           {width > 0 && (
-            <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="Inter Variable, sans-serif" fontSize="11" onMouseLeave={() => setOver(null)}>
+            <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="var(--font-sans)" fontSize="11" onMouseLeave={() => setOver(null)}>
               <rect width={W} height={H} fill={SURFACE} />
               {ticks.map((t) => <line key={t} x1={x(t)} x2={x(t)} y1={TOP - 4} y2={H} stroke={LINE} strokeOpacity={0.6} />)}
               {axis}
@@ -99,14 +99,14 @@ function Drawing({ data }: { data: AgesMap }) {
                 const y = TOP + i * ROW;
                 return (
                   <g key={w.id}>
-                    <rect x={0} y={y} width={W} height={ROW} fill={row?.id === w.id || over?.row === w ? '#1a1f2b' : 'transparent'} onMouseEnter={() => setOver({ row: w, year: -1 })} />
+                    <rect x={0} y={y} width={W} height={ROW} fill={row?.id === w.id || over?.row === w ? 'var(--color-raised)' : 'transparent'} onMouseEnter={() => setOver({ row: w, year: -1 })} />
                     <text x={LEFT - 8} y={y + 13} textAnchor="end" fill={INK} {...pressable(tr`${shortWork(w)}: todas as citações com ano`, () => choose(`w${w.id}`))} onMouseEnter={() => setOver({ row: w, year: -1 })}>{cut(shortWork(w), 26)}</text>
                     {cells(w).map((c) => (
-                      <rect key={c.key} x={c.x} y={y + 2} width={c.width} height={ROW - 4} rx={1.5} fill={c.wrong ? ORANGE : color(c.sources)} stroke={chosen === c.key ? '#ffffff' : 'none'}
+                      <rect key={c.key} x={c.x} y={y + 2} width={c.width} height={ROW - 4} rx={1.5} fill={c.wrong ? ORANGE : color(c.sources)} stroke={chosen === c.key ? 'var(--color-strong)' : 'none'}
                         className="cursor-pointer" onClick={() => choose(c.key)} onMouseEnter={() => setOver({ row: w, year: c.year })} />
                     ))}
-                    <line x1={x(w.year) + cell / 2} x2={x(w.year) + cell / 2} y1={y + 1} y2={y + ROW - 1} stroke="#ffffff" strokeWidth={2} pointerEvents="none" />
-                    {w.sources > 0 && w.median >= from && <path d={`M${x(w.median) + cell / 2},${y + ROW / 2 - 5}l5,5l-5,5l-5,-5Z`} fill="#ffffff" stroke={SURFACE} strokeWidth={1.5} pointerEvents="none" />}
+                    <line x1={x(w.year) + cell / 2} x2={x(w.year) + cell / 2} y1={y + 1} y2={y + ROW - 1} stroke="var(--color-strong)" strokeWidth={2} pointerEvents="none" />
+                    {w.sources > 0 && w.median >= from && <path d={`M${x(w.median) + cell / 2},${y + ROW / 2 - 5}l5,5l-5,5l-5,-5Z`} fill="var(--color-strong)" stroke={SURFACE} strokeWidth={1.5} pointerEvents="none" />}
                     <text x={W - 8} y={y + 13} textAnchor="end" fill={MUTED} fillOpacity={fewOf(w) ? 0.5 : 1}>{w.sources ? tr`${ageOf(w)} anos` : ''}</text>
                   </g>
                 );

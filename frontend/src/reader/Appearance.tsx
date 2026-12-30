@@ -19,7 +19,7 @@ interface Theme {
 }
 
 const palette = (background: string, color: string, [accent, muted, line, raised]: string[], colorScheme = 'dark') =>
-  ({ background, color, colorScheme, '--color-accent': accent, '--color-muted': muted, '--color-line': line, '--color-raised': raised }) as CSSProperties;
+  ({ background, color, colorScheme, '--color-accent': accent, '--color-muted': muted, '--color-line': line, '--color-raised': raised, '--color-ink': color, '--color-strong': color }) as CSSProperties;
 
 export const THEMES = {
   original: { label: 'Original', paper: '#fff', ink: '#000', blend: 'multiply' },
@@ -31,7 +31,7 @@ export const THEMES = {
 
 export const LEADINGS = { close: { label: tr`Compacta`, height: 1.45 }, usual: { label: 'Normal', height: 1.65 }, open: { label: tr`Ampla`, height: 1.95 } };
 export const WIDTHS = { narrow: { label: tr`Estreita`, rem: 34 }, usual: { label: tr`Média`, rem: 44 }, wide: { label: tr`Larga`, rem: 58 } };
-export const FONTS = { serif: { label: tr`Com serifa`, family: 'Georgia, serif' }, sans: { label: tr`Sem serifa`, family: 'var(--font-sans)' } };
+export const FONTS = { serif: { label: tr`Com serifa`, family: 'var(--font-serif)' }, sans: { label: tr`Sem serifa`, family: 'var(--font-sans)' } };
 
 export interface Look { theme: keyof typeof THEMES; leading: keyof typeof LEADINGS; width: keyof typeof WIDTHS; font: keyof typeof FONTS }
 const USUAL: Look = { theme: 'original', leading: 'usual', width: 'usual', font: 'serif' };

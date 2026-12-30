@@ -223,7 +223,7 @@ function Sending() {
       {notes.stuck.map((n) => (
         <article key={n.key} className="card p-3 mt-3 space-y-2 text-xs">
           <p>{n.work_id ? <a className="link" href={href('leitor', n.work_id, { nota: 1 })}>{n.title}</a> : n.title}</p>
-          <p className={n.problem ? 'text-[#ffb4b4]' : 'text-muted'}>{n.problem ? tr`O Zotero recusou a nota: ${n.problem}` : tr`A nota de leitura mudou aqui e no Zotero. Abra-a para escolher com qual versão ficar.`}</p>
+          <p className={n.problem ? 'text-bad' : 'text-muted'}>{n.problem ? tr`O Zotero recusou a nota: ${n.problem}` : tr`A nota de leitura mudou aqui e no Zotero. Abra-a para escolher com qual versão ficar.`}</p>
           {!n.work_id && <p className="text-muted">{tr`A obra desta nota não está mais no acervo. Importe-a de novo para vê-la.`}</p>}
         </article>
       ))}
@@ -252,7 +252,7 @@ function Sending() {
             </>
           ) : (
             <>
-              <p className="text-[#ffb4b4]">{tr`O Zotero recusou a mudança: ${s.problem}`}</p>
+              <p className="text-bad">{tr`O Zotero recusou a mudança: ${s.problem}`}</p>
               <span className="flex gap-1.5">
                 <button className="btn" disabled={busy} onClick={() => then(api.retryHighlights)}>{tr`Tentar de novo`}</button>
                 <button className="btn btn-danger" disabled={busy} onClick={() => then(() => api.giveUpHighlight(s.key))}>{tr`Descartar a mudança`}</button>

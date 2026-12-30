@@ -77,14 +77,14 @@ function Drawing({ data }: { data: FocusMap }) {
           <span>{tr`No anel da mesma obra, a ordem é a do livro, no sentido do relógio.`}</span>
           <button className="btn ml-auto" onClick={() => saveSvg(svg.current!, tr`citacao-em-foco-${centre.id}`)}>{tr`Salvar SVG`}</button>
         </div>
-        <Hint>{pointed ? pointed.passage ? <><b className="text-[#e8ecf3]">{cut(about(pointed.passage), 130)}</b>, {pageLabel(pointed.passage)}. {cut(pointed.passage.quote_passage, 180)}</> : <><b className="text-[#e8ecf3]">{pointed.work!.author}, {cut(pointed.work!.title, 100)}</b>{tr`: ${times(pointed.work!.ids.length)} da mesma obra.`}</> : tr`Aponte para um ponto para ler o começo. Clique para pôr essa citação no centro.`}</Hint>
+        <Hint>{pointed ? pointed.passage ? <><b className="text-ink">{cut(about(pointed.passage), 130)}</b>, {pageLabel(pointed.passage)}. {cut(pointed.passage.quote_passage, 180)}</> : <><b className="text-ink">{pointed.work!.author}, {cut(pointed.work!.title, 100)}</b>{tr`: ${times(pointed.work!.ids.length)} da mesma obra.`}</> : tr`Aponte para um ponto para ler o começo. Clique para pôr essa citação no centro.`}</Hint>
         <div ref={ref} className="overflow-x-auto">
           {width > 0 && (
-            <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="Inter Variable, sans-serif" fontSize="11">
+            <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="var(--font-sans)" fontSize="11">
               <rect width={W} height={H} fill={SURFACE} />
               {rings.map((ring) => <circle key={ring.key} cx={cx} cy={cy} r={ring.r} fill="none" stroke={LINE} strokeDasharray={ring.points.length ? undefined : '2 5'} />)}
-              {points.map((p) => <line key={p.key} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke={p.key === over ? '#98a2b5' : '#56627a'} strokeOpacity={p.key === over ? 1 : p.ring.points.length > 40 ? 0.15 : 0.35} />)}
-              <circle cx={cx} cy={cy} r={56} fill="#1a1f2b" stroke={color(centre)} strokeWidth={3} />
+              {points.map((p) => <line key={p.key} x1={cx} y1={cy} x2={p.x} y2={p.y} stroke={p.key === over ? 'var(--color-muted)' : 'var(--color-edge)'} strokeOpacity={p.key === over ? 1 : p.ring.points.length > 40 ? 0.15 : 0.35} />)}
+              <circle cx={cx} cy={cy} r={56} fill="var(--color-raised)" stroke={color(centre)} strokeWidth={3} />
               <g textAnchor="middle" fill={INK} pointerEvents="none">
                 <text x={cx} y={cy - 14} fontWeight="600" fontSize="12">{cut(who(centre), 15)}</text>
                 <text x={cx} y={cy + 2} fill={MUTED}>{cut(centre.cited_title, 17)}</text>
@@ -95,7 +95,7 @@ function Drawing({ data }: { data: FocusMap }) {
                 <g key={p.key} {...pressable(p.passage ? `${p.ring.label}: ${about(p.passage)}, ${pageLabel(p.passage)}` : `${p.ring.label}: ${shortWork(p.work!)}`, () => (p.passage ? refocus(p.passage.id) : choose(String(p.key))))}
                   onMouseEnter={() => setOver(p.key)} onMouseLeave={() => setOver('')} onFocus={() => setOver(p.key)} onBlur={() => setOver('')}>
                   <circle cx={p.x} cy={p.y} r={Math.max(9, p.size)} fill="transparent" />
-                  <circle cx={p.x} cy={p.y} r={p.size} fill={p.passage ? color(p.passage) : '#1a1f2b'} stroke={p.key === over || p.key === chosen ? '#ffffff' : p.passage ? SURFACE : '#98a2b5'} strokeWidth={2} />
+                  <circle cx={p.x} cy={p.y} r={p.size} fill={p.passage ? color(p.passage) : 'var(--color-raised)'} stroke={p.key === over || p.key === chosen ? 'var(--color-strong)' : p.passage ? SURFACE : 'var(--color-muted)'} strokeWidth={2} />
                 </g>
               ))}
               <g pointerEvents="none" paintOrder="stroke" stroke={SURFACE} strokeWidth={3} strokeLinejoin="round">

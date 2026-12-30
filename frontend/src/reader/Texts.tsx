@@ -5,7 +5,7 @@ import { Dialog, ErrorNote } from '../ui';
 import { placeLabel } from './HighlightPanel';
 
 /** A text beside another, with what the other does not have marked. */
-export const Differing = ({ parts }: { parts: [string, boolean][] }) => (parts.length ? <>{parts.map(([text, same], n) => <span key={n}>{n > 0 && ' '}{same ? text : <mark className="bg-[#5b3a1a] text-inherit rounded-sm px-0.5">{text}</mark>}</span>)}</> : <span className="text-muted">{tr`Nenhum texto`}</span>);
+export const Differing = ({ parts }: { parts: [string, boolean][] }) => (parts.length ? <>{parts.map(([text, same], n) => <span key={n}>{n > 0 && ' '}{same ? text : <mark className="bg-mark text-inherit rounded-sm px-0.5">{text}</mark>}</span>)}</> : <span className="text-muted">{tr`Nenhum texto`}</span>);
 
 /** Those that say other words since the PDF was done again: the user is told of them, and not of a space or a hyphen, nor again of a text of theirs that they leave as it is. */
 export const redone = (texts: StaleTexts | null) => (texts?.changed ?? []).filter((t) => !t.small && !t.doubt).length;

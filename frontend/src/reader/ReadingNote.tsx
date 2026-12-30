@@ -243,7 +243,7 @@ export function NotesPanel({ note, onFollow }: { note: Note; onFollow: (address:
           <Editor key={note.doc} note={note} onFollow={onFollow} />
           {mine?.problem && (
             <div className="px-3 pt-2 text-xs">
-              <p className="text-[#ffb4b4]">{tr`O Zotero recusou a nota: ${mine.problem}`}</p>
+              <p className="text-bad">{tr`O Zotero recusou a nota: ${mine.problem}`}</p>
               <span className="flex flex-wrap gap-1.5 mt-2">
                 <button className="btn" disabled={busy} onClick={() => run(async () => watchOutbox(await api.retryHighlights()))}>{tr`Tentar de novo`}</button>
                 {mine.there && <button className="btn btn-danger" disabled={busy} onClick={() => run(() => note.choose('theirs'))}>{tr`Voltar ao que está no Zotero`}</button>}
