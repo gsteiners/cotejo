@@ -35,7 +35,7 @@ import { Trail } from '../reader/Trail';
 import { Tool } from '../reader/Tool';
 import { Translation } from '../reader/Translation';
 import { trailOf } from './Found';
-import { DivisionButtons, Opened, Second } from '../reader/Second';
+import { Chosen, DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
 import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, noteRange, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
 import { useZoom } from '../reader/zoom';
@@ -324,16 +324,16 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (selected || marked || absent || lone) select(null, 'stay');
     setNote(null);
   };
-  /** Shows a note, with what cites it. `hold` puts the handles in it, to correct where it begins and ends. */
-  const openNote = (n: Note, to: Target | 'stay', hold: boolean) => {
+  /** Shows a note, with what cites it. `hold` puts the handles in it, to correct where it begins and ends. `again` chooses it even if it seems to be chosen. */
+  const openNote = (n: Note, to: Target | 'stay', hold: boolean, again = false) => {
     const cited = selected?.note_id === n.id ? selected : work.citations.find((c) => c.note_id === n.id);
     setHolding(hold ? { note: n.id, citation: cited?.id ?? 0 } : null);
-    if (cited && cited.id !== selected?.id) { setNote(n); return select(cited, to); }
+    if (cited && (again || cited.id !== selected?.id)) { setNote(n); return select(cited, to); }
     const step = stepNow();
     if (!cited) {
       const known = checking?.notes.find((x) => x.id === n.id);
-      if (known) { if (known !== lone) selectBare(known, to); }
-      else if (selected || marked || lone) select(null, to);
+      if (known) { if (again || known !== lone) selectBare(known, to); }
+      else if (again || selected || marked || lone) select(null, to);
       setNote(n);
     }
     if (to === 'stay') return;
@@ -341,16 +341,20 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     setTarget(to);
   };
   /** The note that the last click was on, if it chose it or found it already chosen: only then the second of a double click goes to where it is called. */
-  const clicked = useRef<Note | null>(null);
-  const onTwice = () => {
-    const n = clicked.current;
+  const clicked = useRef<{ note: Note; /** It went on to a highlight, which a fast second click comes before the screen knows. */ left: boolean } | null>(null);
+  const onTwice = (elsewhere?: (to: Target) => void) => {
+    if (!clicked.current) return false;
+    const { note: n, left } = clicked.current;
     clicked.current = null;
-    if (!n) return false;
-    if (n.marker_page) openNote(n, { place: [n.marker_page, n.marker_start] }, false);
-    else say(tr`A chamada desta nota não foi encontrada no texto.`);
+    const to: Target = { place: [n.marker_page, n.marker_start] };
+    if (n.marker_page) {
+      openNote(n, elsewhere ? 'stay' : to, false, left);
+      elsewhere?.(to);
+    } else say(tr`A chamada desta nota não foi encontrada no texto.`);
     return true;
   };
-  const onPageClick = (content: PageContent, offset: number | null, point?: Point) => {
+  /** A click in the pages. `elsewhere` goes to a place in the second view, when the click was there: the first one stays where it is. */
+  const onPageClick = (content: PageContent, offset: number | null, point?: Point, elsewhere?: (to: Target) => void) => {
     const at = offset == null ? null : whatIsAt(content, offset, onFile);
     // The number that calls a note goes to the note. Anywhere else the highlights come first, and clicking again brings what is under them.
     const calls = offset != null && !!calledAt(content, offset);
@@ -360,7 +364,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (!here.length) return letGo();
     const now = here.findIndex(({ h, c }) => (h ? h === marked : c ? c === selected && !heldNote : heldNote?.id === at!.note!.id));
     const next = here[(now + 1) % here.length];
-    if (at?.note && !calls && (!next.h || heldNote?.id === at.note.id)) clicked.current = at.note;
+    if (at?.note && !calls && (!next.h || heldNote?.id === at.note.id)) clicked.current = { note: at.note, left: !!next.h };
     // With the panel closed a highlight stays in the page, with what can be done to it under it; the rest is only told in the panel.
     if (next.h) return next.h !== marked && selectMark(next.h, 'stay');
     setPanel(true);
@@ -368,7 +372,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
       setHolding(null);
       return next.c !== selected && select(next.c, 'stay');
     }
-    if (at?.note) openNote(at.note, calls && at.to ? { place: at.to } : 'stay', true);
+    if (!at?.note) return;
+    const to: Target | null = calls && at.to ? { place: at.to } : null;
+    openNote(at.note, to && !elsewhere ? to : 'stay', true);
+    if (to) elsewhere?.(to);
   };
 
   // ------------------------------------------------------------- corrections
@@ -974,6 +981,15 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const counts: Record<Show, number> = { all: work.citations.length, marked: work.citations.filter(kinds.marked).length, coded: work.citations.filter(kinds.coded).length, doubtful, suggested: work.citations.filter(kinds.suggested).length, nowhere, reviewed: work.citations.filter((c) => c.review).length, sample: work.citations.filter(kinds.sample).length };
   const toCheck = work.citations.filter((c) => !c.review && inMarks.marked.has(c.id)).length;
   const shown = canShow && doc?.id === file.id ? doc : null;
+  /** What has handles at its ends, and what to do when they are dragged. */
+  const passage = heldNote ? (heldNote.document_id === shown?.id ? noteRange(heldNote) : null) : selected && selected.document_id === shown?.id ? passageOf(selected) : held;
+  const resize = (r: Range) => heldNote ? correctNote({ passage: { document_id: shown!.id, start: r[0], end: r[1] } }) : marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown!.id, ...r));
+  const cropped = marked?.area && !marked.embedded ? marked.id : null;
+  const alsoThere: Chosen = {
+    citations: onFile, isDoubtful, selected: selected?.document_id === shown?.id ? selected : null, note: note?.document_id === shown?.id ? note : null, passage, noteHeld: !!heldNote, marked: marked?.id ?? null, pale,
+    crop: cropped, onReshape: (box) => changeMark({ box }), onResize: resize,
+    free: () => !creating && !mode && !fromNote && !document.querySelector('[data-writing]'), onClick: onPageClick, onTwice, onAway: letGo,
+  };
   const cannotCrop = !shown ? '' : shown.format !== 'pdf' ? tr`Só dá para recortar páginas de PDF.` : !shown.in_zotero ? tr`Os destaques ficam no Zotero, e este arquivo não veio de lá.` : '';
   const outline = framing === null ? null : drawing ?? (framed && { page: framed.page!, box: framed.box! });
   const figureButton = captioned?.on && shown?.format === 'pdf' && shown.id === (selected ?? marked)!.document_id && (
@@ -1113,10 +1129,9 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           <div ref={view} className="relative flex flex-col min-h-0 min-w-0" onWheelCapture={byHand} onPointerDownCapture={byHand} onKeyDownCapture={byHand}>
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
-              passage={heldNote ? (heldNote.document_id === shown.id ? noteRange(heldNote) : null) : selected?.document_id === shown.id ? passageOf(selected) : held} noteHeld={!!heldNote} onTwice={onTwice} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
-              onLift={liftMarked ?? liftSelected} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))}
-              onResize={(r) => heldNote ? correctNote({ passage: { document_id: shown.id, start: r[0], end: r[1] } }) : marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
+              passage={passage} noteHeld={!!heldNote} onTwice={() => onTwice()} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
+              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={(...at) => onPageClick(...at)} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
+              onLift={liftMarked ?? liftSelected} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={cropped} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))} onResize={resize} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {cropping && <p className={`${BAR} pointer-events-none text-xs`} role="status">{tr`Arraste para desenhar o recorte. Esc desiste.`}</p>}
           {framing !== null && (
@@ -1156,7 +1171,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           )}
           </div>
           {division && <Splitter key={direction} side={direction} width={widths[direction]} onChange={setWidth} />}
-          {second ? <Second opened={second} version={version} look={look} showHighlights={showHighlights} onClose={() => setSecond(null)} /> : board.shown && <BoardPlace host={board.host} />}
+          {second ? <Second opened={second} version={version} look={look} showHighlights={showHighlights} chosen={second.document === shown?.id ? alsoThere : null} onClose={() => setSecond(null)} /> : board.shown && <BoardPlace host={board.host} />}
           </div>
         </div>
 

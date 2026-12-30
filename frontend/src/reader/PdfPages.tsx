@@ -266,14 +266,13 @@ export function PdfPages(props: ViewProps) {
     const d = drag.current;
     if (!d) {
       const word = at(e, 4);
-      if (props.quiet) return void (box.current!.style.cursor = word && whatIsAt(word.content, word.offset, []) ? 'pointer' : '');
       const there = pointAt(e);
       peek(there, word?.offset);
-      const onMark = there && props.showHighlights && highlightsAt(there.content, word?.offset ?? null, there.point).length;
-      box.current!.style.cursor = onMark ? 'pointer' : word ? (whatIsAt(word.content, word.offset, props.citations) ? 'pointer' : 'text') : '';
+      const onMark = there && props.showHighlights && props.quiet !== 'looking' && highlightsAt(there.content, word?.offset ?? null, there.point).length;
+      box.current!.style.cursor = onMark ? 'pointer' : word ? (whatIsAt(word.content, word.offset, props.citations) ? 'pointer' : props.quiet ? '' : 'text') : '';
       return;
     }
-    if (props.quiet || d.lift) return;
+    if (d.lift || (props.quiet && d.edge === undefined)) return;
     if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
     d.moved = true;
     scrollNear(e);

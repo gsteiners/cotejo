@@ -37,8 +37,8 @@ export interface ViewProps {
   look: Look;
   /** The comments of the highlights, and the one being written; absent in the second view. */
   comments?: CommentsShown;
-  /** A second view, only to look at: nothing is marked in it, and where it was left is not remembered. */
-  quiet?: boolean;
+  /** A second view: no text is selected in it, and where it was left is not remembered. `choosing`, a click chooses what is there, as in the first; `looking`, only notes answer. */
+  quiet?: 'choosing' | 'looking';
   zoom: number;
   /** The page fills the column, whatever the zoom; only a PDF does it. */
   fit: boolean;
@@ -235,7 +235,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
   const hue = noteHeld ? COLOURS.note : marked ? COLOURS.marker : COLOURS.passage;
-  const ends = useMemo(() => (quiet || selection ? [] : endsOf(passage, content, noteHeld ? note : null)), [quiet, selection, passage, content, noteHeld, note]);
+  const ends = useMemo(() => (selection ? [] : endsOf(passage, content, noteHeld ? note : null)), [selection, passage, content, noteHeld, note]);
   const light = THEMES[look.theme].light;
   const [codeOver, codeDrop] = useCodeDrop((e) => {
     const span = showHighlights && (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
@@ -249,7 +249,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
     for (const [start, end, kind] of content.format!.marks) if (FORMATS[kind]) all.push({ start, end, style: FORMATS[kind] });
     if (showHighlights) for (const h of content.highlights) if (h.start != null) {
       all.push({ start: h.start, end: h.end!, mark: h.id, lift: h.id === marked, title: h.comment, style: {
-        ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}${pale?.has(h.id) ? '66' : ''}` } : { background: `${h.color}${pale?.has(h.id) ? (light ? '33' : '26') : light ? '77' : '55'}` }), cursor: 'pointer',
+        ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}${pale?.has(h.id) ? '66' : ''}` } : { background: `${h.color}${pale?.has(h.id) ? (light ? '33' : '26') : light ? '77' : '55'}` }), cursor: quiet === 'looking' ? undefined : 'pointer',
       } });
     }
     for (const c of citations) if (c.id !== selected?.id) add(passageOf(c), { borderBottom: `1px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` });
@@ -276,7 +276,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
     add(found, { background: light ? '#7fd1ff' : '#ffffff', color: '#000' });
     add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
-  }, [content, citations, isDoubtful, selected, resizing, hue, note, noteHeld, selection, found, showHighlights, marked, pale, codeOver, light]);
+  }, [content, citations, isDoubtful, selected, resizing, hue, note, noteHeld, selection, found, showHighlights, marked, pale, codeOver, light, quiet]);
 
   // Where the commented passages are, which changes whenever the lines break in other places.
   const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });

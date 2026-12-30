@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { CloseButton, named } from '../icons';
 import { tr } from '../lang';
@@ -6,11 +6,11 @@ import { href } from '../route';
 import type { Note, PageContent } from '../types';
 import { Loading, useData } from '../ui';
 import type { Look } from './Appearance';
-import { DocumentView } from './DocumentView';
+import { DocumentView, ViewProps } from './DocumentView';
 import { PageBox } from './PageBox';
 import type { Target } from './PdfPages';
 import type { Direction } from './Splitter';
-import { whatIsAt } from './text';
+import { Point, calledAt, whatIsAt } from './text';
 import { useZoom } from './zoom';
 
 /** What the second view shows. A new object goes there again. */
@@ -23,29 +23,60 @@ export interface Opened {
   note: Note | null;
 }
 
+/** What is selected in the Reader, for the second view of the same file: it shows it too, and a click there chooses as in the first. */
+export interface Chosen extends Pick<ViewProps, 'citations' | 'isDoubtful' | 'selected' | 'note' | 'passage' | 'noteHeld' | 'marked' | 'pale' | 'crop' | 'onReshape' | 'onResize'> {
+  /** False while something is being written about what is selected: then a click here is only to look. */
+  free: () => boolean;
+  /** `go` is called with where the click leads. */
+  onClick: (content: PageContent, offset: number | null, point: Point | undefined, go: (to: Target) => void) => void;
+  onTwice: (go: (to: Target) => void) => boolean;
+  onAway: () => void;
+}
+
 const nothing = () => {};
 const never = () => false;
 
 /**
- * A second view of the document, or of a cited work, only to look things up. Where it is, its zoom and the note it marks are kept here: it
- * has no shortcuts, does not change the address and says nothing to the other windows, so what is selected is always of the first view.
+ * A second view of the document, or of a cited work. Where it is and its zoom are kept here: it has no shortcuts of its own, and going
+ * somewhere in it does not move the first view nor change the address. Of the same file, it shares what is selected (`chosen`), and its ends
+ * can be dragged here too. Of another one, which is only to look things up, it just marks the note that was clicked.
  */
-export function Second({ opened, version, look, showHighlights, onClose }: { opened: Opened; version: number; look: Look; showHighlights: boolean; onClose: () => void }) {
+export function Second({ opened, version, look, showHighlights, chosen, onClose }: { opened: Opened; version: number; look: Look; showHighlights: boolean; /** Null when it shows another file. */ chosen: Chosen | null; onClose: () => void }) {
   const { data, error } = useData(() => api.document(opened.document), [opened.document, version]);
   const doc = data?.id === opened.document ? data : null;
   const [target, setTarget] = useState(opened.target);
+  /** A note only looked at here, over the one that is selected. */
   const [note, setNote] = useState(opened.note);
   const [page, setPage] = useState(1);
   useEffect(() => { setTarget(opened.target); setNote(opened.note); }, [opened]);
+  useEffect(() => { if (chosen?.note) setNote(null); }, [chosen?.note]);
   const zoom = useZoom(doc?.format === 'pdf', '.divisao');
 
-  /** The number of a note goes to the note, and the note goes back to its number. */
-  const onClick = (content: PageContent, offset: number | null) => {
+  /** The place where the note of the last click is called, for the second of a double click; null when the click was not on a note. */
+  const back = useRef<Target | null>(null);
+  const mine = useRef(false); // the last click was only to look
+  const onClick = (content: PageContent, offset: number | null, point?: Point) => {
+    back.current = null;
+    mine.current = !chosen?.free();
+    if (!mine.current) {
+      setNote(null);
+      return chosen!.onClick(content, offset, point, setTarget);
+    }
     const at = offset == null ? null : whatIsAt(content, offset, []);
     if (!at?.note) return;
     setNote(at.note);
-    if (at.to) setTarget({ place: at.to });
+    // The number of a note goes to the note, and two clicks in the note go back to its number.
+    if (calledAt(content, offset!)) setTarget({ place: at.to! });
+    else back.current = at.to && { place: at.to };
   };
+  const onTwice = () => {
+    if (!mine.current) return !!chosen?.onTwice(setTarget);
+    if (!back.current) return false;
+    setTarget(back.current);
+    back.current = null;
+    return true;
+  };
+  const looked = note?.document_id === doc?.id ? note : null;
   const outline = doc?.outline.filter((o) => o.level <= 2) ?? [];
   return (
     <section aria-label={tr`Segunda vista`} className="flex flex-col min-h-0 min-w-0">
@@ -65,8 +96,10 @@ export function Second({ opened, version, look, showHighlights, onClose }: { ope
         <CloseButton name={tr`Fechar a divisão`} onClick={onClose} />
       </div>
       {doc ? (
-        <DocumentView key={doc.id} quiet doc={doc} version={version} look={look} citations={[]} isDoubtful={never} selected={null} note={note?.document_id === doc.id ? note : null} target={target} selection={null} passage={null} found={null}
-          showHighlights={showHighlights} marked={null} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage} onSelection={nothing} onResize={nothing} onClick={onClick} />
+        <DocumentView key={doc.id} quiet={chosen ? 'choosing' : 'looking'} doc={doc} version={version} look={look} citations={chosen?.citations ?? []} isDoubtful={chosen?.isDoubtful ?? never} selected={chosen?.selected ?? null}
+          note={looked ?? chosen?.note ?? null} passage={looked && chosen?.noteHeld ? null : chosen?.passage ?? null} noteHeld={!looked && chosen?.noteHeld} marked={chosen?.marked ?? null} pale={chosen?.pale} crop={chosen?.crop} onReshape={chosen?.onReshape}
+          target={target} selection={null} found={null} showHighlights={showHighlights} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
+          onSelection={nothing} onResize={chosen?.onResize ?? nothing} onClick={onClick} onTwice={onTwice} onAway={() => { if (chosen?.free()) chosen.onAway(); }} />
       ) : <Loading error={error} />}
     </section>
   );
