@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from 'rea
 import { api } from './api';
 import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
-import { SettingsDialog } from './components/SettingsDialog';
+import { SettingsDialog, SettingsPart } from './components/SettingsDialog';
 import { keepFocus, useFocusKey } from './focus';
 import { IconButton, Tips, named } from './icons';
 import { LOCALE, keepLanguage, tr } from './lang';
@@ -51,7 +51,7 @@ interface Shared extends Bootstrap {
   watchExchange: (state?: Rescans) => void;
   /** How many ended since the program opened: whoever shows a work or its pages reads them again when it changes. */
   exchanged: number;
-  openSettings: () => void;
+  openSettings: (at?: SettingsPart) => void;
 }
 const SharedContext = createContext<Shared>(null!);
 /** Totals, authors and reading sets, shared by every screen. Call `refresh` after changing any of them. */
@@ -115,6 +115,7 @@ export default function App() {
   const { data, error, reload } = useData(() => api.bootstrap(focusKey), [focusKey]);
   useEffect(() => { if (data) keepLanguage(data.language ?? 'pt'); }, [data]);
   const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | null>(null);
+  const [settingsAt, setSettingsAt] = useState<SettingsPart>();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -208,7 +209,7 @@ export default function App() {
   const inFocus = focus && data.in_focus?.key === focus.key ? data.in_focus : null;
   const { works, citations } = inFocus ?? data.counts;
   return (
-    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: () => setDialog('settings') }}>
+    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: (at) => { setSettingsAt(at); setDialog('settings'); } }}>
       {windowed ? <AreaWindow key={windowed} area={windowed} outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
           <span className="title mr-4 flex items-center gap-2 !text-xl !font-bold"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
@@ -253,7 +254,7 @@ export default function App() {
         </main>
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog onClose={() => setDialog(null)} />}
+      {dialog === 'settings' && <SettingsDialog at={settingsAt} onClose={() => { setDialog(null); setSettingsAt(undefined); }} />}
       <Tips />
       {dialog === 'help' && <HelpDialog area={area} onClose={() => setDialog(null)} />}
     </SharedContext.Provider>

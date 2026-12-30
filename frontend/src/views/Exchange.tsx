@@ -6,7 +6,7 @@ import { TextsDialog, redone } from '../reader/Texts';
 import { href } from '../route';
 import { announce } from '../sync';
 import type { Exchange, ExchangeStep } from '../types';
-import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
+import { Dialog, ErrorNote, Fold, Loading, useAction, useData } from '../ui';
 import type { useRescans } from './Rescan';
 import { at, mb } from './Tablet';
 
@@ -162,9 +162,8 @@ export function Originals({ onLeave }: { onLeave: () => void }) {
   const deleting = useAction();
   if (!data?.items.length) return error ? <ErrorNote>{error}</ErrorNote> : null;
   return (
-    <section className="mt-5 pt-4 border-t border-line">
-      <h3 className="font-semibold">{tr`PDFs originais guardados`} <span className="font-normal text-muted text-xs">{mb(data.size)}</span></h3>
-      <p className="text-muted text-xs mt-1 wrap-anywhere">{tr`Os de antes de cada troca no Zotero. O programa nunca os apaga sozinho. Estão em ${data.folder}.`}</p>
+    <Fold id="config.originais" title={tr`PDFs originais guardados`} says={mb(data.size)}>
+      <p className="text-muted text-xs wrap-anywhere">{tr`Os de antes de cada troca no Zotero. O programa nunca os apaga sozinho. Estão em ${data.folder}.`}</p>
       <ErrorNote>{deleting.error}</ErrorNote>
       <ul className="mt-2 text-xs">
         {data.items.map((o) => (
@@ -179,6 +178,6 @@ export function Originals({ onLeave }: { onLeave: () => void }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Fold>
   );
 }

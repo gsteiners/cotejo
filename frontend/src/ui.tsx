@@ -60,7 +60,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, children, wide, still }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Its top stays where it is when what is inside grows, as with parts that open. */ still?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current!.showModal(); // it gives the focus to the first button, unless a field is marked to have it
@@ -68,7 +68,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   }, []);
   return (
     <dialog ref={ref} onClose={onClose} onMouseDown={(e) => e.target === ref.current && ref.current!.close()}
-      className={`card m-auto p-0 text-inherit w-full ${wide ? 'max-w-3xl' : 'max-w-lg'}`}>
+      className={`card m-auto p-0 text-inherit w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} ${still ? 'mt-[5vh] max-h-[90vh]' : ''}`}>
       <div className="p-5">
         <div className="flex items-center mb-4">
           <h2 className="title flex-1">{title}</h2>
@@ -77,6 +77,42 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
         {children}
       </div>
     </dialog>
+  );
+}
+
+const FOLDS = 'cotejo.secoes';
+const keptFolds = (): Record<string, boolean> => { try { return JSON.parse(localStorage.getItem(FOLDS) ?? '{}') ?? {}; } catch { return {}; } };
+
+/**
+ * A part of a panel that opens and closes, by its title or by the bracket beside what it has. Closed, `says` tells in a few words what is in it,
+ * so that nobody has to open it to know. Whether it is open is kept by `id`, in this browser: the panel of the next work comes the same way.
+ * What is inside is there also when it is closed, as the fields of a form have to go with it: one that is wrong opens its part.
+ */
+export function Fold({ id, title, says, bad, usual = false, shown = false, children }: {
+  id: string; title: string; says?: ReactNode; bad?: boolean; /** Open until the user says otherwise. */ usual?: boolean; /** Somebody asked for this very part. */ shown?: boolean; children: ReactNode;
+}) {
+  const [open, setOpen] = useState(() => shown || (keptFolds()[id] ?? usual));
+  const ref = useRef<HTMLDetailsElement>(null);
+  useEffect(() => { if (shown) ref.current!.scrollIntoView({ block: 'nearest' }); }, [shown]);
+  const change = (on: boolean) => {
+    if (on === open) return; // the browser also tells of those that come open
+    setOpen(on);
+    localStorage.setItem(FOLDS, JSON.stringify({ ...keptFolds(), [id]: on }));
+  };
+  /** At once, with no movement: the browser only says what is wrong in a field that it can already show. */
+  const openNow = () => { ref.current!.dataset.now = ''; ref.current!.open = true; };
+  return (
+    <details ref={ref} className="fold" open={open} onToggle={(e) => { delete e.currentTarget.dataset.now; change(e.currentTarget.open); }} onInvalidCapture={openNow}>
+      <summary>
+        <span className="fold-arrow" aria-hidden>▸</span>
+        <h3 className="font-semibold whitespace-nowrap">{title}</h3>
+        {says && <span className={`ml-auto min-w-0 truncate text-xs ${bad ? 'text-bad' : 'text-muted'}`} title={typeof says === 'string' ? says : undefined}>{says}</span>}
+      </summary>
+      <div className="flex gap-1.5 pb-3">
+        <button type="button" className="fold-side" tabIndex={-1} aria-label={tr`Recolher ${title}`} title={tr`Recolher`} onClick={() => { change(false); ref.current!.querySelector('summary')!.focus(); }} />
+        <div className="min-w-0 flex-1">{children}</div>
+      </div>
+    </details>
   );
 }
 

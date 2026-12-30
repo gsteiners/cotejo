@@ -8,14 +8,14 @@ import { useChanges } from '../sync';
 import { go, goInPlace, href, useRoute } from '../route';
 import { dayOf } from '../reader/Closing';
 import { Closed, FoundPlace, OldHighlights, WORK_TYPES, WorkFile, yearLabel, zoteroLink } from '../types';
-import { Dialog, ErrorNote, Loading, Tabs, download, fileName, useAction, useData } from '../ui';
+import { Dialog, ErrorNote, Fold, Loading, Tabs, download, fileName, useAction, useData } from '../ui';
 import { Chosen } from './Chosen';
 import { ObsidianDialog } from './ObsidianNote';
 import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
-import { RescanOf, Rescans, useRescans } from './Rescan';
-import { Known, Qualities, QualityOf, faultOf, isFaulty, useTextQuality } from './TextQuality';
+import { RescanOf, Rescans, isRescanned, saidOf, useRescans } from './Rescan';
+import { Known, Qualities, QualityOf, faultOf, isFaulty, isMeasured, useTextQuality } from './TextQuality';
 
 /** What is written, a moment after the last letter. */
 function useSettled<T>(value: T, wait: number) {
@@ -235,7 +235,7 @@ export function Library() {
           onDeleted={async (ids) => { setPicked(new Set([...picked].filter((x) => !ids.includes(x)))); if (ids.includes(Number(id))) go('biblioteca', null, { conjunto: bundleId }); await changed(); }} />
       </section>
 
-      <aside className="p-4 border-l border-line overflow-y-auto">
+      <aside className="p-4 border-l border-line overflow-y-auto [scrollbar-gutter:stable]">
         {authorId ? <AuthorPanel id={authorId} /> : id ? <WorkPanel key={id} id={Number(id)} closed={closed?.[Number(id)]} old={old.data?.works[Number(id)]} tablet={tablet} quality={quality} rescans={rescans} turn={turn} onChange={changed} /> : <p className="text-muted">{tr`Escolha uma obra para ver os detalhes.`}</p>}
       </aside>
     </div>
@@ -270,6 +270,14 @@ function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }
   const after = async () => { await Promise.all([onChange(), reload()]); };
   const uploaded = w.documents.some((d) => d.source === 'upload' && d.found);
   const mainPdf = w.documents.find((d) => d.is_main);
+  const measured = quality.data?.works[id], faulty = isFaulty(measured?.state), rescan = rescans.data?.works[id];
+  /** What is wrong with the new text shows also when its part is closed. */
+  const stuck = !!rescans.data?.exchanges[id]?.problem || !!rescan && (rescan.outdated || rescan.state === 'failed' || rescan.state === 'refused');
+  const lost = w.documents.some((d) => !d.found || d.status === 'error');
+  const files = w.documents.length === 1 ? tr`1 arquivo` : tr`${w.documents.length} arquivos`;
+  const cites = w.reading_only ? tr`só leitura` : w.cites === 1 ? tr`1 citação` : tr`${w.cites} citações`;
+  const inside = bundles.filter((b) => b.items.some((x) => x.id === w.id));
+  const citing = [...new Map(w.cited_in.map((c) => [c.work_id, c])).values()];
 
   return (
     <div className="space-y-4">
@@ -294,51 +302,42 @@ function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }
       {closed && <p className="text-xs text-muted">{closed.reopened ? tr`Fechada em ${dayOf(closed.closed_at)} e reaberta: ${closed.reopened}.` : tr`Fechada em ${dayOf(closed.closed_at)}: os trechos codificados estão conferidos.`}</p>}
       {!!old?.todo && <p className="text-xs"><a className="link" href={href('leitor', w.id, { rever: 1 })}>{old.todo === 1 ? tr`Rever 1 destaque antigo` : tr`Rever ${old.todo} destaques antigos`}</a></p>}
       {!!old?.inside && <p className="text-xs text-muted">{old.inside === 1 ? tr`1 destaque está dentro do PDF e só pode ser visto.` : tr`${old.inside} destaques estão dentro do PDF e só podem ser vistos.`} {tr`Para revê-los, abra o arquivo no Zotero, use Arquivo → Importar anotações e sincronize.`}</p>}
-      {w.cites > 0 && (
-        <p className="text-xs text-muted">
-          {tr`${w.cites} citações extraídas${w.declared_ref_count > 0 && tr`; ${w.extracted_ref_count} de ${w.declared_ref_count} notas ou referências lidas`}.`}
-        </p>
-      )}
 
-      {!!w.reading_only && <p className="text-xs text-muted">{tr`Só leitura: as citações desta obra não são extraídas. Se quiser, leia-as depois, com o botão abaixo.`}</p>}
-
-      {w.documents.length > 0 && (
-        <section>
-          <h3 className="font-semibold mb-1">{tr`Arquivos`}</h3>
-          {w.documents.map((d) => <FileRow key={d.id} file={d} onlyText={!!w.reading_only && !!d.is_main} />)}
-        </section>
-      )}
-      <QualityOf id={id} known={quality} />
-      <RescanOf id={id} known={rescans} faulty={isFaulty(quality.data?.works[id]?.state)} />
-      <TabletOf id={id} tablet={tablet} />
-
-      {bundles.length > 0 && (
-        <section>
-          <h3 className="font-semibold mb-1">{tr`Conjuntos`}</h3>
-          {bundles.map((b) => {
-            const inside = b.items.some((x) => x.id === w.id);
-            return (
+      <div className="border-t border-line">
+        {(w.documents.length > 0 || w.cites > 0) && (
+          <Fold id="obra.arquivos" title={tr`Arquivos e citações`} bad={lost} says={lost ? tr`há um arquivo com problema` : [w.documents.length > 0 && files, cites].filter(Boolean).join(' · ')}>
+            {w.documents.map((d) => <FileRow key={d.id} file={d} onlyText={!!w.reading_only && !!d.is_main} />)}
+            {w.cites > 0 && <p className="text-xs text-muted mt-1">{tr`${w.cites} citações extraídas${w.declared_ref_count > 0 && tr`; ${w.extracted_ref_count} de ${w.declared_ref_count} notas ou referências lidas`}.`}</p>}
+            {!!w.reading_only && <p className="text-xs text-muted mt-1">{tr`Só leitura: as citações desta obra não são extraídas. Se quiser, leia-as depois, com o botão abaixo.`}</p>}
+            {mainPdf?.found && <button className="btn mt-2" onClick={() => setConfirming('reread')}>{w.reading_only ? tr`Ler as citações` : tr`Reler as citações`}</button>}
+          </Fold>
+        )}
+        {(isMeasured(quality, id) || isRescanned(rescans, id, faulty)) && (
+          <Fold id="obra.texto" title={tr`Texto do PDF`} bad={stuck || faulty && !rescan} says={[faultOf(measured), rescan && saidOf(rescan)].filter(Boolean).join(' · ')}>
+            <div className="space-y-4">
+              <QualityOf id={id} known={quality} />
+              <RescanOf id={id} known={rescans} faulty={faulty} />
+            </div>
+          </Fold>
+        )}
+        <TabletOf id={id} tablet={tablet} />
+        {bundles.length > 0 && (
+          <Fold id="obra.conjuntos" title={tr`Conjuntos`} says={inside.map((b) => b.name).join(', ') || tr`em nenhum`}>
+            {bundles.map((b) => (
               <label key={b.id} className="flex gap-2 py-0.5">
-                <input type="checkbox" checked={inside} disabled={busy} onChange={() => run(async () => { await (inside ? api.removeFromBundle(b.id, w.id) : api.putInBundle(b.id, w.id)); await after(); })} />{b.name}
+                <input type="checkbox" checked={inside.includes(b)} disabled={busy} onChange={() => run(async () => { await (inside.includes(b) ? api.removeFromBundle(b.id, w.id) : api.putInBundle(b.id, w.id)); await after(); })} />{b.name}
               </label>
-            );
-          })}
-        </section>
-      )}
-
-      {w.cited_in.length > 0 && (
-        <section>
-          <h3 className="font-semibold mb-1">{tr`Citada no acervo por`}</h3>
-          {[...new Map(w.cited_in.map((c) => [c.work_id, c])).values()].map((c) => (
-            <p key={c.work_id}><a className="link" href={href('leitor', c.work_id, { c: c.id })}>{c.title} ({yearLabel(c.year)})</a></p>
-          ))}
-        </section>
-      )}
-
-      <div className="flex gap-2 pt-4 border-t border-line">
-        {mainPdf?.found && <button className="btn" onClick={() => setConfirming('reread')}>{w.reading_only ? tr`Ler as citações` : tr`Reler as citações`}</button>}
-        <button className="btn btn-danger" onClick={() => setConfirming('delete')}>{tr`Excluir do acervo`}</button>
+            ))}
+          </Fold>
+        )}
+        {citing.length > 0 && (
+          <Fold id="obra.citada" title={tr`Citada no acervo por`} says={citing.length === 1 ? tr`1 obra` : tr`${citing.length} obras`}>
+            {citing.map((c) => <p key={c.work_id}><a className="link" href={href('leitor', c.work_id, { c: c.id })}>{c.title} ({yearLabel(c.year)})</a></p>)}
+          </Fold>
+        )}
       </div>
+
+      <button className="btn btn-danger" onClick={() => setConfirming('delete')}>{tr`Excluir do acervo`}</button>
       {confirming === 'obsidian' && <ObsidianDialog work={w.id} onClose={() => setConfirming(null)} />}
       {confirming === 'reread' && (
         <Dialog title={w.reading_only ? tr`Ler as citações?` : tr`Reler as citações?`} onClose={() => setConfirming(null)}>

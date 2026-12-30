@@ -43,7 +43,10 @@ export function useTextQuality() {
 
 export type Known = ReturnType<typeof useTextQuality>;
 
-const Settings = () => <button className="link" onClick={useShared().openSettings}>{tr`Abrir as configurações`}</button>;
+function Settings() {
+  const { openSettings } = useShared();
+  return <button className="link" onClick={() => openSettings('text')}>{tr`Abrir as configurações`}</button>;
+}
 
 /** The part of the library about it: in how many works there is something wrong, and what is still being measured. */
 export function Qualities({ known, shown, onShow }: { known: Known; shown: boolean; onShow: (on: boolean) => void }) {
@@ -62,22 +65,23 @@ export function Qualities({ known, shown, onShow }: { known: Known; shown: boole
   );
 }
 
-/** The part of the panel of a work. It says nothing of a good text. */
+/** Whether there is something to say of the text of a work: nothing is said of a good one. */
+export const isMeasured = (known: Known, id: number) => !!known.data && (known.data.queued_works.includes(id) || !!known.data.works[id]?.problem || isFaulty(known.data.works[id]?.state));
+
+/** Of the panel of a work, inside the part about its text, which says in its title how good it is (`faultOf`). */
 export function QualityOf({ id, known }: { id: number; known: Known }) {
   const { busy, error, run } = useAction();
   const q = known.data, work = q?.works[id];
   const measuring = !!q?.queued_works.includes(id);
-  if (!q || !(measuring || work?.problem || isFaulty(work?.state))) return null;
+  if (!isMeasured(known, id)) return null;
   const state = work?.state as Faulty | '' | undefined;
   return (
     <section>
-      <h3 className="font-semibold mb-1">{tr`Qualidade do texto`}</h3>
       {state && isFaulty(state) && (
         <>
-          <p className="text-bad first-letter:uppercase">{NAMES[state]}</p>
-          <p className="text-xs text-muted mt-1">{MEANING[state]}</p>
+          <p className="text-xs text-muted">{MEANING[state]}</p>
           {state !== 'none' && <p className="text-xs mt-1">{work!.notes == null ? tr`Das palavras das páginas medidas, ${percent(work!.score!)} batem com a imagem.` : tr`Das palavras das páginas medidas, ${percent(work!.score!)} batem com a imagem; nas páginas de notas, ${percent(work!.notes)}.`}</p>}
-          <ul className="text-xs text-muted mt-1">
+          <ul className="flex flex-wrap gap-x-3 text-xs text-muted mt-1">
             {state !== 'none' && work!.pages.map((p) => <li key={p.page_num}><a className="link" href={href('leitor', id, { p: p.page_num })}>{pageLabel(p)}</a>: {percent(p.score)}{p.notes && tr`, página de notas`}</li>)}
           </ul>
         </>

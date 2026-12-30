@@ -8,7 +8,7 @@ import { href } from '../route';
 import { announce } from '../sync';
 import type { Tablet as Found, TabletAction, TabletState, TabletWork } from '../types';
 import { yearLabel } from '../types';
-import { ErrorNote, Loading, useAction, useData } from '../ui';
+import { ErrorNote, Fold, Loading, useAction, useData } from '../ui';
 import { TabletBoards as Boards, boardsFailed, boardsSaid } from './TabletBoards';
 import { TabletRequests } from './TabletRequests';
 
@@ -137,9 +137,8 @@ export function TabletOf({ id, tablet }: { id: number; tablet: Tablet }) {
   const go = (action: TabletAction) => { setAsked(true); start(action, [id]); };
   const mine = data.progress.running && (data.progress.work === id || asked);
   return (
-    <section aria-label="Tablet">
-      <h3 className="font-semibold mb-1">Tablet</h3>
-      <p className="text-xs text-muted mb-2"><TabletTag state={w.state} /> {w.sent_at ? tr`Enviada em ${at(w.sent_at)}.` : w.state ? tr`Não está no Koofr: foi pelo cabo, ou você a tirou de lá.` : tr`Não está no tablet.`}</p>
+    <Fold id="obra.tablet" title="Tablet" says={w.state ? <TabletTag state={w.state} /> : tr`fora do tablet`}>
+      {(w.sent_at || w.state) && <p className="text-xs text-muted mb-2">{w.sent_at ? tr`Enviada em ${at(w.sent_at)}.` : tr`Não está no Koofr: foi pelo cabo, ou você a tirou de lá.`}</p>}
       {mine ? <Going data={data} /> : (
         <div className="flex flex-wrap gap-2">
           <button className="btn" disabled={busy} onClick={() => go('send')}>{w.sent_at ? tr`Enviar o que mudou` : tr`Enviar ao tablet`}</button>
@@ -149,7 +148,7 @@ export function TabletOf({ id, tablet }: { id: number; tablet: Tablet }) {
       {asked && !busy && !problem && data.progress.action === 'send' && !data.progress.failed.length && !data.progress.sent.length && <p role="status" className="text-xs text-muted mt-1">{tr`Nada mudou desde o último envio.`}</p>}
       {asked && <Outcome data={data} only={id} />}
       {asked && <ErrorNote>{problem}</ErrorNote>}
-    </section>
+    </Fold>
   );
 }
 

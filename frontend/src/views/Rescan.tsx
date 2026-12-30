@@ -87,19 +87,26 @@ function Ready({ id, r, inPlace }: { id: number; r: RescanResult; inPlace: boole
   );
 }
 
-/** The part of the panel of a work, under the quality of its text. `faulty` is when there is reason to offer it. */
+/** How the new text of a work is, in few words. */
+export const saidOf = (j: Rescan) => (j.paused ? tr`em pausa` : j.state === 'waiting' ? tr`na fila` : j.state === 'working' ? (j.doing === 'reading' && j.pages ? percent(Math.floor((j.done / j.pages) * 100) / 100) : tr`em andamento`)
+  : j.in_place ? tr`trocado no Zotero` : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
+
+/** Whether there is something to say or to offer of the new text of a work. */
+export const isRescanned = (known: Known, id: number, faulty: boolean) => !!known.data && (!!known.data.works[id] || faulty || isShown(known.data.exchanges[id]));
+
+/** Of the panel of a work, under the quality of its text. `faulty` is when there is reason to offer it. */
 export function RescanOf({ id, known, faulty }: { id: number; known: Known; faulty: boolean }) {
   const { busy, error, run } = useAction();
   const [asking, setAsking] = useState(false);
   const all = known.data, job = all?.works[id];
-  if (!all || !(job || faulty || isShown(all.exchanges[id]))) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
+  if (!all || !isRescanned(known, id, faulty)) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
   const going = job?.state === 'waiting' || job?.state === 'working';
   const exchanging = !!all.exchanges[id]?.running;
   const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito${!!job.fixes && tr`, e o que você já conferiu nela`}? O arquivo do Zotero não é tocado.` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
     && run(async () => known.set(await api.dropRescan(id)));
   return (
     <section>
-      {(job || isShown(all.exchanges[id])) && <h3 className="font-semibold mb-1">{tr`Texto refeito`}</h3>}
+      {(job || isShown(all.exchanges[id])) && <h4 className="font-semibold mb-1">{tr`Texto refeito`}</h4>}
       {going && <Progress job={job} />}
       {going && all.problem && <p className="text-xs text-muted">{all.problem}</p>}
       {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} inPlace={job.in_place} />}
@@ -152,13 +159,11 @@ function Ask({ id, onClose, onAsked }: { id: number; onClose: () => void; onAske
 export function Rescans({ known }: { known: Known }) {
   const jobs = Object.entries(known.data?.works ?? {});
   if (!jobs.length) return null;
-  const said = (j: Rescan) => (j.paused ? tr`em pausa` : j.state === 'waiting' ? tr`na fila` : j.state === 'working' ? (j.doing === 'reading' && j.pages ? percent(Math.floor((j.done / j.pages) * 100) / 100) : tr`em andamento`)
-    : j.in_place ? tr`trocado no Zotero` : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
   return (
     <>
       <h3 className="text-sm mt-2">{tr`Textos refeitos`}</h3>
       <ul className="text-xs text-muted">
-        {jobs.map(([id, j]) => <li key={id} className="flex gap-2"><a className="link truncate flex-1" title={j.title} href={href('biblioteca', Number(id))}>{j.title}</a><span className="shrink-0">{said(j)}</span></li>)}
+        {jobs.map(([id, j]) => <li key={id} className="flex gap-2"><a className="link truncate flex-1" title={j.title} href={href('biblioteca', Number(id))}>{j.title}</a><span className="shrink-0">{saidOf(j)}</span></li>)}
       </ul>
     </>
   );

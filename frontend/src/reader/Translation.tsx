@@ -111,7 +111,7 @@ export function Translation({ doc, range, view, onClose }: { doc: number; range:
       </div>
       {!loading && (
         <div className="flex gap-1.5 mt-2">
-          {error ? <button className="btn" onClick={openSettings}>{tr`Abrir as configurações`}</button> : <button className="btn" onClick={copy}>{copied ? tr`Copiado.` : tr`Copiar a tradução`}</button>}
+          {error ? <button className="btn" onClick={() => openSettings('translator')}>{tr`Abrir as configurações`}</button> : <button className="btn" onClick={copy}>{copied ? tr`Copiado.` : tr`Copiar a tradução`}</button>}
         </div>
       )}
     </div>
