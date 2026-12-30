@@ -2,12 +2,12 @@ import { CSSProperties, PointerEvent, RefObject, useEffect, useLayoutEffect, use
 import { api } from '../api';
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
-import type { Box, PageInfo } from '../types';
+import type { Box, Note, PageInfo } from '../types';
 import { THEMES } from './Appearance';
 import { Comments, Spot } from './Comments';
 import type { ViewProps } from './DocumentView';
 import { Line, Turn } from './line';
-import { COLOURS, Point, Range, boxesOf, calledAt, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, offsetIn, onPage, order, pageNow, passageOf, piecesOf, usePage, whatIsAt, wordAt } from './text';
+import { COLOURS, Point, Range, boxesOf, calledAt, highlightToCode, highlightsAt, leaveAt, loadPage, markerOf, notePieces, offsetIn, onPage, order, pageNow, passageOf, piecesOf, usePage, useTwice, whatIsAt, wordAt } from './text';
 import { MAX, MIN, clampZoom, useWheelZoom } from './zoom';
 
 const GAP = 12;
@@ -22,6 +22,7 @@ const GRIPS: Record<string, { sides: number[]; cursor: string }> = {
   se: { sides: [2, 3], cursor: 'nwse-resize' }, s: { sides: [3], cursor: 'ns-resize' }, sw: { sides: [0, 3], cursor: 'nesw-resize' }, w: { sides: [0], cursor: 'ew-resize' },
 };
 interface Frame { page: number; box: Box }
+export const edgeTitle = (which: 0 | 1, ofNote?: boolean) => (ofNote ? (which ? tr`Arraste para mudar o fim da nota` : tr`Arraste para mudar o começo da nota`) : which ? tr`Arraste para mudar o fim do trecho` : tr`Arraste para mudar o começo do trecho`);
 /** Of both views, as it is one server that draws. */
 const line = new Line();
 /** The images that already came, by their address: the server keeps them for a while (`drawing.py`), so they do not go to the line again. */
@@ -239,12 +240,14 @@ export function PdfPages(props: ViewProps) {
     if (e.clientY > rect.bottom - 30) box.current!.scrollTop += 12;
     if (e.clientY < rect.top + 30) box.current!.scrollTop -= 12;
   };
+  const twice = useTwice();
   const down = (e: PointerEvent) => {
     if (e.button) return;
     props.onPeek?.(null);
     if (beginFrame(e)) return;
     const { edge, lift } = (e.target as HTMLElement).dataset;
-    if (lift) return void (drag.current = { from: [[0, 0], [0, 0]], x: e.clientX, y: e.clientY, moved: false, lift: true });
+    if (!edge && twice(e) && props.onTwice?.()) return;
+    if (lift && !e.shiftKey) return void (drag.current = { from: [[0, 0], [0, 0]], x: e.clientX, y: e.clientY, moved: false, lift: true });
     const word = at(e);
     if (edge && passage) drag.current = { from: passage, x: e.clientX, y: e.clientY, moved: false, edge: Number(edge) as 0 | 1 };
     else if (word) drag.current = { from: word.range, x: e.clientX, y: e.clientY, moved: false };
@@ -288,7 +291,7 @@ export function PdfPages(props: ViewProps) {
     drag.current = null;
     if (!d) return;
     if (d.edge !== undefined) {
-      if (resizing) onResize(resizing);
+      if (resizing && String(resizing) !== String(d.from)) onResize(resizing);
       setResizing(null);
     } else if (!d.moved) {
       onSelection(null);
@@ -325,7 +328,7 @@ function useDrawn(address: string, turn: Turn): [string | null, (well: boolean) 
   return [came.has(address) ? address : drawn, (well) => { if (well && drawn) came.add(drawn); done.current(); }];
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, onScreen, after, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, look, comments }:
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, onScreen, after, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, noteHeld, look, comments }:
   ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; onScreen: boolean; after: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [drawn, onDrawn] = useDrawn(api.pageImage(doc.id, info.page_num, pixels), { onScreen, after });
@@ -334,7 +337,10 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, o
   const theme = THEMES[look.theme];
   const passage = resizing ?? chosen;
   const edges = crop ? content?.highlights.find((h) => h.id === crop)?.boxes?.[0] : undefined;
-  const hue = marked ? COLOURS.marker : COLOURS.passage;
+  const hue = noteHeld ? COLOURS.note : marked ? COLOURS.marker : COLOURS.passage;
+  const cited = selected && passageOf(selected);
+  /** What can be dragged to the board. */
+  const lifted = !onLift || cropping || selection || !content ? [] : marked ? (showHighlights && content.highlights.find((h) => h.id === marked)?.boxes) || [] : piecesOf(cited, content).flatMap((part) => boxesOf(content, part));
   const here = useMemo(() => (content ? citations.filter((c) => onPage(passageOf(c), content)) : []), [content, citations]);
 
   const spots = useMemo(() => {
@@ -347,18 +353,18 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, o
     return lines.length ? [...all, spot(null, lines)] : all;
   }, [content, comments?.marks, comments?.writing, scale]);
 
-  const cover = (range: Range | null | undefined, className: string, style: object, id = '') => {
+  const cover = (range: Range | null | undefined, className: string, style: object, id = '', of: Note | null = null) => {
     if (!content || !range) return null;
-    return piecesOf(range, content).flatMap((part) => boxesOf(content, part)).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} chosen={id === 's'} />);
+    return (of ? notePieces(of, range, content) : piecesOf(range, content)).flatMap((part) => boxesOf(content, part)).map((b, i) => <Cover key={`${id}${i}`} box={b} scale={scale} className={className} style={style} chosen={id === 's'} />);
   };
   const edge = (which: 0 | 1) => {
     const part = content && passage ? onPage(passage, content) : null;
     if (!part || passage![which][0] !== info.page_num) return null;
-    const lines = piecesOf(passage, content!).flatMap((piece) => boxesOf(content!, piece));
+    const lines = (noteHeld && note ? notePieces(note, passage!, content!) : piecesOf(passage, content!)).flatMap((piece) => boxesOf(content!, piece));
     const b = which ? lines[lines.length - 1] : lines[0];
     if (!b) return null;
     return (
-      <div data-edge={which} title={which ? tr`Arraste para mudar o fim do trecho` : tr`Arraste para mudar o começo do trecho`} className="absolute z-10 cursor-ew-resize touch-none"
+      <div data-edge={which} title={edgeTitle(which, noteHeld)} className="absolute z-10 cursor-ew-resize touch-none"
         style={{ left: b[which ? 2 : 0] * scale - 8, top: b[1] * scale - 4, width: 16, height: (b[3] - b[1]) * scale + 8 }}>
         <span className="absolute left-[7px] inset-y-0 w-0.5 pointer-events-none" style={{ background: hue }} />
         <span className="absolute left-1 w-2 h-2 rounded-full pointer-events-none" style={{ background: hue, [which ? 'bottom' : 'top']: -4 }} />
@@ -373,13 +379,13 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, o
         <Cover key={`h${h.id}-${i}`} mark={i ? undefined : h.id} box={b} scale={scale} className={h.id === codeOver ? 'outline-3 outline-offset-1 outline-[#2370cd]' : h.id === marked ? 'outline-2 outline-offset-1 outline-[#e76624]' : ''}
           style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}`, opacity: pale?.has(h.id) ? 0.45 : 1 } : { background: h.color, opacity: (h.kind !== 'highlight' ? 0.2 : selected ? 0.25 : theme.blend === 'screen' ? 0.35 : 0.45) * (pale?.has(h.id) ? 0.45 : 1) }} />
       )))}
-      {onLift && showHighlights && !cropping && !selection && content?.highlights.find((h) => h.id === marked)?.boxes?.map((b, i) => (
-        <div key={`l${i}`} data-lift draggable onDragStart={onLift} title={tr`Arraste para o quadro`} className="absolute cursor-grab" style={placed(b as Box, scale)} />
+      {lifted.map((b, i) => (
+        <div key={`l${i}`} data-lift draggable onDragStart={(e) => (e.shiftKey ? e.preventDefault() : onLift!(e))} title={tr`Arraste para o quadro`} className="absolute cursor-grab" style={placed(b as Box, scale)} />
       ))}
       {here.map((c) => c.id !== selected?.id && cover(passageOf(c), '', { borderBottom: `1.5px ${isDoubtful(c) ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
-      {(!marked || resizing) && cover(passage, '', { background: hue, opacity: 0.32 }, 'p')}
+      {noteHeld ? cover(cited, '', { background: COLOURS.passage, opacity: 0.32 }, 'p') : (!marked || resizing) && cover(passage, '', { background: hue, opacity: 0.32 }, 'p')}
       {note && cover(markerOf(note), 'outline-2', { background: COLOURS.marker, opacity: 0.55, outlineColor: COLOURS.marker }, 'm')}
-      {note?.parts.map((part, i) => cover(part, '', { background: COLOURS.note, opacity: 0.28 }, `n${i}-`))}
+      {noteHeld && resizing ? cover(resizing, '', { background: COLOURS.note, opacity: 0.28 }, 'n', note) : note?.parts.map((part, i) => cover(part, '', { background: COLOURS.note, opacity: 0.28 }, `n${i}-`))}
       {cover(found, 'outline-2', { background: '#7fd1ff', opacity: 0.6, outlineColor: '#0b5fa5' }, 'f')}
       {cover(selection, '', { background: '#7c5cff', opacity: 0.35 }, 's')}
       {passage && !selection && <>{edge(0)}{edge(1)}</>}

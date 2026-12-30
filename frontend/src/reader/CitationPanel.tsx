@@ -16,14 +16,14 @@ const REVIEW = { '': '', confirmed: tr`Confirmada por você`, corrected: tr`Corr
 const Dot = ({ color }: { color: string }) => <span className="inline-block w-2 h-2 rounded-sm mr-1.5" style={{ background: color }} />;
 
 /** One citation: what it says, where else the same work is cited, and the buttons that correct it. */
-export function CitationPanel({ work, citation: c, note, citations, position, mode, busy, error, suggestion, agreed, alike, onAccept, onMode, onSelect, onStep, onShow, onConfirm, onReject, onSplit, onMerge, onSave, onNote, onNoteBeside, onWorkBeside, onCopyCard, onBoard, onLift, figure }: {
+export function CitationPanel({ work, citation: c, note, citations, position, mode, busy, error, suggestion, agreed, alike, onAccept, onMode, onSelect, onStep, onShow, onConfirm, onReject, onSplit, onMerge, onSave, noteTools, onNoteBeside, onWorkBeside, onCopyCard, onBoard, onLift, figure }: {
   work: WorkDetail;
   citation: Citation;
   note: Note | null;
   /** The ones in the list, for the neighbours to join with. */
   citations: Citation[];
   position: string;
-  mode: 'edit' | 'merge' | 'note' | null;
+  mode: 'edit' | 'merge' | null;
   busy: boolean;
   error: string;
   /** What the language model read here, when it is something else; or whether it read the same. */
@@ -32,7 +32,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
   /** How many other citations have the same mistake and the same suggestion. */
   alike: number;
   onAccept: (everywhere: boolean) => void;
-  onMode: (mode: 'edit' | 'merge' | 'note' | null) => void;
+  onMode: (mode: 'edit' | 'merge' | null) => void;
   onSelect: (c: Citation | null) => void;
   onStep: (by: number) => void;
   onShow: (what: 'passage' | 'marker' | 'note') => void;
@@ -41,7 +41,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
   onSplit: () => void;
   onMerge: (other: Citation) => void;
   onSave: (body: Partial<Cited> & { everywhere: boolean }) => Promise<unknown>;
-  onNote: (wish: NoteWish) => void;
+  noteTools: NoteTools;
   /** Shows the note in the second view, and the page being read stays. */
   onNoteBeside: (n: Note) => void;
   /** The same with the cited work, when there is a file of it to read. */
@@ -110,12 +110,9 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
         </Part>
         {c.note_text && (
           <Part title={tr`Nota`} color={COLOURS.note} onGo={note ? () => onShow('note') : undefined}>
-            {mode === 'note' && note ? <NoteForm key={note.id} note={note} busy={busy} onSave={onNote} onCancel={() => onMode(null)} /> : <>
-              <p className="text-xs leading-relaxed whitespace-pre-line">{c.note_text}</p>
-              <NoteLinks note={note} away={!!note && isAway(note, file?.format, note.marker_page || c.end_page)} onMarker={() => onShow('marker')} onBeside={onNoteBeside}>
-                <button className="link text-xs" disabled={busy} onClick={() => onMode('note')} title={tr`Quando ela foi cortada em duas, levou o texto de outra ou teve o número lido errado`}>{tr`Corrigir a nota`}</button>
-              </NoteLinks>
-            </>}
+            <p className="text-xs leading-relaxed whitespace-pre-line">{c.note_text}</p>
+            <NoteLinks note={note} away={!!note && isAway(note, file?.format, note.marker_page || c.end_page)} onMarker={() => onShow('marker')} onBeside={onNoteBeside} />
+            {note && <NoteCorrection note={note} busy={busy} {...noteTools} />}
           </Part>
         )}
         {others.length > 0 && (
@@ -145,33 +142,40 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
 export const BesideButton = ({ onClick }: { onClick: () => void }) => <button className="link text-xs" onClick={onClick} title={tr`Abre a nota em uma segunda vista, sem sair desta página`}>{tr`Ver nota na divisão`}</button>;
 
 /** From the text of a note to its places in the document. */
-const NoteLinks = ({ note, away, onMarker, onBeside, children }: { note: Note | null; away: boolean; onMarker: () => void; onBeside: (n: Note) => void; children?: ReactNode }) => note && (
+const NoteLinks = ({ note, away, onMarker, onBeside }: { note: Note | null; away: boolean; onMarker: () => void; onBeside: (n: Note) => void }) => note && (
   <p className="flex flex-wrap gap-x-3 mt-1">
     {!!note.marker_page && <button className="link text-xs" onClick={onMarker}><Dot color={COLOURS.marker} />{tr`Ver a chamada no texto`}</button>}
     {away && <BesideButton onClick={() => onBeside(note)} />}
-    {children}
   </p>
 );
 
-/** Corrects a note that was read wrong, and not what is cited in it. Its text can also be marked in the page (`Reader`). */
-function NoteForm({ note, busy, onSave, onCancel }: { note: Note; busy: boolean; onSave: (wish: NoteWish) => void; onCancel: () => void }) {
-  const [number, setNumber] = useState(note.number === '?' ? '' : note.number);
-  const [text, setText] = useState(note.text);
-  const changed = number.trim() !== note.number || text.trim() !== note.text;
+/** Corrects a note that was read wrong, and not what is cited in it. Its text is what is between the handles that it has in the page (`Reader`); here is what they cannot do. */
+export interface NoteTools {
+  /** Its handles are in the page. */
+  held: boolean;
+  /** Shows them, or puts them away. */
+  onHold: (on: boolean) => void;
+  onWish: (wish: NoteWish) => void;
+}
+export function NoteCorrection({ note, busy, held, onHold, onWish }: NoteTools & { note: Note; busy: boolean }) {
+  const was = note.number === '?' ? '' : note.number;
+  const [number, setNumber] = useState(was);
+  useEffect(() => setNumber(was), [note.id, was, held]);
+  const changed = !!number.trim() && number.trim() !== was;
+  if (!held) return <button className="link text-xs" disabled={busy} onClick={() => onHold(true)} title={tr`Quando ela foi cortada em duas, levou o texto de outra ou teve o número lido errado`}>{tr`Corrigir a nota`}</button>;
   return (
-    <form className="space-y-3" data-writing onSubmit={(e) => { e.preventDefault(); onSave({ number: number.trim(), text: text.trim() }); }}>
+    <form className="mt-2 space-y-2" data-writing={changed || undefined} onSubmit={(e) => { e.preventDefault(); if (changed) onWish({ number: number.trim(), text: note.text }); }}>
+      <p className="text-xs text-muted">{tr`Arraste na página as alças do começo e do fim da nota. Vale para todas as citações dela, e se desfaz.`}</p>
       <div className="flex flex-wrap gap-1.5">
-        <button type="button" className="btn" disabled={busy} onClick={() => onSave({ join: 'before' })} title={tr`O número desta era parte do texto da outra`}>{tr`Juntar com a nota anterior`}</button>
-        <button type="button" className="btn" disabled={busy} onClick={() => onSave({ join: 'after' })} title={tr`O número da outra era parte do texto desta`}>{tr`Juntar com a nota seguinte`}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => onWish({ join: 'before' })} title={tr`O número desta era parte do texto da outra`}>{tr`Juntar com a nota anterior`}</button>
+        <button type="button" className="btn" disabled={busy} onClick={() => onWish({ join: 'after' })} title={tr`O número da outra era parte do texto desta`}>{tr`Juntar com a nota seguinte`}</button>
       </div>
-      <p className="text-xs text-muted">{tr`Ou marque na página o texto certo da nota, com o número, e escolha “Usar como nota desta citação”. Ou escreva aqui:`}</p>
-      <div className="w-20"><label className="label" htmlFor="numero-da-nota">{tr`Número`}</label><input id="numero-da-nota" className="field" required maxLength={20} value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="off" /></div>
-      <div><label className="label" htmlFor="texto-da-nota">{tr`Texto da nota`}</label><textarea id="texto-da-nota" className="field" required rows={6} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} /></div>
-      <div className="flex gap-2">
-        <button className="btn btn-primary" disabled={busy || !changed}>{tr`Salvar`}</button>
-        <button type="button" className="btn" onClick={onCancel}>{tr`Cancelar`}</button>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <label className="text-xs text-muted" htmlFor="numero-da-nota">{tr`Número`}</label>
+        <input id="numero-da-nota" className="input w-16" maxLength={20} value={number} onChange={(e) => setNumber(e.target.value)} autoComplete="off" />
+        {changed && <button className="btn btn-primary" disabled={busy}>{tr`Salvar`}</button>}
+        <button type="button" className="btn ml-auto" onClick={() => onHold(false)}>{tr`Pronto`}</button>
       </div>
-      <p className="text-xs text-muted">{tr`Vale para todas as citações desta nota, e se desfaz.`}</p>
     </form>
   );
 }
@@ -227,7 +231,7 @@ export function MissingPanel({ suggestion, note, position, busy, error, onStep, 
 }
 
 /** A note called in one of the highlights, where the program saw no citation: there is one, or it is only a comment. */
-export function BareNotePanel({ work, bare, note, position, creating, busy, error, onCreating, onStep, onClose, onShow, onCreate, onComment, format, onNoteBeside }: {
+export function BareNotePanel({ work, bare, note, position, creating, busy, error, onCreating, onStep, onClose, onShow, onCreate, onComment, format, noteTools, onNoteBeside }: {
   work: number;
   bare: BareNote;
   note: Note | null;
@@ -241,6 +245,7 @@ export function BareNotePanel({ work, bare, note, position, creating, busy, erro
   onShow: (what: 'marker' | 'note') => void;
   onCreate: (body: Cited) => Promise<unknown>;
   onComment: (is: boolean) => void;
+  noteTools: NoteTools;
   /** Of the file the note is in. */
   format?: string;
   onNoteBeside: (n: Note) => void;
@@ -254,6 +259,7 @@ export function BareNotePanel({ work, bare, note, position, creating, busy, erro
           <p className="text-xs leading-relaxed whitespace-pre-line">{bare.text}</p>
           <button className="link text-xs mt-1 mr-3" onClick={() => onShow('marker')}><Dot color={COLOURS.marker} />{tr`Ver a chamada no texto`}</button>
           {note && isAway(note, format) && <BesideButton onClick={() => onNoteBeside(note)} />}
+          {note && <NoteCorrection note={note} busy={busy} {...noteTools} />}
         </Part>
         <ErrorNote>{error}</ErrorNote>
         {creating ? <CitedForm key={bare.id} work={work} about={bare.text.slice(0, 120)} onCancel={() => onCreating(false)} onSave={onCreate} /> : (

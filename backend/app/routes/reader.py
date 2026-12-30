@@ -659,16 +659,24 @@ class NoteWish(BaseModel):
     number: str = Field(default="", max_length=20)
     text: str = Field(default="", max_length=note_edits.MAX_NOTE)
 
+    def wish(self) -> Dict[str, Any]:
+        if self.join:
+            return {"join": self.join}
+        if self.passage:
+            return {"document_id": self.passage.document_id, "span": (self.passage.start, self.passage.end)}
+        return {"number": self.number, "text": self.text}
+
 
 @router.patch("/citations/{event_id}/note")
 def correct_note(event_id: int, req: NoteWish) -> Dict[str, Any]:
     """Corrects the note of a citation, and so of all those that it has. The pages that show it are to be asked again."""
-    wish: Dict[str, Any] = {"number": req.number, "text": req.text}
-    if req.join:
-        wish = {"join": req.join}
-    elif req.passage:
-        wish = {"document_id": req.passage.document_id, "span": (req.passage.start, req.passage.end)}
-    return _correct(lambda conn: corrections.correct_note(conn, event_id, wish))
+    return _correct(lambda conn: corrections.correct_note(conn, event_id, req.wish()))
+
+
+@router.patch("/notes/{note_id}")
+def correct_lone_note(note_id: int, req: NoteWish) -> Dict[str, Any]:
+    """The same, by the note, which may have no citation."""
+    return _correct(lambda conn: corrections.correct_lone_note(conn, note_id, req.wish()))
 
 
 @router.post("/citations/{event_id}/split")

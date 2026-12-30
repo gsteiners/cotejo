@@ -56,6 +56,8 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       [tr`Ctrl + roda do mouse`, tr`O mesmo, no ponto em que está o mouse`],
       ['Ctrl + 0', tr`Volta a 100%`],
       [tr`Mouse parado`, tr`No número de uma nota, mostra o texto dela e o que ela cita. O clique vai até a nota`],
+      [tr`Clique`, tr`No texto de uma nota, mostra o que ela cita e as alças para corrigir onde ela começa e acaba. Onde há também um destaque, o primeiro clique é dele, e o seguinte, da nota`],
+      [tr`Dois cliques`, tr`No texto de uma nota, vão ao trecho em que ela é chamada. Num destaque, só depois de a nota estar escolhida`],
       [tr`Clique`, tr`Em uma figura de EPUB, mostra só ela, em tela cheia. Ali, + e -, ou Ctrl e a roda do mouse, mudam o tamanho, e arrastar a move`],
       ['I', tr`Recorta uma área de uma página de PDF: um mapa, uma tabela, uma gravura. Arraste para desenhar o retângulo, e Esc desiste`],
       [tr`Dois cliques`, tr`Na linha entre dois painéis, voltam ao tamanho padrão`],
@@ -123,7 +125,8 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     areas: ['leitor'],
     items: [
       ['Q', tr`Põe no quadro, como cartão, o destaque ou a citação que estiver aberta, os marcados na lista ou o trecho selecionado, que antes é destacado`],
-      [tr`Arrastar`, tr`Leva para o quadro o destaque aberto, na página, ou um destaque ou uma citação da lista. Um dos marcados leva todos`],
+      [tr`Arrastar`, tr`Leva para o quadro o destaque aberto ou o trecho da citação aberta, na página, ou um destaque ou uma citação da lista. Um dos marcados leva todos`],
+      [tr`Shift + arrastar`, tr`Na página, seleciona o texto dentro do que está aberto, em vez de levá-lo para o quadro`],
       [tr`Clique`, tr`Em um cartão, leva a página até o trecho dele, também em outra obra`],
       ['Ctrl + S', tr`Salva o quadro no cofre do Obsidian`],
       ['Ctrl + Z', tr`Com o quadro em uso, desfaz o que foi feito nele`],

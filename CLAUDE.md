@@ -81,7 +81,7 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - Reading a work again replaces its citation events, except those the user reviewed (`review != ''`), so their ids are not stable. What must last keeps a copy of the passage, or the work and page, and never the id. The ids of notes and of highlights change too: a highlight is known by its Zotero key, and a note by its number and first words (`comment_notes`).
 - `origins_json` tells which extracted citations a row stands for, and `reapply` uses it after each reading, so that what was corrected or rejected does not come back. A source and the work it is quoted in come from one reference and have equal origins: what tells them apart is `via_source_id` (`_key`).
 - When the text of a PDF changes and its pages do not, what the user did goes to the new text by the boxes of the words, and not by its letters (`carry.py`). `carry.Before` is made before `save_pages` and before the notes are deleted, as nothing knows the old text after that. A new table or column that keeps a place, a passage, the number of a note or a key made of its text needs its part there, also inside the JSON of `citation_edits`. What finds no place stays as it was and is shown (`checking.lost`): never delete it.
-- The user may correct a note, and not only the citation (`note_edits.py`, through `corrections.correct_note`): joined with a neighbour, marked in the page or typed. It changes `notes` and all the citations of that note, says nothing of their review, and `reapply` does it again after each reading. The notes before and after are in `notes_json` of `citation_edits`.
+- The user may correct a note, and not only the citation (`note_edits.py`, through `corrections.correct_note`): joined with a neighbour, marked in the page, one of its ends dragged, or typed. One without a citation is corrected by itself (`correct_lone_note`). It changes `notes` and all the citations of that note, says nothing of their review, and `reapply` does it again after each reading. The notes before and after are in `notes_json` of `citation_edits`.
 - `corrections.update_all` corrects many works at once: its edits share a `batch`, and undoing one undoes them all, or none if one was corrected later.
 - `closings` keeps how a closed work was, and `checking.closed` compares, so nothing has to reopen it: a change to codes that reaches many works must call `follow_codes`, and a new reading calls `after_reading`.
 
@@ -173,6 +173,7 @@ These must stay the same on both sides. When a change here touches one that has 
 | `citation_links.py`, `excerpts.cited_as` | `nameOf` and `named` (`src/links.ts`), `workCited` (`src/cards.ts`) |
 | `reader/line.ts`, and the pictures of the tools (`icons.tsx`) | the reader |
 | `codebook.py` | `qda-codes.js`, of the plugin QDA Codes (`zotero-qda-codes`), and the tablet app |
+| `note_edits._between` | `notePieces` (`reader/text.ts`), in this repository |
 | `codebook.has_codes`, `codebook.key_of` | `hasCodes`, `keyOf` (`codes/shared.tsx`), in this repository |
 
 ### Zotero and its plugin

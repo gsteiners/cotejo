@@ -12,7 +12,7 @@ import { CloseButton, IconButton, Picture, named } from '../icons';
 import { tr } from '../lang';
 import { Appearance, useLook, usePanelsOpen } from '../reader/Appearance';
 import { Arrival } from '../reader/Arrival';
-import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel } from '../reader/CitationPanel';
+import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel, NoteCorrection, NoteTools } from '../reader/CitationPanel';
 import { figuresChanged, ofCitation, ofMark, useCaptioned } from '../reader/Captioned';
 import { ClosingDialog } from '../reader/Closing';
 import { CommentsShown, Writing } from '../reader/Comments';
@@ -37,7 +37,7 @@ import { Translation } from '../reader/Translation';
 import { trailOf } from './Found';
 import { DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
-import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
+import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, noteRange, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
 import { useZoom } from '../reader/zoom';
 import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
@@ -214,6 +214,9 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<Target | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  /** The note whose ends can be dragged, instead of those of the passage, and the citation that was selected then, or 0: with another one it does not count. */
+  const [holding, setHolding] = useState<{ note: number; citation: number } | null>(null);
+  const heldNote = note && !marked && holding?.note === note.id && holding.citation === (selected?.id ?? 0) ? note : null;
   const [selection, setSelection] = useState<Range | null>(null);
   /** The selection being translated: another one is not, until it is asked for. */
   const [toTranslate, setTranslating] = useState<Range | null>(null);
@@ -222,7 +225,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const [creating, setCreating] = useState(false);
   /** The note a citation is being written from, when the program read none in it. */
   const [fromNote, setFromNote] = useState<number | null>(null);
-  const [mode, setMode] = useState<'edit' | 'merge' | 'note' | null>(null);
+  const [mode, setMode] = useState<'edit' | 'merge' | null>(null);
   const [found, setFound] = useState<Range | null>(null);
   const [trail, setTrail] = useState(() => trailOf(work.id));
   /** A stretch of the text asked for in the address, as `t=page.offset.page.offset`: a word found in a map. */
@@ -275,6 +278,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     chosen.current = now;
     setMode(null);
     setFromNote(null);
+    if (!to) setHolding(null);
     if (marked) {
       setNote(null);
       setTab((t) => (t === 'notes' ? t : 'highlights')); // who is writing the note goes back to it
@@ -320,33 +324,51 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (selected || marked || absent || lone) select(null, 'stay');
     setNote(null);
   };
+  /** Shows a note, with what cites it. `hold` puts the handles in it, to correct where it begins and ends. */
+  const openNote = (n: Note, to: Target | 'stay', hold: boolean) => {
+    const cited = selected?.note_id === n.id ? selected : work.citations.find((c) => c.note_id === n.id);
+    setHolding(hold ? { note: n.id, citation: cited?.id ?? 0 } : null);
+    if (cited && cited.id !== selected?.id) { setNote(n); return select(cited, to); }
+    const step = stepNow();
+    if (!cited) {
+      const known = checking?.notes.find((x) => x.id === n.id);
+      if (known) { if (known !== lone) selectBare(known, to); }
+      else if (selected || marked || lone) select(null, to);
+      setNote(n);
+    }
+    if (to === 'stay') return;
+    if (stepNow() === step) takeStep(); // the address did not change
+    setTarget(to);
+  };
+  /** The note that the last click was on, if it chose it or found it already chosen: only then the second of a double click goes to where it is called. */
+  const clicked = useRef<Note | null>(null);
+  const onTwice = () => {
+    const n = clicked.current;
+    clicked.current = null;
+    if (!n) return false;
+    if (n.marker_page) openNote(n, { place: [n.marker_page, n.marker_start] }, false);
+    else say(tr`A chamada desta nota não foi encontrada no texto.`);
+    return true;
+  };
   const onPageClick = (content: PageContent, offset: number | null, point?: Point) => {
     const at = offset == null ? null : whatIsAt(content, offset, onFile);
     // The number that calls a note goes to the note. Anywhere else the highlights come first, and clicking again brings what is under them.
     const calls = offset != null && !!calledAt(content, offset);
     const over = showHighlights && !calls ? highlightsAt(content, offset, point).map((x) => highlights.find((h) => h.id === x.id)).filter((h) => !!h) : [];
     const here = [...over.map((h) => ({ h, c: null })), ...(at?.citations ?? []).map((c) => ({ h: null, c })), ...(at?.note ? [{ h: null, c: null }] : [])];
+    clicked.current = null;
     if (!here.length) return letGo();
-    const now = here.findIndex(({ h, c }) => (marked ? h === marked : c ? c === selected : !h && note?.id === at!.note!.id));
+    const now = here.findIndex(({ h, c }) => (h ? h === marked : c ? c === selected && !heldNote : heldNote?.id === at!.note!.id));
     const next = here[(now + 1) % here.length];
+    if (at?.note && !calls && (!next.h || heldNote?.id === at.note.id)) clicked.current = at.note;
     // With the panel closed a highlight stays in the page, with what can be done to it under it; the rest is only told in the panel.
     if (next.h) return next.h !== marked && selectMark(next.h, 'stay');
     setPanel(true);
-    if (next.c) return next.c !== selected && select(next.c, 'stay');
-    if (!at?.note) return;
-    const to: Target | 'stay' = at.to ? { place: at.to } : 'stay';
-    const cited = selected?.note_id === at.note.id ? selected : work.citations.find((c) => c.note_id === at.note.id);
-    if (cited && cited.id !== selected?.id) return select(cited, to);
-    const step = stepNow();
-    if (!cited) {
-      const known = checking?.notes.find((n) => n.id === at.note!.id);
-      if (known) { if (known !== lone) selectBare(known, to); }
-      else if (selected || marked || lone) select(null, to);
-      setNote(at.note);
+    if (next.c) {
+      setHolding(null);
+      return next.c !== selected && select(next.c, 'stay');
     }
-    if (to === 'stay') return;
-    if (stepNow() === step) takeStep(); // the address did not change
-    setTarget(to);
+    if (at?.note) openNote(at.note, calls && at.to ? { place: at.to } : 'stay', true);
   };
 
   // ------------------------------------------------------------- corrections
@@ -721,6 +743,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   /** Begins to drag highlights to the board. */
   const lift = (e: DragEvent, ids: number[]) => liftMarks(e, highlights.filter((h) => ids.includes(h.id)));
   const liftMarked = board.ready && marked && hasCard(marked) ? (e: DragEvent) => lift(e, [marked.id]) : undefined;
+  const liftSelected = board.ready && selected && inZotero(selected) ? (e: DragEvent) => liftCitation(e, selected) : undefined;
   const correct = (change: () => Promise<Correction>, then?: (r: Correction) => void) => !busy && run(async () => {
     const r = await change();
     const touched = new Set([...r.removed, ...r.changed.map((c) => c.id)]);
@@ -733,12 +756,24 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     then?.(r);
     if (all.length !== work.citations.length) refresh();
   });
-  /** The notes of the pages were changed, and the one that is open with them, though it may keep its id. */
-  const noteChanged = (now?: Citation) => {
+  /** The notes of the pages were changed, and the one that is open with them, though it may keep its id. The page stays where it is, and so do the handles. */
+  const noteChanged = (id: number | null, now?: Citation) => {
     onReread();
-    if (now?.note_id) api.note(now.note_id).then(setNote, () => {});
+    if (selected && now?.id === selected.id && id !== selected.note_id) goingTo.current = 'stay'; // or it would go to the passage
+    if (heldNote) setHolding(id ? { note: id, citation: now?.id ?? 0 } : null);
+    if (id) api.note(id).then(setNote, () => setNote(null));
   };
-  const correctNote = (wish: NoteWish) => correct(() => api.correctNote(selected!.id, wish), (r) => noteChanged(r.changed.find((c) => c.id === selected!.id)));
+  const correctNote = (wish: NoteWish) => correct(() => (selected ? api.correctNote(selected.id, wish) : api.correctLoneNote(note!.id, wish)), (r) => {
+    // One without a citation may have taken in another that has it.
+    const now = r.changed.find((c) => (selected ? c.id === selected.id : c.note_id === r.note_id));
+    if (!selected && now) select(now, 'stay', true);
+    else if (lone && lone.id !== r.note_id) select(null, 'stay', true);
+    noteChanged(r.note_id!, now);
+  });
+  const noteTools: NoteTools = {
+    held: !!heldNote, onWish: correctNote,
+    onHold: (on) => { setHolding(on ? { note: note!.id, citation: selected?.id ?? 0 } : null); if (on) leap(...beginningOf(note!)); },
+  };
   /** The neighbour in the list; the selected citation may have just left it. */
   const neighbour = (by: number) => {
     const at = selected ? work.citations.indexOf(selected) : -1;
@@ -809,8 +844,9 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && (work.undoable.works > 1 ? tr`a correção em ${work.undoable.works} obras` : UNDO[work.undoable.action]);
   const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), (r) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); }) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), (r) => {
     const back = r.changed.find((c) => c.id === selected?.id) ?? r.changed[0];
-    select(back ?? null, null, true);
-    if (work.undoable!.action === 'note') noteChanged(back);
+    const ofNote = work.undoable!.action === 'note';
+    if (!ofNote || (back ? back.id !== selected?.id || !heldNote : !note)) select(back ?? null, null, true);
+    if (ofNote) noteChanged(back ? back.note_id : note?.id ?? null, back);
   });
   const splitAt = selection && selected && passageOf(selected) && before(passageOf(selected)![0], selection[0]) && before(selection[0], passageOf(selected)![1]) ? selection[0] : null;
   const split = (at: Range[0] | null) => correct(() => api.splitCitation(selected!.id, at), () => setMode('edit'));
@@ -1077,10 +1113,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           <div ref={view} className="relative flex flex-col min-h-0 min-w-0" onWheelCapture={byHand} onPointerDownCapture={byHand} onKeyDownCapture={byHand}>
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
-              passage={selected?.document_id === shown.id ? passageOf(selected) : held} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
+              passage={heldNote ? (heldNote.document_id === shown.id ? noteRange(heldNote) : null) : selected?.document_id === shown.id ? passageOf(selected) : held} noteHeld={!!heldNote} onTwice={onTwice} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
               onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={onPageClick} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
-              onLift={liftMarked} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))}
-              onResize={(r) => marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
+              onLift={liftMarked ?? liftSelected} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={marked?.area && !marked.embedded ? marked.id : null} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))}
+              onResize={(r) => heldNote ? correctNote({ passage: { document_id: shown.id, start: r[0], end: r[1] } }) : marked ? changeMark({ passage: { start: r[0], end: r[1] } }) : correct(() => api.resizeCitation(selected!.id, shown.id, ...r))} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {cropping && <p className={`${BAR} pointer-events-none text-xs`} role="status">{tr`Arraste para desenhar o recorte. Esc desiste.`}</p>}
           {framing !== null && (
@@ -1163,8 +1199,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
             <CitationPanel work={work} citation={selected} note={note?.id === selected.note_id ? note : null} citations={citations} position={index < 0 ? tr`fora do filtro (${citations.length})` : tr`${index + 1} de ${citations.length}`}
               figure={figureButton} suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
-              {...(inZotero(selected) && { onCopyCard: () => copyAsCard(selected.id, true), ...(board.ready && { onBoard: toCards, onLift: (e: DragEvent) => liftCitation(e, selected) }) })}
-              onNote={correctNote} onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
+              {...(inZotero(selected) && { onCopyCard: () => copyAsCard(selected.id, true), ...(board.ready && { onBoard: toCards, onLift: liftSelected }) })}
+              noteTools={noteTools} onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
               onMerge={(o) => correct(() => api.mergeCitation(selected.id, o.id))}
               onShow={(what) => what === 'passage' ? leap(selected.start_page, selected.start_pos) : what === 'note' ? leap(...beginningOf(note!)) : leap(note!.marker_page, note!.marker_start)}
               onSave={(body) => api.updateCitation(selected.id, body).then((r) => {
@@ -1189,7 +1225,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
             </HighlightPanel>
           ) : lone && !creating ? (
             <BareNotePanel work={work.id} bare={lone} note={note?.id === lone.id ? note : null} position={lone.is_comment ? tr`só comentário` : tr`${bare.indexOf(lone) + 1} de ${bare.length}`} busy={busy} error={error}
-              creating={fromNote === lone.id} onCreating={(on) => setFromNote(on ? lone.id : null)} onStep={stepBare} onClose={() => selectBare(null, 'stay')} format={file?.format} onNoteBeside={noteBeside} onComment={(is) => sayComment(lone, is)}
+              creating={fromNote === lone.id} onCreating={(on) => setFromNote(on ? lone.id : null)} onStep={stepBare} onClose={() => selectBare(null, 'stay')} format={file?.format} noteTools={noteTools} onNoteBeside={noteBeside} onComment={(is) => sayComment(lone, is)}
               onShow={(what) => what === 'note' ? leap(...beginningOf(note!)) : leap(lone.marker_page, lone.marker_start)}
               onCreate={(body) => { const next = bareAfter(1); return createFrom(lone, body, () => selectBare(next, next ? null : 'stay')); }} />
           ) : absent && !creating ? (
@@ -1201,10 +1237,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               <ErrorNote>{error}</ErrorNote>
               {checking && <LostThings lost={checking.lost} busy={busy} onPage={(p) => leap(p, null)} onForget={forgetLost} />}
               {note && (
-                <div className={`p-3 border-b border-line overflow-y-auto shrink-0 ${fromNote === note.id ? 'max-h-[75%]' : 'max-h-48'}`}>
+                <div className={`p-3 border-b border-line overflow-y-auto shrink-0 ${fromNote === note.id || heldNote ? 'max-h-[75%]' : 'max-h-48'}`}>
                   <p className="text-xs text-muted mb-1">{tr`Nota ${note.number === '?' ? tr`sem número legível` : note.number}. Nenhuma citação foi lida nela.`}</p>
                   <p className="text-xs mb-2">{note.text}</p>
-                  {isAway(note, file?.format) && <p className="mb-2"><BesideButton onClick={() => noteBeside(note)} /></p>}
+                  <div className="flex flex-wrap gap-x-3 mb-2">{isAway(note, file?.format) && <BesideButton onClick={() => noteBeside(note)} />}<NoteCorrection note={note} busy={busy} {...noteTools} /></div>
                   {fromNote === note.id ? <CitedForm key={note.id} work={work.id} about={note.text.slice(0, 120)} onCancel={() => setFromNote(null)} onSave={(body) => createFrom(note, body, (r) => select(r.changed[0], 'stay'))} />
                     : <button className="btn" onClick={() => setFromNote(note.id)}>{tr`Criar citação…`}</button>}
                 </div>

@@ -6,9 +6,9 @@ import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { Comments, CommentsShown, Spot } from './Comments';
 import { Enlarged, FigureBox } from './Figures';
-import { PdfPages, Target } from './PdfPages';
+import { PdfPages, Target, edgeTitle } from './PdfPages';
 import type { Called } from './Peek';
-import { COLOURS, Point, Range, before, calledAt, highlightToCode, leaveAt, markerOf, passageOf, piecesOf, usePage, wordIn } from './text';
+import { COLOURS, Point, Range, before, calledAt, highlightToCode, leaveAt, markerOf, notePieces, onPage, passageOf, piecesOf, usePage, useTwice, wordIn } from './text';
 import { useWheelZoom } from './zoom';
 
 export interface ViewProps {
@@ -24,6 +24,8 @@ export interface ViewProps {
   selection: Range | null;
   /** The passage whose ends can be dragged, of the selected citation or highlight. */
   passage: Range | null;
+  /** That passage is the text of `note`, and not of what cites it. */
+  noteHeld?: boolean;
   /** What the search found and is being shown. */
   found: Range | null;
   showHighlights: boolean;
@@ -49,11 +51,13 @@ export interface ViewProps {
   onResize: (range: Range) => void;
   /** The offset is null where there is no text; the point, in a PDF, tells what else is there. */
   onClick: (page: PageContent, offset: number | null, point?: Point) => void;
+  /** The second press of a double click. False when it means nothing there, and then it is one more click. */
+  onTwice?: () => boolean;
   /** A click where there is nothing of the book, as beside the page. */
   onAway?: () => void;
   /** Codes dragged from the window of codes were dropped on a highlight. */
   onCode?: (highlight: number, paths: string[]) => void;
-  /** The selected highlight is dragged to the board; absent when there is none. */
+  /** The selected highlight or citation is dragged to the board, unless Shift is held, which selects the text; absent when there is none. */
   onLift?: (e: React.DragEvent) => void;
   /** The view puts here what tells where it is now, or null while it has nothing to show. */
   here?: React.RefObject<(() => Target | null) | null>;
@@ -171,7 +175,7 @@ function Chapter(props: ViewProps) {
   </>);
 }
 
-interface Layer { start: number; end: number; mark?: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean }
+interface Layer { start: number; end: number; mark?: number; className?: string; style?: React.CSSProperties; title?: string; chosen?: boolean; /** It can be dragged to the board. */ lift?: boolean }
 const FORMATS: Record<string, React.CSSProperties> = { i: { fontStyle: 'italic' }, b: { fontWeight: 600 }, sup: { verticalAlign: 'super', fontSize: '0.7em' } };
 
 /** The offset in the text of what is under the pointer, or null. */
@@ -214,8 +218,8 @@ function letterAt(root: HTMLElement, y: number) {
 }
 
 /** The first and the last letter of a passage in this page, with their accents: the handles hang from them, and so go wherever the lines go. */
-function endsOf(passage: Range | null, content: PageContent) {
-  const pieces = piecesOf(passage, content);
+function endsOf(passage: Range | null, content: PageContent, note: Note | null) {
+  const pieces = passage && note ? notePieces(note, passage, content) : piecesOf(passage, content);
   if (!pieces.length) return [];
   let start = pieces[0][0];
   let end = pieces[pieces.length - 1][1];
@@ -226,12 +230,12 @@ function endsOf(passage: Range | null, content: PageContent) {
   return ([[0, start, start + first], [1, end - last, end]] as const).filter(([which]) => passage![which][0] === content.page_num);
 }
 
-function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, note, selection, passage: chosen, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onAway, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null>; onFigure: (figure: Figure) => void }) {
+function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, note, selection, passage: chosen, noteHeld, found, showHighlights, marked, pale, look, quiet, comments, onSelection, onResize, onClick, onTwice, onAway, onCode, onLift, onPeek }: ViewProps & { content: PageContent; box: React.RefObject<HTMLDivElement | null>; onFigure: (figure: Figure) => void }) {
   const root = useRef<HTMLDivElement>(null);
   const [resizing, setResizing] = useState<Range | null>(null);
   const passage = resizing ?? chosen;
-  const hue = marked ? COLOURS.marker : COLOURS.passage;
-  const ends = useMemo(() => (quiet || selection ? [] : endsOf(passage, content)), [quiet, selection, passage, content]);
+  const hue = noteHeld ? COLOURS.note : marked ? COLOURS.marker : COLOURS.passage;
+  const ends = useMemo(() => (quiet || selection ? [] : endsOf(passage, content, noteHeld ? note : null)), [quiet, selection, passage, content, noteHeld, note]);
   const light = THEMES[look.theme].light;
   const [codeOver, codeDrop] = useCodeDrop((e) => {
     const span = showHighlights && (e.target as HTMLElement).closest<HTMLElement>('[data-o]');
@@ -244,7 +248,7 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
     };
     for (const [start, end, kind] of content.format!.marks) if (FORMATS[kind]) all.push({ start, end, style: FORMATS[kind] });
     if (showHighlights) for (const h of content.highlights) if (h.start != null) {
-      all.push({ start: h.start, end: h.end!, mark: h.id, title: h.comment, style: {
+      all.push({ start: h.start, end: h.end!, mark: h.id, lift: h.id === marked, title: h.comment, style: {
         ...(h.kind === 'underline' ? { boxShadow: `inset 0 -3px ${h.color}${pale?.has(h.id) ? '66' : ''}` } : { background: `${h.color}${pale?.has(h.id) ? (light ? '33' : '26') : light ? '77' : '55'}` }), cursor: 'pointer',
       } });
     }
@@ -254,16 +258,25 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
     if (mine) all.push({ start: mine.start!, end: mine.end!, style: { borderTop: `2px solid ${COLOURS.marker}`, borderBottom: `2px solid ${COLOURS.marker}` } });
     const coded = content.highlights.find((h) => h.id === codeOver && h.start != null);
     if (coded) all.push({ start: coded.start!, end: coded.end!, style: { borderTop: '2px solid #2370cd', borderBottom: '2px solid #2370cd' } });
+    // Each note is a piece of its own, so that a click in it is not taken for one on what comes before it in the line.
+    for (const n of content.notes) for (const part of n.parts) {
+      const its = onPage(part, content);
+      if (its) all.push({ start: its[0], end: its[1], style: { cursor: 'pointer' } });
+    }
     for (const n of content.notes) add(markerOf(n), { color: 'var(--color-accent)', cursor: 'pointer' });
-    if (selected || resizing) add(resizing ?? passageOf(selected!), { background: `${hue}66` });
+    const cited = selected && passageOf(selected);
+    if (noteHeld) add(cited, { background: `${COLOURS.passage}66` }, { lift: true });
+    else add(resizing ?? cited, { background: `${hue}66` }, { lift: !marked });
     if (note) {
       add(markerOf(note), { background: COLOURS.marker, color: '#fff' });
-      for (const part of note.parts) add(part, { background: `${COLOURS.note}55` });
+      const style = { background: `${COLOURS.note}55` };
+      if (noteHeld && resizing) for (const [start, end] of notePieces(note, resizing, content)) all.push({ start, end, style });
+      else for (const part of note.parts) add(part, style);
     }
     add(found, { background: light ? '#7fd1ff' : '#ffffff', color: '#000' });
     add(selection, { background: '#7c5cff88' }, { chosen: true });
     return all;
-  }, [content, citations, isDoubtful, selected, resizing, hue, note, selection, found, showHighlights, marked, pale, codeOver, light]);
+  }, [content, citations, isDoubtful, selected, resizing, hue, note, noteHeld, selection, found, showHighlights, marked, pale, codeOver, light]);
 
   // Where the commented passages are, which changes whenever the lines break in other places.
   const [spots, setSpots] = useState<{ all: Spot[]; width: number; height: number; room: number }>({ all: [], width: 0, height: 0, room: 0 });
@@ -317,10 +330,18 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
   // Dragging one of the ends of the passage. The pointer is caught by the text, as the handle goes from one letter to another.
   const drag = useRef<{ from: Range; edge: 0 | 1; x: number; y: number; moved: boolean } | null>(null);
   const dragged = useRef(false);
+  const twice = useTwice();
   const down = (e: React.PointerEvent) => {
     const edge = (e.target as HTMLElement).dataset.edge;
     dragged.current = !!edge;
-    if (e.button || !edge || !passage) return;
+    if (e.button) return;
+    if (!edge && twice(e) && onTwice?.()) return void (dragged.current = true); // the browser would select a word
+    const lifted = e.shiftKey && (e.target as HTMLElement).closest<HTMLElement>('[draggable=true]');
+    if (lifted) {
+      lifted.draggable = false;
+      addEventListener('pointerup', () => { lifted.draggable = true; }, { once: true });
+    }
+    if (!edge || !passage) return;
     drag.current = { from: passage, edge: Number(edge) as 0 | 1, x: e.clientX, y: e.clientY, moved: false };
     root.current!.setPointerCapture(e.pointerId);
     box.current!.focus({ preventScroll: true });
@@ -392,8 +413,8 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
                   {inside.filter((f) => f.at === a).map(figure)}
                   {label && <span className="text-xs text-muted select-none mx-1 border border-line rounded px-1" title={tr`Começo da página impressa`}>p. {label}</span>}
                   <span className={ends.some(([, start]) => start === a) ? 'relative' : undefined}>
-                    <span data-o={a} draggable={(!!onLift && over.some((l) => l.mark === marked)) || undefined} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
-                    {ends.map(([which, start]) => start === a && <Edge key={which} which={which} hue={hue} held={!!resizing} />)}
+                    <span data-o={a} draggable={(!!onLift && over.some((l) => l.lift)) || undefined} data-chosen={over.some((l) => l.chosen) || undefined} data-mark={begins || undefined} title={over.find((l) => l.title)?.title} style={Object.assign({}, ...over.map((l) => l.style))}>{content.text.slice(a, cuts[i + 1])}</span>
+                    {ends.map(([which, start]) => start === a && <Edge key={which} which={which} hue={hue} held={!!resizing} ofNote={noteHeld} />)}
                   </span>
                 </span>
               );
@@ -411,9 +432,9 @@ function Text({ content, box, doc, onFigure, citations, isDoubtful, selected, no
 }
 
 /** The handle at one end of the passage, as in `PdfPages`. While it is dragged it lets the pointer through, to the text under it. */
-function Edge({ which, hue, held }: { which: 0 | 1; hue: string; held: boolean }) {
+function Edge({ which, hue, held, ofNote }: { which: 0 | 1; hue: string; held: boolean; ofNote?: boolean }) {
   return (
-    <span data-edge={which} title={which ? tr`Arraste para mudar o fim do trecho` : tr`Arraste para mudar o começo do trecho`}
+    <span data-edge={which} title={edgeTitle(which, ofNote)}
       className={`absolute z-10 -inset-y-1 w-4 cursor-ew-resize touch-none select-none ${which ? '-right-2' : '-left-2'} ${held ? 'pointer-events-none' : ''}`}>
       <span className="absolute left-[7px] inset-y-0 w-0.5 pointer-events-none" style={{ background: hue }} />
       <span className={`absolute left-1 w-2 h-2 rounded-full pointer-events-none ${which ? '-bottom-1' : '-top-1'}`} style={{ background: hue }} />

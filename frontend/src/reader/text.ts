@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import type { Target } from './PdfPages';
 import type { AiOpinions, Citation, Highlight, Note, PageContent, Place } from '../types';
@@ -142,6 +142,41 @@ export function piecesOf(range: Range | null, page: PageContent): [number, numbe
   }
   if (low < high) pieces.push([low, high]);
   return pieces.filter((p) => page.text.slice(...p).trim());
+}
+
+/** From the beginning of a note to its end, or null for one without a place, which only a very old reading has. */
+export const noteRange = (n: Note): Range | null => (n.start_page ? [n.parts[0][0], n.parts[n.parts.length - 1][1]] : null);
+
+/**
+ * What a note takes of a page when its ends are dragged to a range. The rules are those of `_between` and `_by_page`, in `note_edits.py`:
+ * what it has between them stays, and what it takes of another page leaves out the running text, if it is a note at the foot.
+ */
+export function notePieces(note: Note, [start, end]: Range, page: PageContent): [number, number][] {
+  const taken = (range: Range): [number, number][] => {
+    const part = onPage(range, page);
+    if (!part || range[0][0] === range[1][0]) return part ? [part] : [];
+    const [low, high] = page.body ?? [0, page.text.length];
+    const a = page.page_num === range[0][0] ? part[0] : low;
+    const b = page.page_num === range[1][0] ? part[1] : high;
+    const areas = note.kind === 'footnote' ? page.holes ?? [] : [[a, b]];
+    return areas.map(([x, y]): [number, number] => [Math.max(x, a), Math.min(y, b)]).filter(([x, y]) => x < y);
+  };
+  const kept = note.parts.filter(([a, b]) => before(a, end) && before(start, b)).map(([a, b]): Range => [before(a, start) ? start : a, before(end, b) ? end : b]);
+  if (!kept.length) return taken([start, end]);
+  kept[0][0] = start;
+  kept[kept.length - 1][1] = end;
+  return kept.flatMap(taken);
+}
+
+/** Tells the second press of a double click by the place on the screen, and not in the text: the first may open the panel, and then the page moves under the mouse. */
+export function useTwice() {
+  const last = useRef({ at: -Infinity, x: 0, y: 0 });
+  return (e: { timeStamp: number; clientX: number; clientY: number }) => {
+    const { at, x, y } = last.current;
+    const twice = e.timeStamp - at < 500 && Math.hypot(e.clientX - x, e.clientY - y) < 5;
+    last.current = { at: twice ? -Infinity : e.timeStamp, x: e.clientX, y: e.clientY };
+    return twice;
+  };
 }
 
 /** The boxes that cover a stretch of the text of a PDF page, one per line. */

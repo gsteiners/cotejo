@@ -85,9 +85,10 @@ def _change(conn: sqlite3.Connection, work_id: int, action: str, before: Sequenc
     """Makes a change in one work, and tells the screen of it. A row of `after` without an id is a new citation."""
     edit_id, after = _make(conn, work_id, action, before, after, notes=notes)
     ids = [r["id"] for r in after]
+    renoted = [{"note_id": n["id"]} for n in notes["after"]] if notes else []  # some may have no citation
     return {
         "edit_id": edit_id, "changed": after, "removed": sorted({r["id"] for r in before} - set(ids)), "undoable": undoable(conn, work_id),
-        "ai": _opinions_after(conn, work_id, [*before, *after]),
+        "ai": _opinions_after(conn, work_id, [*before, *after, *renoted]),
     }
 
 
@@ -155,7 +156,7 @@ def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool)
     changed = [get(conn, i) for i in ids]
     return {
         "changed": changed, "removed": sorted(removed), "undoable": undoable(conn, work_id),
-        "ai": _opinions_after(conn, work_id, [*edit["after"], *changed]),
+        "ai": _opinions_after(conn, work_id, [*edit["after"], *changed, *({"note_id": n["id"]} for n in (edit["notes"] or {}).get("before", []))]),
     }
 
 
@@ -489,10 +490,23 @@ def correct_note(conn: sqlite3.Connection, event_id: int, wish: Row) -> Row:
     """
     row = get(conn, event_id)
     note = conn.execute("SELECT * FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
-    note = dict(note) if note else None
+    return _correct_note(conn, row["citing_work_id"], dict(note) if note else None, row, wish)
+
+
+def correct_lone_note(conn: sqlite3.Connection, note_id: int, wish: Row) -> Row:
+    """The same, by the note itself, which may have no citation."""
+    note = conn.execute("SELECT n.*, d.work_id FROM notes n JOIN documents d ON d.id = n.document_id WHERE n.id = ?", (note_id,)).fetchone()
+    if not note:
+        raise CorrectionError("Esta nota não existe mais. Recarregue a página.")
+    note = dict(note)
+    return _correct_note(conn, note.pop("work_id"), note, None, wish)
+
+
+def _correct_note(conn: sqlite3.Connection, work_id: int, note: Optional[Row], row: Optional[Row], wish: Row) -> Row:
+    """`row` is the citation that the user had open, if any."""
     if "span" in wish:
         document_id = wish["document_id"]
-        _check_document(conn, row["citing_work_id"], document_id)
+        _check_document(conn, work_id, document_id)
         note = note if note and note["document_id"] == document_id else None
     elif not note:
         raise CorrectionError("Esta citação não tem nota. Marque na página o texto da nota.")
@@ -524,15 +538,15 @@ def correct_note(conn: sqlite3.Connection, event_id: int, wish: Row) -> Row:
     if any(len(n["text"]) > note_edits.MAX_NOTE for n in change.after):
         raise CorrectionError("O trecho é grande demais para uma nota.")
     rows = _of_notes(conn, change.before)
-    if row["id"] not in {r["id"] for r in rows}:
+    if row and row["id"] not in {r["id"] for r in rows}:
         rows.append(row)
-    if change.before == change.after and row["note_id"] == change.after[change.chosen]["id"]:
+    if change.before == change.after and (not row or row["note_id"] == change.after[change.chosen]["id"]):
         raise CorrectionError("Nada a corrigir: a nota já é essa.")
     change = change._replace(after=_save_notes(conn, change.after))
-    after = _taken(conn, change, rows, event_id)
-    said = _change(conn, row["citing_work_id"], "note", rows, after, {"wish": kept, "note": change.note, "before": change.before, "after": change.after, "chosen": change.chosen})
-    _drop_notes(conn, row["citing_work_id"], change)
-    return said
+    after = _taken(conn, change, rows, row["id"] if row else None)
+    said = _change(conn, work_id, "note", rows, after, {"wish": kept, "note": change.note, "before": change.before, "after": change.after, "chosen": change.chosen})
+    _drop_notes(conn, work_id, change)
+    return {**said, "note_id": change.after[change.chosen]["id"]}
 
 
 def _put_back(conn: sqlite3.Connection, work_id: int, edit: Row) -> List[Row]:

@@ -3,7 +3,8 @@
 A wish is one of three, and gives the same whenever it is asked over the same notes:
 
   join   `before` or `after`: the note and its neighbour are one, which is the first of the two and keeps what calls it
-  span   the note is what the user marked on the page. The notes that begin there are one now, and one that only had it inside is cut
+  span   the note is what the user marked on the page, or what is between its ends when one of them was dragged. The notes that begin there are
+         one now, and one that only had it inside is cut
   typed  its number and its text, as the user wrote them
 
 `corrections.py` makes the change, records it and undoes it, and takes the citations along: this only says what the rows of `notes` become (`Renoted`) and
@@ -107,6 +108,21 @@ def _by_page(pages: Sequence[Page], start: Position, end: Position) -> List[Span
     return found
 
 
+def _between(pages: Sequence[Page], note: Optional[Row], start: Position, end: Position) -> List[Span]:
+    """What is marked, page by page. When only one of the ends of the note was moved, what it has as far as the other stays as it was read."""
+    parts = parts_of(note) if note else []
+    if not parts or start >= end or start != parts[0][0] and end != parts[-1][1]:
+        return _by_page(pages, start, end)
+    kept = [(max(a, start), min(b, end)) for a, b in parts if a < end and b > start]
+    if not kept:
+        return _by_page(pages, start, end)
+    if start < kept[0][0]:
+        kept[:1] = _by_page(pages, start, kept[0][1])
+    if end > kept[-1][1]:
+        kept[-1:] = _by_page(pages, kept[-1][0], end)
+    return kept
+
+
 def _called(conn: sqlite3.Connection, note: Row, pages: Sequence[Page]) -> Row:
     """A note whose marker was not found, with the only one that has its number between those of the notes beside it."""
     if note["marker_page"] or not note["start_page"]:
@@ -160,16 +176,18 @@ def span(conn: sqlite3.Connection, pages: Sequence[Page], document_id: int, note
     before = [n for n in notes if parts_of(n)[0][0] < start]
     page = pages[start[0] - 1]
     # Its number: what is marked may begin after it.
-    begins = NUMBER_RE.match(page.text, start[1])
-    number = ""
+    # Where a note begins already, its number is known, and a year or a sum that its text begins with is not one.
+    there = next((n for n in inside if parts_of(n)[0][0] == start), None)
+    begins = None if there else NUMBER_RE.match(page.text, start[1])
+    number = there["number"] if there else ""
     expected = {n["number"] for n in (*inside, *cut)} | {str(int(n["number"]) + 1) for n in before[-1:] if n["number"].isdigit()}
     if begins and (begins[2] or begins[1] in expected):
         number, start = begins[1], (start[0], begins.end())
-    parts = _joined(pages, _by_page(pages, start, end)) if start < end else []
+    parts = _joined(pages, _between(pages, note, start, end)) if start < end else []
     if not parts:
         return None
 
-    same = [n for n in inside if n["number"] == number]
+    same = [there] if there else [n for n in inside if n["number"] == number]
     ours = [n for n in (*inside, *cut) if note and n["id"] == note["id"]]
     another = bool(number) and any(n["number"] != number for n in cut)  # there is a note inside another
     chosen = next(iter([*same, *([] if another else ours), *inside]), None) or (None if another or cut and not ours else note)

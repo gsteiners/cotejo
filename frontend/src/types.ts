@@ -216,6 +216,8 @@ export interface Note {
   document_id: number;
   id: number;
   number: string;
+  /** `footnote`, or one of those that are away from the foot of the page. */
+  kind: string;
   text: string;
   start_page: number;
   start_pos: number;
@@ -317,6 +319,8 @@ export interface Correction {
   changed: Citation[];
   removed: number[];
   undoable: Undoable | null;
+  /** The note as it is now, when it is a note that was corrected. */
+  note_id?: number;
 }
 
 /** How the note of a citation is corrected: it is one with a neighbour, it is what was marked in the page, or what was typed. */

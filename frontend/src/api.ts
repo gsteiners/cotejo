@@ -162,6 +162,8 @@ export const api = {
   updateCitation: (id: number, body: Partial<Cited> & { everywhere: boolean }) => call<Correction>(`/api/citations/${id}`, 'PATCH', body),
   resizeCitation: (id: number, document_id: number, start: Place, end: Place) => call<Correction>(`/api/citations/${id}/passage`, 'PUT', { document_id, start, end }),
   correctNote: (id: number, wish: NoteWish) => call<Correction>(`/api/citations/${id}/note`, 'PATCH', wish),
+  /** The same by the note itself, which may have no citation. */
+  correctLoneNote: (id: number, wish: NoteWish) => call<Correction>(`/api/notes/${id}`, 'PATCH', wish),
   splitCitation: (id: number, at: Place | null) => call<Correction>(`/api/citations/${id}/split`, 'POST', { at }),
   mergeCitation: (id: number, other_id: number) => call<Correction>(`/api/citations/${id}/merge`, 'POST', { other_id }),
   createCitation: (work: number, body: Cited & { document_id: number; start: Place; end: Place }) => call<Correction>(`/api/works/${work}/citations`, 'POST', body),

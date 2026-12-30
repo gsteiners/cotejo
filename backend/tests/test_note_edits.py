@@ -1,8 +1,8 @@
 """The user corrects a note: one cut in two, one with another inside it, one read wrong. The citations go along, and it lasts."""
 
 from app import db
-from app.services import checking
-from app.services.pages import load_pages
+from app.services import checking, note_edits
+from app.services.pages import Page, load_pages
 from tests import files
 from tests.test_reader import ReaderCase
 
@@ -154,6 +154,50 @@ class TestNotes(ReaderCase):
         self.undo(edit)
         self.assertNotIn("6", self.numbers())
         self.assertEqual({self.cited("Fábio Dias")["note_id"], self.cited("Elisa Rocha")["note_id"]}, {self.notes()[4]["id"]})
+
+    def test_one_end_of_a_note_is_dragged(self):
+        """The other stays where it was, and with it the number, even when the text of the note begins with another."""
+        self.read_again(book({2: ["2. 1954. Bento Lima, Livro 2 do som (Rio: Editora, 1982), 20."], 3: ["3. Carla Nunes, Livro 3 do som", "(Rio: Editora, 1983), 30."]}))
+        second, third = self.notes()[1:3]
+        self.assertEqual((second["number"], second["text"][:5]), ("2", "1954."))
+        c = self.cited("Bento Lima")
+        whole = {"document_id": self.doc, "start": [second["start_page"], second["start_pos"]], "end": [second["end_page"], second["end_pos"]]}
+        self.correct(c, status=400, passage=whole)
+        edit = self.correct(c, passage={**whole, "end": self.place("2. 1954", "1982)")["end"]})
+        self.assertEqual((edit["note_id"], self.notes()[1]["number"], self.notes()[1]["text"]), (second["id"], "2", "1954. Bento Lima, Livro 2 do som (Rio: Editora, 1982)"))
+        # As far as the beginning of the note before: that is the one there is now, with its number.
+        end = [third["end_page"], third["end_pos"]]
+        joined = self.correct(self.cited("Carla Nunes"), passage={**whole, "end": end})
+        self.assertEqual((joined["note_id"], self.numbers()[:3], self.cited("Carla Nunes")["note_id"]), (second["id"], ["1", "2", "4"], second["id"]))
+        self.undo(joined)
+        self.undo(edit)
+        self.assertEqual([n["text"] for n in self.notes()[1:3]], [second["text"], third["text"]])
+
+    def test_a_note_that_goes_on_in_another_page_keeps_its_middle(self):
+        pages = [Page(1, "corpo um\n1. Ana Prado, Livro\npé"), Page(2, "corpo dois\ndo som, 30.\nLido")]
+        a, b, c = pages[0].text.index("Ana"), pages[0].text.index("\npé"), pages[1].text.index("do som")
+        note = {"id": 1, "document_id": 1, "number": "1", "text": "", "start_page": 1, "start_pos": a, "end_page": 1, "end_pos": b, "more_json": f"[[2, {c}, {c + 11}]]"}
+        whole = note_edits.parts_of(note)
+        self.assertEqual(note_edits._between(pages, note, (1, a), (2, c + 6)), [whole[0], ((2, c), (2, c + 6))])
+        self.assertEqual(note_edits._between(pages, note, (1, a + 4), (2, c + 11)), [((1, a + 4), (1, b)), whole[1]])
+        self.assertEqual(note_edits._between(pages, note, (1, a), (1, b - 6)), [((1, a), (1, b - 6))])
+        self.assertEqual(note_edits._between(pages, note, (1, a), (2, len(pages[1].text)))[-1], ((2, c), (2, len(pages[1].text))))
+
+    def test_a_note_without_a_citation(self):
+        self.read_again(book({3: ["3. Agradeço aos músicos da casa", "pela conversa."]}))
+        note = self.notes()[2]
+        with db.db_session() as conn:
+            self.assertFalse(conn.execute("SELECT 1 FROM citation_events WHERE note_id = ?", (note["id"],)).fetchone())
+        edit = self.call("PATCH", f"/api/notes/{note['id']}", {"passage": self.place("Agradeço", "casa")})
+        self.assertEqual((edit["note_id"], edit["changed"], edit["undoable"]["action"]), (note["id"], [], "note"))
+        for _ in range(2):
+            self.assertEqual((self.notes()[2]["number"], self.notes()[2]["text"]), ("3", "Agradeço aos músicos da casa"))
+            self.read_again()
+        self.undo(edit)
+        self.assertEqual(self.notes()[2]["text"], "Agradeço aos músicos da casa pela conversa.")
+        joined = self.call("PATCH", f"/api/notes/{self.notes()[2]['id']}", {"join": "before"})
+        self.assertEqual((joined["note_id"], [c["cited_author_name"] for c in joined["changed"]]), (self.notes()[1]["id"], ["Bento Lima"]))
+        self.call("PATCH", "/api/notes/999999", {"join": "before"}, 400)
 
     def test_a_number_and_a_text_typed(self):
         c = self.cited("Bento Lima")
