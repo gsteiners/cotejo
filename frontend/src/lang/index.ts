@@ -16,7 +16,7 @@ import { EN } from './en';
 export type Language = 'pt' | 'en';
 
 const KEPT = 'cotejo.idioma';
-const kept = localStorage.getItem(KEPT);
+const kept = document.documentElement.dataset.language ?? localStorage.getItem(KEPT); // the first is of a page made by `saved/`
 export const LANG: Language = kept === 'pt' || kept === 'en' ? kept : /^pt\b/i.test(navigator.language) ? 'pt' : 'en';
 /** For numbers and dates. */
 export const LOCALE = LANG === 'pt' ? 'pt-BR' : 'en-GB';

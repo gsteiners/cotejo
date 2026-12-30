@@ -2,7 +2,7 @@ import { api } from '../api';
 import { Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr, trn } from '../lang';
-import { href } from '../route';
+import { href, LINKS } from '../route';
 import { CurrentNode, CurrentsCrossed as Crossed, yearLabel } from '../types';
 import { Empty, fileName, Loading, useData } from '../ui';
 import { BLUE, Checked, cut, ExportCsv, isLimited, ORANGE, Passages, scopeKey, times, useEscape, useMap, useScope, WithPanel } from './shared';
@@ -16,6 +16,15 @@ const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: numb
 const idsOf = (people: Person[]) => people.flatMap((p) => p.sources.flatMap((s) => s.ids));
 const authors = (n: number) => times(n, tr`autor`, tr`autores`);
 
+/** The two of the address or, for one that it does not say, the first with authors. */
+export function twoOf(currents: CurrentNode[], params: URLSearchParams): [a: number, b: number] {
+  const all = flat(currents).map(({ node }) => node);
+  const asked = (key: string) => all.find((node) => node.id === Number(params.get(key)))?.id;
+  const but = (other?: number) => all.find((node) => node.authors && node.id !== other)!.id;
+  const a = asked('ca') ?? but(asked('cb'));
+  return [a, asked('cb') ?? but(a)];
+}
+
 /** Two currents, and which works cite authors of both. */
 export function CurrentsCrossed() {
   const { params, change } = useMap();
@@ -26,9 +35,7 @@ export function CurrentsCrossed() {
   if (some.length < 2) {
     return <Empty title={tr`Faltam correntes para cruzar`}>{tr`Crie duas em`} <a className="link" href={href('mapas', 'correntes')}>{tr`Correntes`}</a> {tr`e ponha nelas os autores. Serve qualquer autor citado, mesmo sem obra no acervo.`}</Empty>;
   }
-  const asked = (key: string) => all.find(({ node }) => node.id === Number(params.get(key)))?.node.id;
-  const a = asked('ca') ?? some.find(({ node }) => node.id !== asked('cb'))!.node.id;
-  const b = asked('cb') ?? some.find(({ node }) => node.id !== a)!.node.id;
+  const [a, b] = twoOf(data, params);
   const picker = (key: 'ca' | 'cb', value: number, label: string) => (
     <label className="inline-flex items-center gap-2">
       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[key === 'ca' ? 0 : 1] }} />
@@ -39,7 +46,7 @@ export function CurrentsCrossed() {
   );
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 mb-4 text-muted">{trn`Quem cita ${picker('ca', a, tr`Primeira corrente`)} e ${picker('cb', b, tr`Segunda corrente`)}`} <a className="link text-xs ml-2" href={href('mapas', 'correntes', { corrente: a })}>{tr`Editar correntes`}</a></div>
+      <div className="flex flex-wrap items-center gap-2 mb-4 text-muted saved:hidden">{trn`Quem cita ${picker('ca', a, tr`Primeira corrente`)} e ${picker('cb', b, tr`Segunda corrente`)}`} <a className="link text-xs ml-2" href={href('mapas', 'correntes', { corrente: a })}>{tr`Editar correntes`}</a></div>
       {a === b ? <Empty title={tr`Escolha duas correntes diferentes`} /> : <Between key={`${a}|${b}`} a={a} b={b} />}
     </>
   );
@@ -129,7 +136,7 @@ function OneWork({ work, data, onPick, onClose }: { work: Work; data: Crossed; o
     <>
       <CloseButton className="float-right ml-2" onClick={onClose} />
       <h2 className="title">{cut(work.title, 200)}</h2>
-      <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')} · <a className="link" href={href('biblioteca', work.id)}>{tr`ficha`}</a></p>
+      <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')}{LINKS && <> · <a className="link" href={href('biblioteca', work.id)}>{tr`ficha`}</a></>}</p>
       {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>{tr`Ler onde cita as duas juntas (${times(work.near.places, tr`lugar`, tr`lugares`)})`}</button>}
       {data.currents.map((c, i) => (
         <section key={c.id} className="mt-4">

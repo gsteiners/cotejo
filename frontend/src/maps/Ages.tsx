@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { api } from '../api';
+import { SaveSvg } from '../components/SaveAs';
 import { tr } from '../lang';
 import { AgesMap } from '../types';
 import { Empty, Loading, saveSvg, useData } from '../ui';
@@ -84,7 +85,7 @@ function Drawing({ data }: { data: AgesMap }) {
       <div className="card overflow-hidden">
         <div className="flex flex-wrap items-center gap-3 px-3 py-2 border-b border-line text-xs text-muted">
           <label>{tr`Ordenar por`} <select className="input ml-1" value={order} onChange={(e) => change({ ordem: e.target.value })}>{Object.entries(ORDERS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-          <button className="btn ml-auto" onClick={() => saveSvg(svg.current!, tr`idade-das-bibliografias`)}>{tr`Salvar SVG`}</button>
+          <SaveSvg className="ml-auto" save={() => saveSvg(svg.current!, tr`idade-das-bibliografias`)} />
         </div>
         <Hint>{hint ? <><b className="text-ink">{shortWork(over!.row)}</b> {tr`cita ${times(hint.sources, tr`obra`, tr`obras`)} ${hint.year ? tr`de ${hint.year}` : years(hint)}, em ${times(hint.ids.length)}.`}</>
           : over ? <><b className="text-ink">{over.row.author}, {cut(over.row.title, 90)}</b>. {times(over.row.sources, tr`obra citada`, tr`obras citadas`)} {tr`com ano`}{over.row.unknown > 0 && tr` e ${times(over.row.unknown)} sem ano`}.</> : tr`Aponte para um quadrado para ver quantas obras são daquele ano.`}</Hint>
@@ -92,7 +93,7 @@ function Drawing({ data }: { data: AgesMap }) {
           {width > 0 && <svg width={W} height={TOP} className="sticky top-0 z-10 block" style={{ marginBottom: -TOP }} aria-hidden fontSize="11"><rect width={W} height={TOP} fill={SURFACE} />{axis}</svg>}
           {width > 0 && (
             <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="var(--font-sans)" fontSize="11" onMouseLeave={() => setOver(null)}>
-              <rect width={W} height={H} fill={SURFACE} />
+              <rect data-back width={W} height={H} fill={SURFACE} />
               {ticks.map((t) => <line key={t} x1={x(t)} x2={x(t)} y1={TOP - 4} y2={H} stroke={LINE} strokeOpacity={0.6} />)}
               {axis}
               {rows.map((w, i) => {

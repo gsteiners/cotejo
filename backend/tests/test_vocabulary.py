@@ -99,11 +99,13 @@ class TestTable(unittest.TestCase):
         self.assertEqual(self.call("GET")["unread"], 2)
 
     def test_a_new_reading_is_counted_again(self):
-        self.add("Londres", kind="place")
+        entry = self.add("Londres", kind="place")
         self.assertEqual(self.rows(), {"Londres": {str(PALCO): 1}})
+        self.assertEqual(self.call("GET", f"/{entry}/passages?work_id={PALCO}")["total"], 1)
         with db.db_session() as conn:
             save_pages(conn, self.doc, [Page(1, "Londres, Londres e Londres.")])
         self.assertEqual(self.rows(), {"Londres": {str(PALCO): 3}})
+        self.assertEqual(self.call("GET", f"/{entry}/passages?work_id={PALCO}")["total"], 3)
 
     def test_the_passages_know_their_place(self):
         entry = self.add("Londres", kind="place")

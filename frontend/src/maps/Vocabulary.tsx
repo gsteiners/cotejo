@@ -3,7 +3,7 @@ import { api } from '../api';
 import { listed, Row } from '../csv';
 import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
-import { href } from '../route';
+import { LINKS, href } from '../route';
 import { MapWork, pageLabel, Tried, Vocabulary as Counted, VocabularyBy, VocabularyEntry, VocabularyKind, yearLabel } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { Cell, Heat, useChosen } from './Heat';
@@ -38,8 +38,8 @@ export function Vocabulary() {
         <Tabs value={kind} options={KINDS} onChange={(k) => change({ tipo: k === 'place' ? 'lugar' : null, s: null })} />
         <Tabs value={by} options={BY} onChange={(por) => change({ por: por === 'work' ? null : por, s: null })} />
         <Tabs value={relative ? 'taxa' : ''} options={MEASURES} onChange={(medida) => change({ medida: medida || null })} />
-        <label className="flex items-center gap-1.5 text-xs text-muted" title={tr`As notas são cheias de lugares de edição e de títulos`}><input type="checkbox" checked={notes} onChange={(e) => change({ notas: e.target.checked ? 1 : null, s: null })} />{tr`Contar também nas notas`}</label>
-        <button className="btn btn-primary" onClick={() => setEditing('new')}>{NEW[kind]}</button>
+        <label className="flex items-center gap-1.5 text-xs text-muted saved:hidden" title={tr`As notas são cheias de lugares de edição e de títulos`}><input type="checkbox" checked={notes} onChange={(e) => change({ notas: e.target.checked ? 1 : null, s: null })} />{tr`Contar também nas notas`}</label>
+        <button className="btn btn-primary saved:hidden" onClick={() => setEditing('new')}>{NEW[kind]}</button>
       </div>
       {!data ? <><Loading error={error} />{!error && <p className="text-muted text-xs px-4">{tr`Na primeira vez, o programa passa pelo texto de todas as obras, o que leva alguns segundos.`}</p>}</>
         : none ? (
@@ -119,7 +119,7 @@ function Table({ data, relative, onEdit }: { data: Shown; relative: boolean; onE
     <WithPanel panel={panel}>
       <Heat rows={heads} columns={tops} cells={cells} total={relative ? tr`Em todas` : 'Total'}
         action={<ExportCsv name={tr`${data.kind === 'place' ? tr`lugares` : tr`vocabulario`}-por-${{ work: tr`obra`, collection: tr`colecao`, current: tr`corrente` }[by]}${relative && tr`-10-mil`}${notes && tr`-com-notas`}`} rows={sheet} />}
-        hint={tr`${relative ? tr`O número é o de vezes a cada 10 mil palavras.` : tr`O número é o de vezes que aparece no texto.`} Clique nele para ler os trechos, ou no nome para ver as formas encontradas e mudá-las.`} />
+        hint={tr`${relative ? tr`O número é o de vezes a cada 10 mil palavras.` : tr`O número é o de vezes que aparece no texto.`} Clique nele para ler os trechos, ou no nome para ver as formas encontradas${LINKS && tr` e mudá-las`}.`} />
     </WithPanel>
   );
 }
@@ -151,7 +151,7 @@ function OfEntry({ entry, works, where, total, notes, onEdit }: { entry: Vocabul
   const sorted = [...works].sort((a, b) => entry.counts[b.id] - entry.counts[a.id]);
   return (
     <>
-      <div className="float-right ml-2 flex gap-2"><button className="btn" onClick={onEdit}>{tr`Editar`}</button><CloseButton onClick={() => choose(null)} /></div>
+      <div className="float-right ml-2 flex gap-2"><button className="btn saved:hidden" onClick={onEdit}>{tr`Editar`}</button><CloseButton onClick={() => choose(null)} /></div>
       <h2 className="title">{entry.name}</h2>
       <p className="text-muted text-xs mt-1">{found(total)}{works.length === 1 ? '' : tr` em ${times(works.length, tr`obra`, tr`obras`)}`}{where && <> · {where}</>}</p>
       {works.length !== 1 && (

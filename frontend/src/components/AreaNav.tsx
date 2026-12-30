@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { ReactNode, useEffect } from 'react';
 import { Area, href } from '../route';
 
 /** The name of a group and its screens: the id in the address and the label. */
@@ -8,10 +8,12 @@ export type Groups = [string, Record<string, string>][];
 const lastKey = (area: Area, group: string) => `cotejo.aba.${area}.${group}`;
 
 /** The menu of an area with many screens: the groups, and under them only the screens of the group that is open. */
-export function AreaNav({ area, label, groups, current, params }: {
+export function AreaNav({ area, label, groups, current, params, action }: {
   area: Area; label: string; groups: Groups; current: string;
   /** What goes along in the address to another screen. */
   params?: (to: string) => Parameters<typeof href>[2];
+  /** What can be done with the screen that is open, whichever it is. */
+  action?: ReactNode;
 }) {
   const [open, screens] = groups.find(([, all]) => current in all) ?? groups[0];
   useEffect(() => sessionStorage.setItem(lastKey(area, open), current), [area, open, current]);
@@ -33,6 +35,7 @@ export function AreaNav({ area, label, groups, current, params }: {
         {Object.entries(screens).map(([id, name]) => (
           <a key={id} className="tab" aria-selected={id === current} aria-current={id === current ? 'page' : undefined} href={to(id)}>{name}</a>
         ))}
+        {action && <span className="ml-auto self-center">{action}</span>}
       </div>
     </nav>
   );

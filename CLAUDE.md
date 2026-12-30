@@ -106,6 +106,8 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - Two citations are of the same work when `maps.CITED` is equal. `maps.scope(conn, collection=…)` is the only place that says which works are in a collection, with those inside it: `None` means all the works, and an empty set none.
 - Every map takes both limits, `only` (the works that cite) and `events` (the citations that count), which `routes/_scope.py` makes from the address.
 - A list the screen cuts takes `whole=true` for all its rows, which the CSV asks for.
+- A map also goes out as one HTML page (`frontend/src/saved/`), made by the same code, with `api.ts`, `route.ts` and `App.tsx` changed for others in `vite.saved.config.ts`. What a map asks from `api` goes also in `saved/gather.ts`, or it is missing in the page; what needs the program has the class `saved:hidden` or asks `LINKS`. The page asks nothing from the network, and without the passages (`texts`) nothing of a book or a comment may be in it.
+- A saved SVG has no background: the rectangle behind a chart is marked `data-back`, and `saveSvg` leaves it out. It is saved in the colours of a theme for the ground the user chose (`inTheme`), and not in those of the screen.
 
 ## Zotero, highlights and codes
 

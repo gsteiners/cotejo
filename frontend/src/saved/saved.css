@@ -1,0 +1,15 @@
+/* Only of a map taken away as a page. */
+
+/* Inside another page, as a slide, it has the background of that page. A frame with another `color-scheme` than the page around it is painted by the browser. */
+html[data-framed] { color-scheme: normal; scrollbar-color: var(--color-edge) transparent; }
+html[data-framed] body { background: transparent; }
+html[data-framed]:not([data-theme='branco']) #root { color-scheme: dark; }
+
+/* What led to other screens of the program is only text. */
+a:not([href]) { color: inherit; cursor: inherit; text-decoration: none; }
+
+/* A slide is narrow: what was chosen stays beside the map, and not under it, where nobody would see it. */
+@media (min-width: 860px) and (max-width: 1279px) {
+  .with-panel { grid-template-columns: minmax(0, 1fr) 320px; }
+  .with-panel > :last-child { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); }
+}

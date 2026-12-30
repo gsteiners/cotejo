@@ -19,9 +19,9 @@ export function BookMap() {
   return (
     <>
       <div className="flex flex-wrap items-center gap-4 mb-4">
-        <WorkPicker value={work} onPick={(obra) => change({ obra, linhas: null, s: null }, true)} />
+        <span className="saved:hidden"><WorkPicker value={work} onPick={(obra) => change({ obra, linhas: null, s: null }, true)} /></span>
         {work > 0 && <Tabs value={by} options={BY} onChange={(por) => change({ por, s: null })} />}
-        {work > 0 && <CitationFilters />}
+        {work > 0 && <span className="contents saved:hidden"><CitationFilters /></span>}
       </div>
       {work ? <Matrix key={`${work}${by}${split}|${citationKey(limit)}`} work={work} by={by} split={split} limit={limit} /> : <Empty title={tr`Escolha uma obra`}>{tr`O mapa mostra em que capítulos ela cita cada autor.`}</Empty>}
     </>

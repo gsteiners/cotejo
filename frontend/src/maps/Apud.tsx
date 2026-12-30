@@ -3,7 +3,7 @@ import { api } from '../api';
 import { fold } from '../codes/shared';
 import { listed, Row } from '../csv';
 import { tr } from '../lang';
-import { href } from '../route';
+import { href, LINKS } from '../route';
 import { ApudMap, ApudSource, SOURCE_KINDS } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
 import { Checked, cut, ExportCsv, fullWork, Passages, scopeKey, times, useEscape, useMap, useScope, WithPanel } from './shared';
@@ -29,7 +29,7 @@ const PLACES: Record<ApudSource['where'], string> = { library: tr`No acervo`, re
 function Where({ of: s }: { of: ApudSource }) {
   const pill = 'inline-block rounded border px-1.5 py-px text-[11px] whitespace-nowrap';
   if (s.kind !== 'work') return <span className={`${pill} border-line text-muted`}>{SOURCE_KINDS[s.kind]?.label ?? tr`Fonte primária`}</span>;
-  if (s.where === 'library') return <a className={`${pill} border-main bg-main text-on-main hover:bg-main-hover`} href={href('leitor', s.work_id)} title={tr`Abrir no Leitor`}>{PLACES.library}</a>;
+  if (s.where === 'library') return <a className={`${pill} border-main bg-main text-on-main hover:bg-main-hover`} href={href('leitor', s.work_id)} title={LINKS ? tr`Abrir no Leitor` : undefined}>{PLACES.library}</a>;
   if (s.where === 'record') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={href('biblioteca', s.work_id)} title={tr`A ficha está aqui, sem o arquivo`}>{PLACES.record}</a>;
   if (s.where === 'zotero') return <a className={`${pill} border-accent text-accent hover:bg-raised`} href={`zotero://select/library/items/${s.zotero_key}`} title={tr`Mostrar no Zotero`}>{PLACES.zotero}</a>;
   return <span className={`${pill} border-dashed border-line text-muted`}>{PLACES['']}</span>;

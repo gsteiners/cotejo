@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { tr } from './lang';
 
 /**
@@ -29,3 +30,15 @@ export const isLight = (theme: ProgramTheme) => theme === 'branco';
 
 /** For what needs the colour itself, and not its name: a scale, or a drawing that leaves the page. */
 export const valueOf = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
+
+/** Does something with the screen in the colours of another theme, and brings back those it had before anybody sees it. */
+export function inTheme<T>(theme: ProgramTheme, work: () => T): T {
+  const before = now();
+  if (theme === before) return work();
+  flushSync(() => show(theme));
+  try {
+    return work();
+  } finally {
+    flushSync(() => show(before));
+  }
+}

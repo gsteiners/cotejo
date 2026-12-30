@@ -7,7 +7,7 @@ export const MOST = 300;
 export const EMBEDDED = tr`Quando as anotações do PDF forem importadas no Zotero, os links passam a abrir só a página.`;
 
 export const allOf = (works: CardWork[]) => works.flatMap((w) => w.items);
-const urlOf = (blob: Blob) => new Promise<string>((done, fail) => {
+export const urlOf = (blob: Blob) => new Promise<string>((done, fail) => {
   const reader = new FileReader();
   reader.onload = () => done(reader.result as string);
   reader.onerror = () => fail(reader.error);

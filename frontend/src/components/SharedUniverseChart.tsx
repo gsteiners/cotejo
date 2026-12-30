@@ -3,6 +3,7 @@ import * as d3 from 'd3';
 import { tr } from '../lang';
 import { DEPTHS, SharedPerson, SharedUniverse, UniverseNode } from '../types';
 import { saveSvg } from '../ui';
+import { SaveSvg } from './SaveAs';
 
 interface Props {
   data: SharedUniverse;
@@ -161,13 +162,13 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
         <span>
           {tr`${data.jaccard.shared_persons_total} em comum${data.jaccard.shared_persons_total > sharedPersons.length && tr`, os ${sharedPersons.length} principais no desenho`} (${data.jaccard.persons_pct}% de todos os citados). Metade esquerda = ${a}; direita = ${b}. Mais destacado do fundo = citação de maior peso.`}
         </span>
-        <button className="btn ml-auto" onClick={() => saveSvg(svgRef.current!, tr`${a}-e-${b}`)}>{tr`Salvar SVG`}</button>
+        <SaveSvg className="ml-auto" save={() => saveSvg(svgRef.current!, tr`${a}-e-${b}`)} />
       </div>
       <div className="grid lg:grid-cols-[190px_1fr_190px]">
         <OnlyList name={a} nodes={data.only_a} onPick={(n) => onSelect('a', n)} />
         <div className="relative">
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[68vh] block" fontFamily="var(--font-sans)">
-            <rect width={W} height={H} fill="var(--color-card)" />
+            <rect data-back width={W} height={H} fill="var(--color-card)" />
             <line x1={W / 2} y1={28} x2={W / 2} y2={H - 52} stroke="var(--color-line)" />
             <text x={W / 2} y={18} textAnchor="middle" fill="var(--color-muted)" fontSize="10">{tr`citado igualmente pelos dois`}</text>
             {anchors.map((t) => (

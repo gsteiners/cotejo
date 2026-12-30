@@ -14,6 +14,7 @@ works are read takes some seconds.
 import json
 import re
 import sqlite3
+import threading
 from collections import Counter, OrderedDict
 from typing import Any, Dict, Iterable, List, Literal, NamedTuple, Optional, Sequence, Set, Tuple
 
@@ -32,6 +33,7 @@ Span = Tuple[int, int]
 MOST = 500  # passages of one work
 AROUND = 160  # characters, on each side of a word in its passage
 KEEP = 150_000_000  # characters of text in memory
+WHOLE = 4  # works whose passages were just asked for, kept with the places of their text
 
 
 # --------------------------------------------------------------------------- how a word is written
@@ -357,16 +359,32 @@ def attempt(conn: sqlite3.Connection, variants: Sequence[str], notes: bool = Fal
     return {"total": sum(f["count"] for f in forms), "works": sum(any(f.count[: 1 + notes]) for f in found), "forms": forms[:40], "all_forms": len(forms)}
 
 
+_wholes: "OrderedDict[Tuple[int, int], Tuple[Dict[int, Page], Tuple[Flow, Flow]]]" = OrderedDict()
+_one_at_a_time = threading.Lock()
+
+
+def _whole(conn: sqlite3.Connection, doc: sqlite3.Row) -> Tuple[Dict[int, Page], Tuple[Flow, Flow]]:
+    """The pages of a work and its text with the places. The last ones are kept, as who saves the map asks for every entry of each work."""
+    key = (doc["id"], doc["readings"])
+    with _one_at_a_time:
+        if key not in _wholes:
+            pages = load_pages(conn, doc["id"])
+            _wholes[key] = {p.num: p for p in pages}, _flows(pages, json.loads(doc["outline_json"] or "[]"))
+        _wholes.move_to_end(key)
+        while len(_wholes) > WHOLE:
+            _wholes.popitem(last=False)
+        return _wholes[key]
+
+
 def passages(conn: sqlite3.Connection, entry_id: int, work_id: int, notes: bool = False) -> Dict[str, Any]:
     """Where an entry is in a work, in the order of the text."""
     patterns = [_pattern(w) for w in ways_of(get(conn, entry_id))]
     doc = next(iter(_documents(conn, {work_id})), None)
     if not doc:
         raise LookupError("O texto desta obra não foi lido.")
-    pages = load_pages(conn, doc["id"])
-    by_num = {p.num: p for p in pages}
+    by_num, flows = _whole(conn, doc)
     hits = []
-    for whole, noted in zip(_flows(pages, json.loads(doc["outline_json"] or "[]")), (False, True)):
+    for whole, noted in zip(flows, (False, True)):
         if noted and not notes:
             break
         text = _narrow(whole.text)

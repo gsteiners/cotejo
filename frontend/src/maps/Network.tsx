@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as d3 from 'd3';
 import { api } from '../api';
 import { fold } from '../codes/shared';
+import { SaveSvg } from '../components/SaveAs';
 import { listed, Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
@@ -11,7 +12,7 @@ import { Empty, Loading, saveSvg, Tabs, useData } from '../ui';
 import { BLUE, Checked, cut, ExportCsv, fullWork, Hint, INK, LINE, MUTED, ORANGE, Passages, pressable, scopeKey, shortWork, SURFACE, times, useEscape, useMap, useScope, useWidth, WithPanel } from './shared';
 
 const MODES = { '': tr`Quem cita quem`, comum: tr`Referências em comum` };
-const LEAST = [2, 3, 5, 10, 20, 50];
+export const LEAST = [2, 3, 5, 10, 20, 50];
 const COLORS: Record<GroupBy, string> = { current: tr`Cores por corrente`, collection: tr`Cores por coleção` };
 const FILTER = { current: 'corrente', collection: 'colecao' };
 
@@ -145,7 +146,6 @@ function save(svg: SVGSVGElement, groups: Painted[], name: string) {
     const tall = y + 12;
     copy.setAttribute('height', String(tall));
     copy.setAttribute('viewBox', `0 0 ${W} ${tall}`);
-    copy.querySelector('rect')!.setAttribute('height', String(tall));
   }
   saveSvg(copy, name);
 }
@@ -270,7 +270,7 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
             <span className="ml-auto flex flex-wrap gap-2">
               <ExportCsv name={tr`${file}-nos`} label={tr`Exportar CSV: obras`} rows={() => nodesSheet(data, by, all)} />
               {data.edges.length > 0 && <ExportCsv name={tr`${file}-arestas`} label={tr`Exportar CSV: ligações`} rows={() => edgesSheet(data)} />}
-              {linked.length > 0 && <button className="btn" onClick={() => save(svg.current!, groups, file)}>{tr`Salvar SVG`}</button>}
+              {linked.length > 0 && <SaveSvg save={() => save(svg.current!, groups, file)} />}
             </span>
           </div>
           {by && groups.length > 0 && (
@@ -280,7 +280,7 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
                   <button className="row inline-flex items-center gap-1.5 px-1.5 py-1 aria-pressed:bg-line" aria-pressed={held === g.key} title={tr`Destacar na rede`} onClick={() => { setHeld(held === g.key ? null : g.key); if (chosen) choose(null); }} onFocus={() => setOver(`g${g.key}`)} onBlur={() => setOver('')}>
                     <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: g.color }} />{cut(g.label, 40)}<span className="text-muted tabular-nums">{g.works.length}</span>
                   </button>
-                  {g.more && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${g.label}`} title={by === 'collection' ? tr`Só as obras desta coleção, nas cores das que estão dentro dela` : tr`Só as obras desta corrente, nas cores das que estão dentro dela`} onClick={() => change({ [FILTER[by]]: g.key, s: null }, true)}>▾</button>}
+                  {g.more && <button className="text-muted hover:text-strong px-1 saved:hidden" aria-label={tr`Abrir ${g.label}`} title={by === 'collection' ? tr`Só as obras desta coleção, nas cores das que estão dentro dela` : tr`Só as obras desta corrente, nas cores das que estão dentro dela`} onClick={() => change({ [FILTER[by]]: g.key, s: null }, true)}>▾</button>}
                 </span>
               ))}
               {groups.length > PALETTE.length + 1 && <span className="text-muted">{tr`As menores ficam em cinza: aponte para o nome para ver onde estão.`}</span>}
@@ -294,7 +294,7 @@ function Drawing({ data, by, groups: all, typed, onFound }: { data: Net; by: Gro
               <div ref={ref} className="overflow-x-auto">
                 {width > 0 && (
                   <svg ref={svg} width={W} height={H} viewBox={`0 0 ${W} ${H}`} className="block" fontFamily="var(--font-sans)" fontSize="11" onClick={(e) => { if (e.target === e.currentTarget) { choose(null); setHeld(null); } }}>
-                    <rect width={W} height={H} fill={SURFACE} pointerEvents="none" />
+                    <rect data-back width={W} height={H} fill={SURFACE} pointerEvents="none" />
                     <defs>
                       {[BLUE, ORANGE].map((c) => <marker key={c} id={`seta${c.slice(1)}`} viewBox="0 0 8 8" refX="1" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L8,4L0,8Z" fill={c} /></marker>)}
                     </defs>
@@ -409,7 +409,7 @@ function Panel({ data, nodes }: { data: Net; nodes: Map<number, Placed> }) {
       <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{node.title}</h2>
       <p className="text-muted text-xs mt-1">{node.author || tr`Sem autor`}, {yearLabel(node.year)}{data.coupled && tr` · cita ${times(node.references, tr`obra`, tr`obras`)}`}</p>
-      <p className="flex gap-4 mt-3 text-xs"><a className="link" href={href('leitor', node.id)}>{tr`Abrir no Leitor`}</a>{!!node.was_read && <a className="link" href={href('mapas', 'livro', { obra: node.id })}>{tr`Mapa do livro`}</a>}</p>
+      <p className="flex gap-4 mt-3 text-xs saved:hidden"><a className="link" href={href('leitor', node.id)}>{tr`Abrir no Leitor`}</a>{!!node.was_read && <a className="link" href={href('mapas', 'livro', { obra: node.id })}>{tr`Mapa do livro`}</a>}</p>
       {data.coupled ? list(tr`Cita as mesmas obras que`, data.edges.filter((e) => e.source === node.id || e.target === node.id)) : (
         <>
           {list(tr`Cita`, data.edges.filter((e) => e.source === node.id))}

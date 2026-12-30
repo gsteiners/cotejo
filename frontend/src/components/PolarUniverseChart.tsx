@@ -3,6 +3,7 @@ import * as d3 from 'd3';
 import { tr } from '../lang';
 import { DEPTHS, STANCES, UniverseNode, yearLabel } from '../types';
 import { saveSvg } from '../ui';
+import { SaveSvg } from './SaveAs';
 
 interface Props {
   author: string;
@@ -262,7 +263,7 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
           <button className="btn" aria-label={tr`Afastar`} onClick={() => zoomBy(-0.15)}>−</button>
           <button className="btn" aria-label={tr`Aproximar`} onClick={() => zoomBy(0.15)}>+</button>
           <button className="btn" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>{tr`Ajustar`}</button>
-          <button className="btn" onClick={() => saveSvg(svgRef.current!, tr`quem-${author}-cita`)}>{tr`Salvar SVG`}</button>
+          <SaveSvg save={() => saveSvg(svgRef.current!, tr`quem-${author}-cita`)} />
         </span>
       </div>
 
@@ -276,7 +277,7 @@ export function PolarUniverseChart({ author, texts, total, nodes: all, selectedK
         onMouseLeave={() => (drag.current = null)}
       >
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} className="w-full h-auto max-h-[72vh] block" fontFamily="var(--font-sans)">
-          <rect width={W} height={H} fill="var(--color-card)" />
+          <rect data-back width={W} height={H} fill="var(--color-card)" />
           <g transform={`translate(${pan.x + CX}, ${pan.y + CY}) scale(${zoom}) translate(${-CX}, ${-CY})`}>
             {layout.rings.map((ring) => (
               <g key={ring.label}>

@@ -23,6 +23,7 @@ import { Themes } from '../maps/Themes';
 import { Vocabulary } from '../maps/Vocabulary';
 import { WHOLE } from '../focus';
 import { go, href, useRoute } from '../route';
+import { SaveHtml } from '../saved/SaveHtml';
 import { DEPTHS, Scope, UniverseNode } from '../types';
 import { Empty, Loading, Stance, useData } from '../ui';
 
@@ -66,14 +67,25 @@ export function Maps() {
 
   return (
     <div className="p-4 max-w-[1800px] mx-auto">
-      <AreaNav area="mapas" label={tr`Mapas`} groups={GROUPS} current={map} params={kept} />
+      <AreaNav area="mapas" label={tr`Mapas`} groups={GROUPS} current={map} params={kept} action={(counts.citations > 0 || TABLES.includes(map) || map === WORDS) && map !== 'correntes' && <SaveHtml map={map} title={Object.assign({}, ...GROUPS.map(([, maps]) => maps))[map]} />} />
       {(TABLES.includes(map) || map === WORDS || (FILTERED.includes(map) && counts.citations > 0)) && <div className="mb-4"><Filters citations={!TABLES.includes(map) && map !== WORDS} /></div>}
-      {map === 'correntes' ? <Currents /> : map === 'matriz' ? <CodeMatrix /> : map === 'juntos' ? <CodesTogether /> : map === WORDS ? <Vocabulary /> : !counts.citations ? (
-        <Empty title={tr`Ainda não há citações para mapear`}>{tr`Importe o PDF de uma obra com notas ou referências e os mapas aparecem aqui.`}</Empty>
-      ) : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
-        : map === 'livro' ? <BookMap /> : map === 'foco' ? <Focus /> : <OfAuthors map={map} />}
+      {map === 'correntes' ? <Currents /> : TABLES.includes(map) || map === WORDS || counts.citations ? <OneMap map={map} />
+        : <Empty title={tr`Ainda não há citações para mapear`}>{tr`Importe o PDF de uma obra com notas ou referências e os mapas aparecem aqui.`}</Empty>}
     </div>
   );
+}
+
+/** A map without what is around it, which is also what a page taken away has (`saved/`). */
+export const OneMap = ({ map }: { map: string }) => (
+  map === 'matriz' ? <CodeMatrix /> : map === 'juntos' ? <CodesTogether /> : map === WORDS ? <Vocabulary />
+    : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
+      : map === 'livro' ? <BookMap /> : map === 'foco' ? <Focus /> : <OfAuthors map={map} />
+);
+
+/** The two authors of the address or, for one that it does not say, who cites most. */
+export function authorsOf(citing: { id: number }[], params: URLSearchParams): [a?: number, b?: number] {
+  const a = Number(params.get('a')) || citing[0]?.id;
+  return [a, Number(params.get('b')) || citing.find((x) => x.id !== a)?.id];
 }
 
 /** The maps that start from an author, whatever the work. */
@@ -86,8 +98,7 @@ function OfAuthors({ map }: { map: string }) {
   const [ledger, setLedger] = useState<{ source: number; target: Person } | null>(null);
 
   if (!citing) return <Loading error={error} />;
-  const a = Number(params.get('a')) || citing[0]?.id;
-  const b = Number(params.get('b')) || citing.find((x) => x.id !== a)?.id;
+  const [a, b] = authorsOf(citing, params);
   const picker = (label: string, value: number, key: 'a' | 'b') => (
     <select className="input" aria-label={label} value={value} onChange={(e) => go('mapas', map, { a, b, colecao: params.get('colecao'), ...citationParams(limit), [key]: e.target.value })}>
       {!citing.some((x) => x.id === value) && <option value={value}>{authors.find((x) => x.id === value)?.name ?? tr`Autor`} (0)</option>}
@@ -104,7 +115,7 @@ function OfAuthors({ map }: { map: string }) {
   }
   return (
     <>
-      <div className="flex flex-wrap items-center gap-4 mb-4">
+      <div className="flex flex-wrap items-center gap-4 mb-4 saved:hidden">
         {picker(tr`Autor`, a, 'a')}
         {map === 'comparar' && b && trn`com ${picker(tr`Segundo autor`, b, 'b')}`}
         <CollectionFilter />
@@ -125,7 +136,7 @@ function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; sele
   if (!data.summary.texts_held && limit.collection) return <Empty title={tr`Nenhuma obra nesta coleção`}>{tr`${data.thinker.name} não tem obras na coleção escolhida acima. Escolha outro autor ou outra coleção.`}</Empty>;
   if (!data.nodes.length && isLimited(limit)) return <Empty title={nothingWith(limit)}>{tr`Nas obras deste autor, nenhuma citação de outro autor passa pelos filtros escolhidos acima.`}{limit.code && <> {tr`Mude a escolha, ou veja`} <a className="link" href={href('mapas', 'temas', { ...citationParams(limit), colecao: WHOLE })}>{tr`quem é citado com ${limit.code.length > 1 ? tr`estes códigos` : tr`este código`} em todo o acervo`}</a>.</>}</Empty>;
   return (
-    <div className="grid xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
+    <div className="with-panel grid xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
       <div>
         <PolarUniverseChart author={data.thinker.name} texts={data.summary.texts_held} total={data.summary.total_persons} nodes={data.nodes}
           selectedKey={data.nodes.find((n) => n.name === selected?.name)?.key} onSelect={onSelect} />

@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { move } from './steps';
 
+/** The addresses lead somewhere. In a map taken away as a page there is nothing else to open: see `saved/route.ts`. */
+export const LINKS: boolean = true;
+
 export type Area = 'biblioteca' | 'leitor' | 'codigos' | 'mapas' | 'dissertacao';
 type Params = Record<string, string | number | null | undefined>;
 

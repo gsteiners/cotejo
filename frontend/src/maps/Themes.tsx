@@ -4,7 +4,7 @@ import { useShared } from '../App';
 import { above, Dot, find, nameOf, namesOf } from '../codes/shared';
 import { Row } from '../csv';
 import { tr } from '../lang';
-import { href } from '../route';
+import { href, LINKS } from '../route';
 import { CodeLimit, ThemesBy, ThemesMap } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
 import { Checked, codeParams, cut, ExportCsv, Hint, inkOn, Passages, scopeKey, theseCodes, times, useCodeLimit, useEscape, useMap, useScope, useShade, WithPanel } from './shared';
@@ -153,7 +153,7 @@ function About({ data, by, codes }: { data: ThemesMap; by: ThemesBy; codes: Code
     <>
       <h2 className="title mb-2">{codes.code ? namesOf(tree, codes) : tr`Quem é citado em cada tema`}</h2>
       <p className="text-xs text-muted">
-        {tr`${data.citing} de ${times(data.highlights, tr`destaque codificado tem`, tr`destaques codificados têm`)} citação${(reviewed || stance) && tr` que passa pelos filtros`}`}{codes.code && <>. <a className="link" href={passages(codes)}>{tr`Ver os trechos`}</a></>}.
+        {tr`${data.citing} de ${times(data.highlights, tr`destaque codificado tem`, tr`destaques codificados têm`)} citação${(reviewed || stance) && tr` que passa pelos filtros`}`}{codes.code && LINKS && <>. <a className="link" href={passages(codes)}>{tr`Ver os trechos`}</a></>}.
       </p>
       {data.lost > 0 && <p className="text-xs text-muted mt-2">{tr`${data.lost === 1 ? tr`1 ficou de fora: não foi achado` : tr`${data.lost} ficaram de fora: não foram achados`} no texto de onde vêm as citações, ou a obra ainda não foi lida.`}</p>}
       {other > 0 && <p className="text-xs text-muted mt-2">{tr`Estes trechos citam também ${by === 'primary' ? tr`obras` : tr`fontes primárias`}:`} <button className="link" onClick={() => change({ por: by === 'primary' ? null : 'primary', s: null })}>{times(other)}</button>.</p>}

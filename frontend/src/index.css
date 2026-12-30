@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* For a map taken away as a page (`saved/`): what there needs the program is `saved:hidden`. */
+@custom-variant saved (&:where([data-saved] *));
+
 /* The names of the colours. What each one is comes from the theme. */
 @theme inline reference {
   --color-page: var(--color-page);

@@ -6,6 +6,7 @@ import { CodeChoice } from '../codes/CodeChoice';
 import { Dot, above, find, nameOf } from '../codes/shared';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
+import { LINKS } from '../route';
 import { CodedPassages, CodeTree, yearLabel } from '../types';
 import { Loading, Tabs, useData } from '../ui';
 import { codeParams, Hint, inkOn, times, useCodeLimit, useMap, useShade } from './shared';
@@ -89,7 +90,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
                     <button className="[writing-mode:vertical-rl] rotate-180 max-h-44 overflow-hidden text-ellipsis whitespace-nowrap py-1 w-10 leading-10 hover:text-strong" aria-pressed={chosen === `o\n${c.key}`} title={c.title} onClick={() => choose(`o\n${c.key}`)}>{c.name}</button>
                     {c.color != null && <Dot color={c.color} />}
                     <span className="tabular-nums">{c.total}</span>
-                    {columns.some((x) => x.open) && (c.open ? <button className="hover:text-strong text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.name}`} title={tr`Ver o que está dentro`} onClick={c.open}>▾</button> : <span className="h-4" />)}
+                    {columns.some((x) => x.open) && (c.open ? <button className="saved:hidden hover:text-strong text-base leading-4 px-1.5" aria-label={tr`Abrir ${c.name}`} title={tr`Ver o que está dentro`} onClick={c.open}>▾</button> : <span className="h-4" />)}
                   </div>
                 </th>
               ))}
@@ -136,7 +137,7 @@ export function RowChoice() {
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
       <span>{tr`Códigos`}</span>
-      <CodeChoice options={used} first={{ '': tr`Todos` }} codes={codes} every={false} combine={false} onChange={(code) => change({ ...codeParams({ code }), s: null })} />
+      <span className="saved:hidden"><CodeChoice options={used} first={{ '': tr`Todos` }} codes={codes} every={false} combine={false} onChange={(code) => change({ ...codeParams({ code }), s: null })} /></span>
       {codes.length > 0 && <button className="btn" onClick={() => change({ ...codeParams({ code: up ? [up.toLowerCase()] : [] }), s: null }, true)}>{up ? tr`Subir para ${nameOf(up)}` : tr`Todos os códigos`}</button>}
       <Tabs value={each ? 'cada' : ''} options={LEVELS} onChange={(nivel) => change({ nivel: nivel || null, s: null })} />
     </div>
@@ -181,7 +182,7 @@ export function Marks({ title, note, ids, link }: { title: ReactNode; note?: Rea
     <>
       <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{title}</h2>
-      <p className="text-muted text-xs mt-1">{times(ids.length, tr`destaque`, tr`destaques`)}{note && <> · {note}</>}{link && <> · <a className="link" href={link}>{tr`Abrir em Códigos`}</a></>}</p>
+      <p className="text-muted text-xs mt-1">{times(ids.length, tr`destaque`, tr`destaques`)}{note && <> · {note}</>}{link && LINKS && <> · <a className="link" href={link}>{tr`Abrir em Códigos`}</a></>}</p>
       {!data ? <Loading error={error} /> : data.map((g) => <Of key={`${g.work.id}|${ids.join()}`} group={g} tree={tree} first={data.length > 3 ? 3 : 15} />)}
     </>
   );

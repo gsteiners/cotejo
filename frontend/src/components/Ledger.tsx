@@ -48,7 +48,7 @@ export function Ledger({ sourceId, target, limit, onClose }: Props) {
                   </div>
                   <p className="quote">{e.quote_passage || <span className="text-muted">{tr`Sem trecho extraído.`}</span>}</p>
                   <p className="text-muted text-xs my-2">{e.cited_title}{e.cited_year ? `, ${e.cited_year}` : ''}<br />{e.explanation}</p>
-                  <EvidenceButton eventId={e.id} />
+                  <span className="saved:hidden"><EvidenceButton eventId={e.id} /></span>
                 </article>
               ))}
             </section>

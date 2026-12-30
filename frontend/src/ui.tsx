@@ -123,6 +123,13 @@ export function saveFile(name: string, content: Blob) {
 
 export const fileName = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
-/** Outside the page the names of the colours and of the letters say nothing: what they are now goes in their place. */
-export const saveSvg = (svg: SVGSVGElement, name: string) =>
-  download(`${fileName(name)}.svg`, new XMLSerializer().serializeToString(svg).replace(/var\((--[\w-]+)\)/g, (_, of) => valueOf(of).replaceAll('"', "'")), 'image/svg+xml');
+/**
+ * Outside the page the names of the colours and of the letters say nothing: what they are now goes in their place. The background, `data-back`,
+ * does not go, so that the drawing takes that of the page it is put in. `none` is `transparent` for the programs that do not know this word, and paint it black.
+ */
+export function saveSvg(svg: SVGSVGElement, name: string) {
+  const copy = svg.cloneNode(true) as SVGSVGElement;
+  for (const back of copy.querySelectorAll('[data-back]')) back.remove();
+  const text = new XMLSerializer().serializeToString(copy).replaceAll('"transparent"', '"none"').replace(/var\((--[\w-]+)\)/g, (_, of) => valueOf(of).replaceAll('"', "'"));
+  download(`${fileName(name)}.svg`, text, 'image/svg+xml');
+}

@@ -8,7 +8,7 @@ import { EvidenceButton } from '../components/Evidence';
 import { WHOLE } from '../focus';
 import { IconButton } from '../icons';
 import { tr, trn } from '../lang';
-import { go, goInPlace, href, useRoute } from '../route';
+import { LINKS, go, goInPlace, href, useRoute } from '../route';
 import { Row, saveCsv } from '../csv';
 import { useTheme, valueOf } from '../theme';
 import { CaptionedFigures } from '../reader/Captioned';
@@ -72,7 +72,7 @@ export function WithPanel({ children, panel }: { children: ReactNode; panel: Rea
     if (chosen && aside.current!.getBoundingClientRect().top > innerHeight * 0.7) aside.current!.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [chosen]);
   return (
-  <div className="grid xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
+  <div className="with-panel grid xl:grid-cols-[minmax(0,1fr)_400px] gap-4 items-start">
     {children}
     <aside ref={aside} className="card p-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-175px)] overflow-y-auto min-w-0">{panel}</aside>
   </div>
@@ -89,9 +89,12 @@ export function Checked({ of: { citations, checked }, className = 'mt-2' }: { of
   const { reviewed } = useCitationLimit();
   if (!citations) return null;
   const percent = Math.round((100 * checked) / citations);
+  // Who reads a page that was taken away may not be who checked them.
+  const toOthers = checked === citations ? tr`Todas as citações que aparecem aqui foram conferidas.`
+    : tr`${checked ? tr`Foram conferidas ${checked} das` : tr`Não foi conferida nenhuma das`} ${times(citations)} que aparecem aqui${checked > 0 && ` (${percent || tr`menos de 1`}%)`}. ${checked ? tr`As outras estão` : tr`Tudo está`} como o programa leu.`;
   return (
     <p className={`text-xs text-muted ${className}`}>
-      {reviewed ? tr`Só aparecem aqui citações que você conferiu: ${citations}.` : !checked ? tr`Você ainda não conferiu nenhuma das ${times(citations)} que aparecem aqui: tudo está como o programa leu.`
+      {!LINKS ? toOthers : reviewed ? tr`Só aparecem aqui citações que você conferiu: ${citations}.` : !checked ? tr`Você ainda não conferiu nenhuma das ${times(citations)} que aparecem aqui: tudo está como o programa leu.`
         : checked === citations ? tr`Você conferiu todas as citações que aparecem aqui.`
           : tr`Você conferiu ${checked} das ${times(citations)} que aparecem aqui (${percent || tr`menos de 1`}%). As outras estão como o programa leu.`}
     </p>
@@ -243,7 +246,7 @@ export function ExportCsv({ name, rows, part = false, label = tr`Exportar CSV`, 
   const filtered = Object.values(useScope()).some(Boolean) || part;
   return (
     <>
-      <button className={`btn ${className}`} disabled={busy} title={tr`Planilha para o Excel ou o R, com os filtros desta tela`} onClick={() => run(async () => saveCsv(filtered ? tr`${name}-filtrado` : name, await rows()))}>{label}</button>
+      <button className={`btn saved:hidden ${className}`} disabled={busy} title={tr`Planilha para o Excel ou o R, com os filtros desta tela`} onClick={() => run(async () => saveCsv(filtered ? tr`${name}-filtrado` : name, await rows()))}>{label}</button>
       <ErrorNote>{error}</ErrorNote>
     </>
   );
@@ -290,7 +293,7 @@ export function PassageCard({ p, focus = true }: { p: MapPassage; focus?: boolea
       <CaptionedFigures id={`c${p.id}`} about={p.quote_passage} on={!!p.quote_passage} />
       <p className={p.quote_passage ? 'quote' : 'text-xs text-muted'}>{cut(says(p), 900) || tr`Sem trecho extraído.`}</p>
       <p className="text-muted text-xs my-2">{[p.cited_author_name, cut(p.cited_title, 160)].filter(Boolean).join(', ')}{p.cited_year ? ` (${p.cited_year})` : ''}</p>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 saved:hidden">
         <EvidenceButton eventId={p.id} />
         {focus && <a className="link text-xs" href={href('mapas', 'foco', { c: p.id })}>{tr`Pôr em foco`}</a>}
       </div>
