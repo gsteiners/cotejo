@@ -486,11 +486,19 @@ def _of_notes(conn: sqlite3.Connection, notes: Sequence[Row]) -> List[Row]:
 def correct_note(conn: sqlite3.Connection, event_id: int, wish: Row) -> Row:
     """
     Corrects the note of a citation, and so of all those that it has. `wish` is one of the three of `note_edits.py`: `join`, `span` with its
-    `document_id`, or `number` and `text`. What is cited stays as it was, and so does whether somebody looked at it.
+    `document_id` and maybe a `number`, or `number` and `text`. What is cited stays as it was, and so does whether somebody looked at it.
     """
     row = get(conn, event_id)
     note = conn.execute("SELECT * FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
     return _correct_note(conn, row["citing_work_id"], dict(note) if note else None, row, wish)
+
+
+def correct_note_as(conn: sqlite3.Connection, event_id: int, start: Position, end: Position, number: str, text: str) -> Row:
+    """The same, by somebody who marked the note over another copy of the text. If the note would not say the same here, only its words are taken, as if they were typed."""
+    row = get(conn, event_id)
+    note = conn.execute("SELECT * FROM notes WHERE id = ?", (row["note_id"],)).fetchone() if row["note_id"] else None
+    where = note and note_edits.as_marked(conn, load_pages(conn, note["document_id"]), dict(note), start, end, number, text)
+    return correct_note(conn, event_id, {"document_id": note["document_id"], "span": where, "number": number} if where else {"number": number, "text": text})
 
 
 def correct_lone_note(conn: sqlite3.Connection, note_id: int, wish: Row) -> Row:
@@ -525,10 +533,11 @@ def _correct_note(conn: sqlite3.Connection, work_id: int, note: Optional[Row], r
         start, end = wish["span"]
         if not pages or not 1 <= start[0] <= end[0] <= len(pages) or start >= end:
             raise CorrectionError("O trecho está vazio.")
-        change = note_edits.span(conn, pages, document_id, note, start, end)
+        number = wish.get("number", "")
+        change = note_edits.span(conn, pages, document_id, note, start, end, number)
         if not change:
             raise CorrectionError("O trecho está vazio.")
-        kept = {"span": [list(start), list(end)], "says": note_edits.words(pages, start, end)}
+        kept = {"span": [list(start), list(end)], "says": note_edits.words(pages, start, end), **({"number": number} if number else {})}
     else:
         number, text = " ".join(wish["number"].split()), " ".join(wish["text"].split())
         if not number or not text:

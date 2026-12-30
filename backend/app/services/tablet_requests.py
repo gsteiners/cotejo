@@ -69,11 +69,16 @@ class Passage(BaseModel):
 
 
 class Renoted(BaseModel):
-    """How a note is corrected, as `note_edits.py` has it but for what is marked in the page, and what the citation had of it (`note_text`)."""
+    """
+    How a note is corrected, as `note_edits.py` has it, and what the citation had of it (`note_text`). One whose ends were dragged there has its text and
+    also where it begins, after its number, and ends in the text that the tablet has; an older reader only says the text.
+    """
 
     join: Optional[Literal["before", "after"]] = None
     number: str = Field(default="", max_length=20)
     text: str = Field(default="", max_length=note_edits.MAX_NOTE)
+    start: Optional[Tuple[int, int]] = None
+    end: Optional[Tuple[int, int]] = None
     was: str = Field(min_length=1)
 
     def wish(self) -> Row:
@@ -324,7 +329,10 @@ class _Plan:
         if self.request.what == "reject":
             return corrections.reject(conn, first, also)["edit_id"]
         if note := self.request.note:
-            return corrections.correct_note(conn, first, note.wish())["edit_id"]
+            wish = note.wish()
+            if note.start and note.end and not note.join:
+                return corrections.correct_note_as(conn, first, note.start, note.end, wish["number"], wish["text"])["edit_id"]
+            return corrections.correct_note(conn, first, wish)["edit_id"]
         if passage := self.request.passage:
             return corrections.resize_as(conn, first, passage.start, passage.end, passage.text)["edit_id"]
         if self.request.what == "confirm" and rows[0] in self.fits:

@@ -7,9 +7,10 @@ from pathlib import Path
 from unittest import mock
 
 from app import db
-from app.services import tablet
+from app.services import note_edits, tablet
 from app.services.pages import load_pages, passage_text
 from tests import corpus, files
+from tests.test_note_edits import book
 from tests.test_reader import ReaderCase
 
 
@@ -246,6 +247,81 @@ class TestRequests(ReaderCase):
         self.assertEqual((item["state"], item["changed"][0]["note_text"]), ("choose", "[4] O que está aqui"))
         self.assertEqual(self.choose(note, "tablet")["items"], [])
         self.assertEqual(self.cited("David Hale")["note_text"], "[4] O que veio de lá")
+
+    def notes(self):
+        with db.db_session() as conn:
+            return {n["number"]: n for n in note_edits.notes_of(conn, self.doc)}
+
+    def drag(self, author, begins, ends, number, more=None):
+        """The note goes from some words of the notes to others, as the handles of the tablet leave it: its number, if it was taken, is not in its text."""
+        with db.db_session() as conn:
+            pages = load_pages(conn, self.doc)
+            page = pages[next(iter(self.notes().values()))["start_page"] - 1]
+            a = page.text.index(begins)
+            start, end = (page.num, a), (page.num, page.text.index(ends, a) + len(ends))
+            return self.renote(author, **{"number": number, "text": note_edits.words(pages, start, end), "start": start, "end": end, **(more or {})})
+
+    def test_a_note_dragged_there_has_its_place_here(self):
+        was = self.notes()
+        note = self.drag("David Hale", "David Hale", "Elisa Rocha,", "4")
+        got = self.bring(note)
+        self.assertEqual((got["items"][0]["state"], got["items"][0]["note"]), ("ready", {"number": "4", "text": note["note"]["text"]}))
+        self.assertEqual(self.apply()["applied"], 1)
+        now, hale = self.notes(), self.cited("David Hale")
+        self.assertEqual((hale["note_text"], hale["note_id"], hale["review"]), (f"[4] {note['note']['text']}", now["4"]["id"], ""))
+        self.assertTrue(now["4"]["text"].endswith("Elisa Rocha,"))
+        self.assertEqual([now["4"]["end_page"], now["4"]["end_pos"]], list(note["note"]["end"]))
+        # The one that began inside it is of it now, as when it is dragged here.
+        self.assertEqual((list(now), self.cited("Elisa Rocha")["note_id"]), ([n for n in was if n != "5"], now["4"]["id"]))
+        self.assertEqual(self.bring(note)["items"], [])
+        self.read_again()
+        self.assertEqual((self.notes()["4"]["text"], "5" in self.notes()), (note["note"]["text"], False), "it lasts")
+        with db.db_session() as conn:
+            conn.execute("UPDATE documents SET zotero_key = 'ATTACH01' WHERE id = ?", (self.doc,))
+        self.bring({**note, "withdrawn": True})
+        self.apply()
+        self.assertEqual({k: n["text"] for k, n in self.notes().items()}, {k: n["text"] for k, n in was.items()})
+
+    def test_the_number_typed_there_counts_and_lasts(self):
+        note = self.drag("David Hale", "David Hale", "(Rio", "44")
+        self.bring(note)
+        self.apply()
+        for _ in range(2):
+            now = self.notes()
+            self.assertEqual((self.cited("David Hale")["note_text"], now["44"]["text"], "4" in now), (f"[44] {note['note']['text']}", note["note"]["text"], False))
+            self.assertEqual([now["44"]["end_page"], now["44"]["end_pos"]], list(note["note"]["end"]))
+            self.read_again()
+
+    def test_a_number_read_there_tells_which_note_it_is(self):
+        """The beginning of the note was dragged up to where another one begins, with its number."""
+        note = self.drag("David Hale", "Carla Nunes", "1984), 40.", "3")
+        self.bring(note)
+        self.apply()
+        now = self.notes()
+        self.assertEqual((now["3"]["text"], "4" in now, self.cited("David Hale")["note_id"], self.cited("Carla Nunes")["note_id"]), (note["note"]["text"], False, now["3"]["id"], now["3"]["id"]))
+
+    def test_a_note_inside_another_is_taken_out_of_it(self):
+        self.read_again(book({5: ["5. Elisa Rocha, Livro 5 do som (Rio: Editora, 1985), 50. 6. Fábio Dias,", "Livro 6 do som (Rio: Editora, 1986), 60."], 6: []}))
+        with db.db_session() as conn:
+            self.rows = {r["cited_author_name"]: dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ?", (self.id,))}
+        self.assertNotIn("6", self.notes())
+        self.bring(self.drag("Fábio Dias", "Fábio Dias", "1986), 60.", "6"))
+        self.assertEqual(self.apply()["applied"], 1)
+        now = self.notes()
+        self.assertEqual((now["5"]["text"], now["6"]["text"]), ("Elisa Rocha, Livro 5 do som (Rio: Editora, 1985), 50.", "Fábio Dias, Livro 6 do som (Rio: Editora, 1986), 60."))
+        self.assertEqual((self.cited("Elisa Rocha")["note_id"], self.cited("Fábio Dias")["note_id"]), (now["5"]["id"], now["6"]["id"]))
+
+    def test_a_place_that_does_not_say_the_same_here_gives_only_its_words(self):
+        was = self.notes()
+        for more in ({"text": "David Hale, O que se lia lá"}, {"end": [900, 3]}, {"start": [0, 0]}, {"end": [1, 0]}):
+            note = self.drag("David Hale", "David Hale", "(Rio", "4", {"text": "David Hale, O que se lia lá", **more})
+            self.bring(note)
+            self.assertEqual(self.apply()["applied"], 1)
+            now = self.notes()
+            self.assertEqual((now["4"]["text"], now["4"]["end_pos"], list(now)), ("David Hale, O que se lia lá", was["4"]["end_pos"], list(was)), more)
+            self.bring({**note, "withdrawn": True})
+            self.apply()
+        self.assertEqual(self.notes(), was)
 
     def test_a_correction_of_a_note_says_what_is_wanted(self):
         self.bring(self.renote("David Hale", number="4"), status=400)

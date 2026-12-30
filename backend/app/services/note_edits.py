@@ -4,7 +4,7 @@ A wish is one of three, and gives the same whenever it is asked over the same no
 
   join   `before` or `after`: the note and its neighbour are one, which is the first of the two and keeps what calls it
   span   the note is what the user marked on the page, or what is between its ends when one of them was dragged. The notes that begin there are
-         one now, and one that only had it inside is cut
+         one now, and one that only had it inside is cut. In the tablet its number may be typed too, and then it is that one
   typed  its number and its text, as the user wrote them
 
 `corrections.py` makes the change, records it and undoes it, and takes the citations along: this only says what the rows of `notes` become (`Renoted`) and
@@ -168,8 +168,11 @@ def join(pages: Sequence[Page], first: Row, second: Row) -> Renoted:
     return Renoted([first, second], [whole])
 
 
-def span(conn: sqlite3.Connection, pages: Sequence[Page], document_id: int, note: Optional[Row], start: Position, end: Position) -> Optional[Renoted]:
-    """The note is what is between two places. `note` is the one that the citation has now, if it has any. None when nothing is there."""
+def span(conn: sqlite3.Connection, pages: Sequence[Page], document_id: int, note: Optional[Row], start: Position, end: Position, typed_number: str = "") -> Optional[Renoted]:
+    """
+    The note is what is between two places. `note` is the one that the citation has now, if it has any. None when nothing is there.
+    `typed_number` is the one it gets, whatever is on the page, which still tells which of the notes that are there it is.
+    """
     notes = [n for n in notes_of(conn, document_id) if n["start_page"]]
     inside = [n for n in notes if start <= parts_of(n)[0][0] < end]
     cut = [n for n in notes if n not in inside and any(a < end and b > start for a, b in parts_of(n))]
@@ -198,7 +201,9 @@ def span(conn: sqlite3.Connection, pages: Sequence[Page], document_id: int, note
         whole = _placed({
             "document_id": document_id, "number": number or "?", "section": beside["section"], "kind": beside["kind"], "ai_read": 0, "marker_page": 0, "marker_start": 0, "marker_end": 0,
         }, pages, parts)
-    whole = _called(conn, whole, pages) if number else whole
+    if typed_number:
+        whole["number"] = typed_number
+    whole = _called(conn, whole, pages) if number or typed_number else whole
     was, now = [chosen] if chosen else [], [whole]
     for n in inside:
         if n is not chosen:
@@ -212,6 +217,21 @@ def span(conn: sqlite3.Connection, pages: Sequence[Page], document_id: int, note
         if left:  # what is left of the one it was cut from
             now.append(_placed(n, pages, left))
     return Renoted(was, now, note=note["id"] if note else None)
+
+
+def as_marked(conn: sqlite3.Connection, pages: Sequence[Page], note: Row, start: Position, end: Position, number: str, text: str) -> Optional[Span]:
+    """
+    What to mark here for a note to be the one that somebody marked over another copy of the text, which begins after its number: None if it would
+    not say the same here.
+    """
+    if not 1 <= start[0] <= end[0] <= len(pages) or start >= end:
+        return None
+    # A number that is not the one it had may have been read on the page, and it tells which note this is.
+    for a in ([_number_before(pages[start[0] - 1], start)] if number != note["number"] else []) + [start]:
+        change = span(conn, pages, note["document_id"], note, a, end, number)
+        if change and change.after[change.chosen]["text"].split() == text.split():
+            return a, end
+    return None
 
 
 def _number_before(page: Page, start: Position) -> Position:
@@ -268,7 +288,7 @@ def again(conn: sqlite3.Connection, edit: Row, document_id: int, pages: Sequence
         elif not (1 <= start[0] <= end[0] <= len(pages)) or words(pages, start, end) != wish["says"]:
             start = (0, 0)
         note = next((found(n) for n in was if n["id"] == edit["notes"]["note"]), None)
-        change = span(conn, pages, document_id, note, start, end) if start[0] else None
+        change = span(conn, pages, document_id, note, start, end, wish.get("number", "")) if start[0] else None
     else:
         there = [found(n) for n in was]
         if not all(there) or len({n["id"] for n in there}) < len(there):

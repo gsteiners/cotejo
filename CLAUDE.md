@@ -152,7 +152,7 @@ Those that are not published are looked for beside this folder; without them, th
 - Its `pack` makes the packages and only reads from here. It imports `db` (`db_session`, `DB_PATH`, `MIGRATIONS`), `documents.resolve_document`, `zotero.open_library`, `llm_provider.get_settings`, `highlights.place_on`, `pages.load_pages`, `abnt.records`, `abnt.citation`, `epub_pictures.pictures`, `pdf_pictures.pictures`, `figures._areas`, `figures.dates` and, in its test, `tests`. After changing one of these, or a table or column of pages, notes, highlights, citations, `figure_areas`, `figure_dates` or `tablet_requests`, run `bun run test:pack` there. Its `computer.test.ts` tries the routes of the boards with two devices.
 - `tablet.py` runs `pack/send.py` in another process; the password of Koofr never comes here. `data/tablet.json` and `data/quadros` are copies that may be lost.
 - The boards (`board_sync.py`): each device, and this computer, writes only its own file of each board, and joins those of the others. What was deleted is told by the versions that go with the newest (`board_share.py`), and not by the file in the vault. `board_shares` has those of this computer: without it, what was deleted here comes back. Only *Sincronizar* and the answer to a board that was deleted write in the vault. A format that the reader could not understand raises `board_share.FORMAT` and that of `src/boards.ts`, together.
-- The corrections of notes come from the tablet in `renoted`, beside `requests`, as an older Cotejo refuses a whole file for a kind that it does not know.
+- The corrections of notes come from the tablet in `renoted`, beside `requests`, as an older Cotejo refuses a whole file for a kind that it does not know. One that was dragged there has its place, which counts only where it says the same here (`note_edits.as_marked`); otherwise its words go as if they were typed.
 - Nothing asked in the tablet changes a citation until the user clicks. `tablet_requests` keeps what was dealt with, which the next package tells the tablet: never delete its rows.
 
 ### Rules written twice
@@ -174,6 +174,7 @@ These must stay the same on both sides. When a change here touches one that has 
 | `reader/line.ts`, and the pictures of the tools (`icons.tsx`) | the reader |
 | `codebook.py` | `qda-codes.js`, of the plugin QDA Codes (`zotero-qda-codes`), and the tablet app |
 | `note_edits._between` | `notePieces` (`reader/text.ts`), in this repository |
+| `note_edits._by_page`, `_between`, `span`, and `clean_note` | `src/ends.ts` |
 | `codebook.has_codes`, `codebook.key_of` | `hasCodes`, `keyOf` (`codes/shared.tsx`), in this repository |
 
 ### Zotero and its plugin
