@@ -299,6 +299,37 @@ CREATE TABLE IF NOT EXISTS text_quality (
     measured_at TEXT DEFAULT ''
 );
 
+-- The pages of a scanned PDF that seem to have been read wrong, by their words alone: see services/ocr/pagewise.py. It is made again after each reading.
+CREATE TABLE IF NOT EXISTS odd_pages (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    readings INTEGER NOT NULL, -- that of the document when they were looked for
+    version INTEGER NOT NULL, -- of the rule
+    pages_json TEXT DEFAULT '{}' -- page_num: how many of its words, from 0 to 1, are in no other page
+);
+
+-- When the user asks, every page is compared with its picture. It goes by the file, as `text_quality`.
+CREATE TABLE IF NOT EXISTS page_checks (
+    sha256 TEXT NOT NULL,
+    page_num INTEGER NOT NULL,
+    version INTEGER NOT NULL, -- of the way of measuring, that of `text_quality`
+    score REAL, -- from 0 to 1, how much the text and the picture agree; NULL when it cannot be told
+    ours INTEGER DEFAULT 0, -- words in the text
+    theirs INTEGER DEFAULT 0, -- and in the picture
+    why TEXT DEFAULT '', -- there is no score: digital (the page is no picture) | few (words) | unsure (nor could Tesseract read it) | failed
+    PRIMARY KEY (sha256, page_num)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS page_jobs (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL, -- of the file that was asked about: of another, it says nothing
+    state TEXT DEFAULT 'waiting', -- waiting (also while it is being done) | done | failed
+    paused INTEGER DEFAULT 0,
+    problem TEXT DEFAULT '',
+    pages INTEGER DEFAULT 0, -- of the file; 0 until it is opened
+    asked_at TEXT DEFAULT '',
+    ended_at TEXT DEFAULT ''
+);
+
 -- The PDFs whose text is being done again, in a copy, and those that have one: see services/ocr/queue.py. What each reader said, and the copy, are in data/ocr.
 CREATE TABLE IF NOT EXISTS ocr_jobs (
     document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,

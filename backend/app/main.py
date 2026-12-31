@@ -11,7 +11,7 @@ from app.routes import ai, ask, codes, currents, dissertation, hypotheses, inges
 from app.security import LocalOnlyMiddleware
 from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
-from app.services.ocr import exchange, quality, queue as to_read_again
+from app.services.ocr import exchange, pagewise, quality, queue as to_read_again
 
 FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
 
@@ -33,6 +33,7 @@ async def lifespan(_: FastAPI):
     zotero_write.stop_sending()
     ai_queue.stop()
     quality.stop()
+    pagewise.stop()
     to_read_again.stop()
     embedded.stop()
     ollama.stop()

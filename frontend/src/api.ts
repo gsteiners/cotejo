@@ -2,6 +2,7 @@ import type { CardWork } from './cards/draw';
 import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
+import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
@@ -66,6 +67,10 @@ export const api = {
   starWorks: (works: number[], starred: boolean) => call('/api/works/starred', 'PUT', { works, starred }),
   textQuality: () => call<TextQualities>('/api/text-quality'),
   measureText: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality`, 'POST'),
+  /** The pages of a scanned PDF, from the worst text to the best, and the comparing of all of them with their pictures. */
+  pagesByQuality: (work: number) => call<PagesByQuality>(`/api/works/${work}/text-quality/pages`),
+  checkPages: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality/pages`, 'POST'),
+  pausePages: (work: number, paused: boolean) => call<TextQualities>(`/api/works/${work}/text-quality/pages`, 'PATCH', { paused }),
   rescans: () => call<Rescans>('/api/ocr'),
   rescanOffer: (work: number) => call<RescanOffer>(`/api/works/${work}/ocr`),
   rescan: (work: number, with_model: boolean) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model }),

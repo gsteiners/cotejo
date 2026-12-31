@@ -966,7 +966,42 @@ export interface TextQualities {
   works: Record<number, TextQuality>;
   /** By their keys in Zotero, those the user asked about. */
   items: Record<string, TextQuality>;
+  by_page: Record<number, PagesOfWork>;
 }
+
+/** The comparing of all the pages of a work with their pictures. */
+export interface PageCheck {
+  state: 'waiting' | 'working' | 'done' | 'failed';
+  paused: boolean;
+  problem: string;
+  ended_at: string;
+  /** 0 until the file is opened. */
+  pages: number;
+  done: number;
+  seconds_left: number | null;
+  /** It waits for a text that is being done again. */
+  held: boolean;
+  bad: number;
+  fair: number;
+  /** Those that could not be compared. */
+  left_out: number;
+}
+
+/** `seem_bad`: by their words alone or, once compared, by their pictures. */
+export interface PagesOfWork { seem_bad: { page_num: number; printed_page: string }[]; check: PageCheck | null }
+
+export interface PageQuality {
+  page_num: number;
+  printed_page: string;
+  /** How much its text agrees with its picture, from 0 to 1. */
+  score: number | null;
+  /** There is no score. */
+  why: '' | 'digital' | 'few' | 'unsure' | 'failed';
+  checked: boolean;
+  seems_bad: boolean;
+}
+
+export interface PagesByQuality { title: string; document_id: number; pages: PageQuality[]; check: PageCheck | null }
 
 /** Parts of the words that match the pictures: in the pages measured, in those of notes among them, and in all, as the reader that writes nothing reads them. */
 interface Agreement { score: number | null; notes: number | null; all: number | null }

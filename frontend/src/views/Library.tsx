@@ -15,7 +15,7 @@ import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
 import { RescanOf, Rescans, isRescanned, saidOf, useRescans } from './Rescan';
-import { Known, Qualities, QualityOf, faultOf, isFaulty, isMeasured, useTextQuality } from './TextQuality';
+import { CheckingPages, Known, Qualities, QualityOf, Shown, faultOf, hasBadPages, isFaulty, isMeasured, textOf, useTextQuality } from './TextQuality';
 
 /** What is written, a moment after the last letter. */
 function useSettled<T>(value: T, wait: number) {
@@ -83,9 +83,9 @@ export function Library() {
   const [marks, setMarks] = useState<'' | 'todo' | 'inside'>('');
   const quality = useTextQuality();
   const rescans = useRescans();
-  const [faulty, setFaulty] = useState(false);
+  const [faulty, setFaulty] = useState<Shown>('');
   const items = data?.items.filter((w) => {
-    if (faulty && !isFaulty(quality.data?.works[w.id]?.state)) return false;
+    if (faulty === 'faulty' && !isFaulty(quality.data?.works[w.id]?.state) || faulty === 'pages' && !hasBadPages(quality, w.id)) return false;
     if (marks && !old.data?.works[w.id]?.[marks]) return false;
     const state = inTablet.get(w.id);
     return !where || (where === 'in' ? state === 'here' || state === 'behind' : where === 'waiting' ? state === 'waiting' || state === 'behind' : !state);
@@ -189,7 +189,8 @@ export function Library() {
           )}
           <label className="flex gap-1.5"><input type="checkbox" checked={filters.held} onChange={(e) => set({ held: e.target.checked })} />{tr`Com o texto`}</label>
           <label className="flex gap-1.5"><input type="checkbox" checked={filters.starred} onChange={(e) => set({ starred: e.target.checked })} />{tr`Favoritas`}</label>
-          {(faulty || Object.values(quality.data?.works ?? {}).some((w) => isFaulty(w.state))) && <label className="flex gap-1.5" title={tr`O texto de dentro do PDF não corresponde à imagem das páginas`}><input type="checkbox" checked={faulty} onChange={(e) => setFaulty(e.target.checked)} />{tr`Texto ruim ou irregular`}</label>}
+          {(faulty === 'faulty' || Object.values(quality.data?.works ?? {}).some((w) => isFaulty(w.state))) && <label className="flex gap-1.5" title={tr`O texto de dentro do PDF não corresponde à imagem das páginas`}><input type="checkbox" checked={faulty === 'faulty'} onChange={(e) => setFaulty(e.target.checked ? 'faulty' : '')} />{tr`Texto ruim ou irregular`}</label>}
+          {(faulty === 'pages' || data?.items.some((w) => hasBadPages(quality, w.id))) && <label className="flex gap-1.5" title={tr`Algumas páginas parecem ter o texto ilegível, mesmo que o das outras seja bom`}><input type="checkbox" checked={faulty === 'pages'} onChange={(e) => setFaulty(e.target.checked ? 'pages' : '')} />{tr`Páginas ilegíveis`}</label>}
           {tablet.data?.tool && (
             <select className="input" aria-label="Tablet" value={where} onChange={(e) => setWhere(e.target.value as typeof where)}>
               <option value="">{tr`No tablet ou não`}</option>
@@ -215,7 +216,7 @@ export function Library() {
         {!data ? <Loading error={error} /> : !items.length ? <p className="text-muted p-4">{bundle && !bundle.items.length ? tr`Este conjunto está vazio. Abra uma obra e adicione-a.` : written ? tr`Nada encontrado com essa busca` : tr`Nenhuma obra com esses filtros`}{!(bundle && !bundle.items.length) && (<>
           {written && (limited ? tr` e esses filtros` : '')}.
           {data.broader && !busy && <span className="block mt-2">{tr`Há resultados com menos uma palavra:`} <button className="link" onClick={() => setQ(data.broader!)}>{data.broader}</button></span>}
-          {limited && <button className="link block mt-2" onClick={() => { setPlace(''); setFilters({ ...FILTERS, sort: filters.sort }); setWhere(''); setMarks(''); setFaulty(false); }}>{tr`Tirar os filtros`}</button>}
+          {limited && <button className="link block mt-2" onClick={() => { setPlace(''); setFilters({ ...FILTERS, sort: filters.sort }); setWhere(''); setMarks(''); setFaulty(''); }}>{tr`Tirar os filtros`}</button>}
         </>)}</p> : items.map((w, i) => (
           <div key={w.id} className="border-b border-line">
           <a data-result href={href('biblioteca', w.id, { conjunto: bundleId, ...inSearch })} title={tr`${w.held ? tr`Dois cliques abrem no Leitor. ` : ''}Ctrl ou Shift e clique marcam várias`}
@@ -224,7 +225,7 @@ export function Library() {
             className={`row block px-3 py-2.5 ${picked.has(w.id) ? 'bg-main/30' : String(w.id) === id ? 'bg-raised' : ''}`}>
             <div className="font-medium">{picked.has(w.id) && <span className="text-accent" role="img" aria-label={tr`Marcada`}>✓ </span>}{w.starred ? '★ ' : ''}{written && w.found?.title ? <Parts parts={w.found.title} /> : w.title} <TabletTag state={inTablet.get(w.id)} /></div>
             <div className="text-muted text-xs mt-0.5">
-              {written && w.found?.authors ? <Parts parts={w.found.authors} /> : w.authors || tr`Autor não informado`} · {[yearLabel(w.year), WORK_TYPES[w.work_type] ?? w.work_type, w.cites && tr`${w.cites} citações`, !w.held && tr`só referência`, !!w.reading_only && tr`só leitura`, closed?.[w.id] && (closed[w.id].reopened ? tr`reaberta` : tr`✓ fechada`), faultOf(quality.data?.works[w.id]), ...leftIn(old.data?.works[w.id], marks === 'inside')].filter(Boolean).join(' · ')}
+              {written && w.found?.authors ? <Parts parts={w.found.authors} /> : w.authors || tr`Autor não informado`} · {[yearLabel(w.year), WORK_TYPES[w.work_type] ?? w.work_type, w.cites && tr`${w.cites} citações`, !w.held && tr`só referência`, !!w.reading_only && tr`só leitura`, closed?.[w.id] && (closed[w.id].reopened ? tr`reaberta` : tr`✓ fechada`), faultOf(quality, w.id), ...leftIn(old.data?.works[w.id], marks === 'inside')].filter(Boolean).join(' · ')}
             </div>
           </a>
           {w.found && written && <Found key={data.key} work={w} found={w.found} asked={asked} />}
@@ -313,9 +314,10 @@ function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }
           </Fold>
         )}
         {(isMeasured(quality, id) || isRescanned(rescans, id, faulty)) && (
-          <Fold id="obra.texto" title={tr`Texto do PDF`} bad={stuck || faulty && !rescan} says={[faultOf(measured), rescan && saidOf(rescan)].filter(Boolean).join(' · ')}>
+          <Fold id="obra.texto" title={tr`Texto do PDF`} bad={stuck || faulty && !rescan} says={[textOf(quality, id), rescan && saidOf(rescan)].filter(Boolean).join(' · ')}>
             <div className="space-y-4">
               <QualityOf id={id} known={quality} />
+              <CheckingPages id={id} known={quality} listed />
               <RescanOf id={id} known={rescans} faulty={faulty} />
             </div>
           </Fold>

@@ -13,7 +13,7 @@ from PIL import Image
 
 from app import db
 from app.services import documents, pdf
-from app.services.ocr import quality, tesseract
+from app.services.ocr import pagewise, quality, tesseract
 from tests import files
 from tests.test_zotero import FOLDER, LINKED, ZoteroCase
 
@@ -179,7 +179,7 @@ class QueueTest(ZoteroCase):
     def finish(self):
         self.wait()
         for _ in range(1000):
-            if quality._thread is None or not quality._thread.is_alive():
+            if not any(m._thread and m._thread.is_alive() for m in (quality, pagewise)):  # in this order, as one starts the other
                 return
             time.sleep(0.02)
         self.fail("the measuring did not finish")

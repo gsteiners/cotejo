@@ -397,6 +397,11 @@ def start() -> None:
             _thread.start()
 
 
+def is_working() -> bool:
+    """Whether a work is being done now."""
+    return bool(_now)
+
+
 def closing() -> bool:
     """Whether what failed did so because the program is closing."""
     return _stopping.is_set()

@@ -13,6 +13,7 @@ import { announce, findReader, useChanges } from './sync';
 import { figuresChanged } from './reader/Captioned';
 import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading, Rescans } from './types';
 import { Empty, Loading, useData } from './ui';
+import { BadPages } from './views/BadPages';
 import { CheckText } from './views/CheckText';
 import { CitedWorks } from './views/CitedWorks';
 import { Codes } from './views/Codes';
@@ -250,7 +251,7 @@ export default function App() {
               <a className="btn btn-primary mr-2" href={href('biblioteca', 'zotero')}>{tr`Escolher no Zotero`}</a>
               <button className="btn" onClick={() => setDialog('import')}>{tr`Importar arquivo`}</button>
             </Empty>
-          ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'texto' ? <CheckText /> : id === 'tablet' ? <TabletBooks /> : <Library />}
+          ) : area === 'leitor' ? <Reader /> : area === 'codigos' ? <Codes /> : area === 'mapas' ? <Maps /> : area === 'dissertacao' ? <Thesis /> : id === 'citadas' ? <CitedWorks /> : id === 'maxqda' ? <Maxqda /> : id === 'texto' ? <CheckText /> : id === 'paginas' ? <BadPages /> : id === 'tablet' ? <TabletBooks /> : <Library />}
         </main>
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}

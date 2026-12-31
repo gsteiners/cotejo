@@ -120,6 +120,8 @@ ENGLISH: Dict[str, str] = {
     "Esta correção não existe mais.": "This correction no longer exists.",
     "A cópia está aberta em outro programa. Feche-a e tente de novo.": "The copy is open in another program. Close it and try again.",
     "Esta obra não tem um PDF lido para verificar.": "This work has no PDF that was read, to check.",
+    "Este PDF nasceu com texto: não há imagem das páginas para comparar.": "This PDF was born with its text: there is no picture of the pages to compare.",
+    "As páginas desta obra não estão sendo verificadas.": "The pages of this work are not being checked.",
     "Este item não tem um PDF.": "This item has no PDF.",
     "Não consegui ler este PDF: está danificado.": "I could not read this PDF: it is damaged.",
     "Não consegui ler este PDF: está protegido por senha.": "I could not read this PDF: it is protected by a password.",

@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
@@ -15,7 +15,7 @@ from app.services.citation_engine import get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
 from app.services.llm_provider import ai_enabled, get_settings
-from app.services.ocr import quality
+from app.services.ocr import pagewise, quality
 from app.services.ocr.queue import forget as forget_copies
 from app.services.zotero_sync import drop_unused_authors
 
@@ -265,9 +265,9 @@ def reextract_work(work_id: int, document_id: Optional[int] = None) -> Dict[str,
 
 @router.get("/text-quality")
 def text_quality() -> Dict[str, Any]:
-    """How good the text of each PDF is, and what is still being measured."""
+    """How good the text of each PDF is, which pages seem bad, and what is still being measured."""
     with db_session() as conn:
-        return quality.progress(conn)
+        return pagewise.progress(conn)
 
 
 @router.post("/works/{work_id}/text-quality")
@@ -279,7 +279,45 @@ def measure_text(work_id: int) -> Dict[str, Any]:
             quality.ask_work(conn, work_id)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        return quality.progress(conn)
+        return pagewise.progress(conn)
+
+
+class PageCheck(BaseModel):
+    paused: bool = False
+
+
+@router.get("/works/{work_id}/text-quality/pages")
+def pages_by_quality(work_id: int) -> Dict[str, Any]:
+    """The pages of a scanned PDF, those with the worst text first."""
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        try:
+            return pagewise.of_work(conn, work_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/works/{work_id}/text-quality/pages")
+def check_pages(work_id: int) -> Dict[str, Any]:
+    """Has every page compared with its picture, in the background, or goes on from where it was."""
+    return _of_pages(work_id, pagewise.ask)
+
+
+@router.patch("/works/{work_id}/text-quality/pages")
+def pause_pages(work_id: int, req: PageCheck) -> Dict[str, Any]:
+    return _of_pages(work_id, lambda conn, work: pagewise.pause(conn, work, req.paused))
+
+
+def _of_pages(work_id: int, change: Callable[[sqlite3.Connection, int], None]) -> Dict[str, Any]:
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        try:
+            change(conn, work_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    pagewise.start()  # after it is saved
+    with db_session() as conn:
+        return pagewise.progress(conn)
 
 
 @router.delete("/works/{work_id}")

@@ -142,6 +142,7 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 Tests do not have what scans do. After changing one of these, compare it before and after over many real works (a copy of `data/`), and look at the pages and not only at the numbers:
 
 - `ocr/quality.py`: raise `VERSION` after changing how it measures; after changing a limit, measure all the scanned PDFs again. `embedded.read`: raise `VERSION` too.
+- `ocr/pagewise.py`: raise `WORDS_VERSION` after changing which pages seem bad by their words, or `pdf.is_blank`, and look at every page it points to. It only points: nothing may be done to a page because of it but by the user's click.
 - `ocr/vote.py`: no reader alone ever changes a word, but for the few cases in its docstring. After changing what the readers are given or how it is stored, delete the readings kept beside the copies.
 - `ocr/layer.py`: nothing but the text may change in a copy, so a change to `make` never needs a new exception in `differences`. Never open `copia.pdf` directly: `doubts.up_to_date` writes what is behind and compares it with the original first. Nobody has to check all the doubts, so never make anything wait for that.
 - `carry.py`: spoil the text of real works that have corrections, letter by letter and with the boxes as they are, read them again, and everything must be where it was; and try a real pair, a bad scan and its copy.
