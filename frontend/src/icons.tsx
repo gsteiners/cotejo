@@ -21,6 +21,7 @@ const PICTURES = {
   board: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8.5h5v3.5H7zM13 14h4v2.5h-4zM12 10h3v4" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   contents: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9.5 4v16" /></>,
+  pages: <path d="M4 3h6.5v8H4zM13.5 3H20v8h-6.5zM4 14h6.5v7H4zM13.5 14H20v7h-6.5z" />,
   beside: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></>,
   fit: <path d="M3 4v16M21 4v16M7 12h10M10 8.5L6.5 12l3.5 3.5M14 8.5l3.5 3.5-3.5 3.5" />,
   comments: <><path d="M3 3.5h12.5v8.5H8.5L5 15v-3H3z" /><path d="M19 8.5h2V17h-2v3l-3.5-3H9.5" /></>,

@@ -975,7 +975,7 @@ export const EN: Record<string, string> = {
   'Entrelinha': 'Line spacing',
   'Largura da coluna': 'Column width',
   'Modo leitura': 'Reading mode',
-  'Recolhe o Sumário e o Painel; ao desligar, voltam como estavam.': 'Collapses the Contents and the Panel; when turned off, they return as they were.',
+  'Recolhe os painéis dos dois lados; ao desligar, voltam como estavam.': 'Collapses the panels of both sides; when turned off, they return as they were.',
 
   // reader/CitationPanel.tsx
   'Corrigir a nota': 'Correct the note',
@@ -1356,7 +1356,7 @@ export const EN: Record<string, string> = {
   'Divisão do documento': 'Split of the document',
 
   // reader/Splitter.tsx
-  'Largura do sumário': 'Width of the contents',
+  'Largura do painel esquerdo': 'Width of the left panel',
   'Largura do painel': 'Width of the panel',
   'Largura da segunda vista': 'Width of the second view',
   'Altura da segunda vista': 'Height of the second view',
@@ -2813,7 +2813,11 @@ export const EN: Record<string, string> = {
   'Voltar à tela anterior (Alt+←)': 'Back to the screen before (Alt+←)',
   'Avançar de novo: {0} (Alt+→)': 'Forward again: {0} (Alt+→)',
   'Avançar (Alt+→)': 'Forward (Alt+→)',
-  'Volta ao ponto de onde você saltou, pelo sumário, pela busca ou por uma nota, e avança de novo': 'Goes back to the place you jumped from, by the outline, the search or a note, and forward again',
+  'Volta ao ponto de onde você saltou, pelo sumário, pelas miniaturas, pela busca ou por uma nota, e avança de novo': 'Goes back to the place you jumped from, by the outline, the thumbnails, the search or a note, and forward again',
+  'Mostra ou recolhe as miniaturas das páginas de um PDF': 'Shows or collapses the thumbnails of the pages of a PDF',
+  'Nas miniaturas, vão à página ao lado ou à de cima ou de baixo. Home e End, à primeira e à última': 'In the thumbnails, go to the page beside, above or below. Home and End, to the first and the last',
+  'As miniaturas das páginas, para achar uma pelo aspecto e ir até ela (tecla P)': 'The thumbnails of the pages, to find one by how it looks and go to it (P key)',
+  '{0}, com destaques': '{0}, with highlights',
   'Mouse parado': 'Mouse at rest',
   'No número de uma nota, mostra o texto dela e o que ela cita. O clique vai até a nota': 'On the number of a note, shows its text and what it cites. A click goes to the note',
 

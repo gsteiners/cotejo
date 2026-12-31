@@ -130,7 +130,7 @@ export function Appearance({ look, onLook, epub, focus, onFocus }: { look: Look;
           {epub && <>{row('font', tr`Fonte`)}{row('leading', tr`Entrelinha`)}{row('width', tr`Largura da coluna`)}</>}
           <label className="flex gap-2 text-xs border-t border-line pt-3">
             <input type="checkbox" role="switch" checked={focus} onChange={onFocus} />
-            <span>{tr`Modo leitura`}<span className="block text-muted">{tr`Recolhe o Sumário e o Painel; ao desligar, voltam como estavam.`}</span></span>
+            <span>{tr`Modo leitura`}<span className="block text-muted">{tr`Recolhe os painéis dos dois lados; ao desligar, voltam como estavam.`}</span></span>
           </label>
         </div>
       )}

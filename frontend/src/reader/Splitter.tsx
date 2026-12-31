@@ -6,7 +6,7 @@ import { tr } from '../lang';
  * `DOCUMENT`, whatever they ask for. The second view of the document takes a share of the first, in percentage, as both change with the window.
  */
 const PANELS = {
-  left: { usual: 240, min: 180, max: 420, key: 'cotejo.painel.esquerdo', label: tr`Largura do sumário` },
+  left: { usual: 240, min: 180, max: 420, key: 'cotejo.painel.esquerdo', label: tr`Largura do painel esquerdo` },
   right: { usual: 368, min: 280, max: 640, key: 'cotejo.painel.direito', label: tr`Largura do painel` },
   beside: { usual: 50, min: 240, max: Infinity, key: 'cotejo.divisao.lado', label: tr`Largura da segunda vista` },
   below: { usual: 50, min: 140, max: Infinity, key: 'cotejo.divisao.embaixo', label: tr`Altura da segunda vista` },

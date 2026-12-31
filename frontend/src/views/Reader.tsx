@@ -30,6 +30,7 @@ import { Peek, usePeek } from '../reader/Peek';
 import { ProfileFields, howItCites } from '../reader/Profile';
 import { NotesPanel, markIn, openAddress, useReadingNote } from '../reader/ReadingNote';
 import { Search } from '../reader/Search';
+import { Thumbs } from '../reader/Thumbs';
 import { Trail } from '../reader/Trail';
 import { Tool } from '../reader/Tool';
 import { Translation } from '../reader/Translation';
@@ -130,6 +131,7 @@ const LAST_COLOR = 'cotejo.cor';
 const DIRECTION = 'cotejo.divisao';
 const COMMENTS = 'cotejo.comentarios';
 const PALE = 'cotejo.apagados';
+const SIDE = 'cotejo.lateral';
 /** What can be done to a passage or to a highlight, while the panel is closed. */
 const BAR = 'absolute bottom-12 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-2 py-1.5 flex flex-wrap justify-center items-center gap-1 w-max max-w-[calc(100%-1rem)]';
 const LINE = <span className="w-px h-5 bg-line mx-1" />;
@@ -239,13 +241,13 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const jump = (p: number, offset: number | null) => setTarget({ place: [p, offset] });
   /** A jump the user asked for, and may want to come back from. */
   const leap = (p: number, offset: number | null) => { takeStep(); jump(p, offset); };
-  /** The step in which the user goes from one answer of the search to another: all of them are one jump, until the page is moved by hand. */
+  /** The step in which the user goes from one answer of the search, or from one thumbnail, to another: all of them are one jump, until the page is moved by hand. */
   const seeking = useRef(0);
   const byHand = () => { seeking.current = 0; };
-  const seek = (r: Range) => {
+  const seek = (p: number, offset: number | null) => {
     if (stepNow() !== seeking.current) takeStep();
     seeking.current = stepNow();
-    jump(...r[0]);
+    jump(p, offset);
   };
 
   /** Going through a list stays in the same step of the browser, but the first of them leaves the place where the reading was. */
@@ -922,6 +924,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     else if (key === 'j') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(1);
     else if (key === 'k') (lone ? stepBare : absent ? stepMissing : marked ? stepMark : step)(-1);
     else if (key === 'i' && !creating && !fresh && shown) toggleCropping();
+    else if (key === 'p' && paged) {
+      const closes = aside && side === 'pages';
+      toggleSide('pages');
+      setTimeout(() => (closes ? view.current?.querySelector<HTMLElement>('[tabindex]') : document.getElementById('miniaturas'))?.focus({ preventScroll: true }), 30);
+    }
     else if (key === 'escape') { if (cropping) setCropping(false); else if (framing !== null) setFraming(null); else if (creating) setCreating(false); else if (fromNote) setFromNote(null); else if (selection) setSelection(null); else if (mode) setMode(null); else if (selected || marked || note || absent || lone) { select(null, 'stay'); setNote(null); } }
     else if (lone && key === 'e') setFromNote(lone.id);
     else if (lone && key === 'x') { if (!lone.is_comment) sayComment(lone, true); }
@@ -951,6 +958,16 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   // ------------------------------------------------------------- the screen
 
   const { aside, panel, focus, setAside, setPanel, toggle, toggleFocus } = usePanelsOpen([...params.keys()].some((k) => k !== 'd' && k !== 'p' && k !== 't'));
+  /** What the left panel shows. An EPUB has no pages to show in small. */
+  const paged = canShow && file.format === 'pdf';
+  const [lastSide, setSide] = useState<'contents' | 'pages'>(() => (localStorage.getItem(SIDE) === 'paginas' ? 'pages' : 'contents'));
+  const side = paged ? lastSide : 'contents';
+  const toggleSide = (to: typeof side) => {
+    if (aside && side === to) return toggle('aside');
+    localStorage.setItem(SIDE, to === 'pages' ? 'paginas' : 'sumario');
+    setSide(to);
+    if (!aside) toggle('aside');
+  };
   const { widths, setWidth, columns, halves } = usePanels();
   const [look, setLook] = useLook();
   // The second view: what it shows, and on which side it was last.
@@ -976,6 +993,12 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   // What is being written, and what went wrong, are only shown in the panel.
   useEffect(() => { if (error || mode || fromNote || creating) setPanel(true); }, [error, mode, fromNote, creating]);
   const [showHighlights, setShowHighlights] = useState(true);
+  /** The colours of the highlights of each page, for the thumbnails. */
+  const colored = useMemo(() => {
+    const pages = new Map<number, string[]>();
+    for (const h of showHighlights ? highlights : []) if (h.document_id === file?.id && !pages.get(h.page_num)?.includes(h.color)) pages.set(h.page_num, [...(pages.get(h.page_num) ?? []), h.color]);
+    return pages;
+  }, [highlights, file?.id, showHighlights]);
   const [rereading, setRereading] = useState(false);
   const doubtful = work.citations.filter(isDoubtful).length;
   const nowhere = work.citations.filter((c) => !c.start_page).length;
@@ -1065,7 +1088,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   return (
     <div className="h-full flex flex-col">
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-line">
-        <IconButton picture="contents" name={tr`Sumário`} hint={tr`Os capítulos, a busca no texto e os filtros das citações`} pressed={aside} onClick={() => toggle('aside')} />
+        <IconButton picture="contents" name={tr`Sumário`} hint={tr`Os capítulos, a busca no texto e os filtros das citações`} pressed={aside && side === 'contents'} onClick={() => toggleSide('contents')} />
+        {paged && <IconButton picture="pages" name={tr`Páginas`} hint={tr`As miniaturas das páginas, para achar uma pelo aspecto e ir até ela (tecla P)`} pressed={aside && side === 'pages'} onClick={() => toggleSide('pages')} />}
         {picker}
         {files.length > 1 && (
           <select className="input max-w-36" aria-label={tr`Arquivo`} value={file?.id} onChange={(e) => go('leitor', work.id, { d: e.target.value })}>
@@ -1102,11 +1126,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         {aside && (
           <div className="flex flex-col min-h-0 min-w-0 max-lg:h-80">
             {shown ? (
-              <Search doc={shown} page={page} onFound={(r) => { setFound(r); if (r) seek(r); }}>
-                <Outline doc={shown} citations={onFile} page={page} onGo={leap} />
+              <Search key={side} doc={shown} page={page} onFound={(r) => { setFound(r); if (r) seek(...r[0]); }}>
+                {side === 'pages' ? <Thumbs key={shown.id} doc={shown} page={page} look={look} marks={colored} onGo={(p) => seek(p, null)} /> : <Outline doc={shown} citations={onFile} page={page} onGo={leap} />}
               </Search>
             ) : <div className="flex-1" />}
-            <div className="border-t border-line p-3 space-y-2">
+            {side === 'contents' && <div className="border-t border-line p-3 space-y-2">
               <input className="input w-full" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Filtrar por autor, obra ou texto`} aria-label={tr`Filtrar`} />
               <select className="input w-full" aria-label={tr`Quais citações`} value={show} onChange={(e) => setShow(e.target.value as Show)}>
                 {(Object.keys(SHOW) as Show[]).map((k) => <option key={k} value={k}>{SHOW[k]} ({counts[k]})</option>)}
@@ -1121,7 +1145,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               )}
               {highlights.length > 0 && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={showHighlights} onChange={(e) => setShowHighlights(e.target.checked)} />{tr`Mostrar meus destaques`}</label>}
               {highlights.some((h) => h.review === 'todo') && <label className="flex gap-2 text-xs text-muted"><input type="checkbox" checked={paler} disabled={!showHighlights} onChange={(e) => { localStorage.setItem(PALE, e.target.checked ? 'sim' : 'nao'); setPaler(e.target.checked); }} />{tr`Mais claros, os que faltam rever`}</label>}
-            </div>
+            </div>}
           </div>
         )}
         {aside && <Splitter side="left" width={widths.left} second={division} onChange={setWidth} />}

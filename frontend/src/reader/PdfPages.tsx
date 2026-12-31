@@ -313,13 +313,13 @@ export function PdfPages(props: ViewProps) {
 }
 
 /** The address of the image of a page when its turn to be drawn comes, and what to call when it came or failed. Until then it is the one of before, at another size. */
-function useDrawn(address: string, turn: Turn): [string | null, (well: boolean) => void] {
+export function useDrawn(address: string, turn: Turn, queue = line): [string | null, (well: boolean) => void] {
   const [drawn, setDrawn] = useState<string | null>(null);
   const asked = useRef<ReturnType<Line['ask']> | null>(null);
   const done = useRef(() => {});
   useEffect(() => {
     if (came.has(address)) return setDrawn(address);
-    const mine = line.ask(turn, (end) => { done.current = end; setDrawn(address); });
+    const mine = queue.ask(turn, (end) => { done.current = end; setDrawn(address); });
     asked.current = mine;
     return () => { asked.current = null; mine.leave(); };
   }, [address]);
