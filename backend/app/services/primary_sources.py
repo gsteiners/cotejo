@@ -9,7 +9,7 @@ Nothing is saved, so a better rule here needs no new reading of the books.
 import re
 from collections import Counter, defaultdict
 from functools import lru_cache
-from typing import Any, Dict, Iterable, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
 
 from app.language import exact, say
 from app.services.names import strip_accents
@@ -342,6 +342,32 @@ def tree(rows: Sequence[Mapping[str, Any]], placed: Optional[Mapping[int, Path]]
 
 def ids_under(node: Mapping[str, Any]) -> List[int]:
     return [*node["ids"], *(i for child in node["children"] for i in ids_under(child))]
+
+
+def places(tree: Sequence[Mapping[str, Any]], vague: bool = True) -> Iterator[Tuple[Mapping[str, Any], str, int]]:
+    """
+    The archives, newspapers and bodies of a `tree`, those in more works first, each followed by the funds and series inside it: the
+    node, the kind it is of, and how deep it is. Boxes and years are only for the tree itself. Without the `vague` ones, what has a
+    name inside them takes their place, as the papers of a family whose archive nobody said.
+    """
+    def inside(node: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+        return [n for n in node["children"] if n["level"] in ("arquivo", "fundo", "série", "título")]
+
+    def named(nodes: Iterable[Mapping[str, Any]]) -> Iterator[Mapping[str, Any]]:
+        for n in nodes:
+            if n["vague"] and not vague:
+                yield from named(inside(n))
+            else:
+                yield n
+
+    def walk(node: Mapping[str, Any], kind: str, depth: int) -> Iterator[Tuple[Mapping[str, Any], str, int]]:
+        yield node, kind, depth
+        for n in named(inside(node)):
+            yield from walk(n, kind, depth + 1)
+
+    found = [(n, kind["label"]) for kind in tree for n in named(kind["children"])]
+    for node, kind in sorted(found, key=lambda f: (-len(f[0]["works"]), -f[0]["count"], f[0]["label"])):
+        yield from walk(node, kind, 0)
 
 
 def institution(path: Path) -> Optional[str]:

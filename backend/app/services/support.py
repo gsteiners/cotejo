@@ -10,13 +10,13 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Sequence, Set, Tuple
+from typing import Any, Dict, List, Sequence, Set
 
 from app.language import exact, say
 from app.services import coded, maps, primary_sources
 from app.services.codebook import listed
 from app.services.dissertation import Chapter, Whole, choices, of_chapters, place, read
-from app.services.groups import groups
+from app.services.groups import divisions, groups
 from app.services.manuscript import Reference, Use, _named, _Shelf
 from app.services.names import strip_accents
 from app.services.pages import pages_of, place_of, printed_pages
@@ -65,25 +65,6 @@ def _shown(chapter: Chapter, use: Use) -> Dict[str, Any]:
     if use.how == "parenthetical" and 0 <= opening and 0 <= closing and closing - opening < 400:
         start, end = opening, closing + 1
     return {"chapter": chapter.key, "page": use.page, **vars(place(p, start, end))}
-
-
-# --------------------------------------------------------------------------- collections
-
-
-def divisions(conn: sqlite3.Connection, works: Set[int]) -> Tuple[List[Dict[str, Any]], str]:
-    """The collections that have others inside, and the one that divides these works best: with most of them in a single one of those."""
-    rows = conn.execute("SELECT key, name, parent_key FROM collections").fetchall()
-    names = {r["key"]: r["name"] for r in rows}
-    parents = {r["parent_key"] for r in rows if r["parent_key"] in names}
-    options = [{"key": "", "name": say("Todas as coleções")}, *({"key": k, "name": names[k]} for k in names if k in parents)]
-    best, most = "", 0
-    for option in options:
-        inside = [g for g in groups(conn, "collection", option["key"], works) if g["key"]]
-        once = Counter(w for g in inside for w in g["works"])
-        alone = sum(n == 1 for n in once.values())
-        if len(inside) > 1 and alone > most:
-            best, most = option["key"], alone
-    return options, best
 
 
 # --------------------------------------------------------------------------- what is asked

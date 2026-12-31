@@ -83,7 +83,10 @@ export async function gather(map: string, title: string, params: URLSearchParams
     await each(LEAST.filter((n) => n <= most || n === LEAST[0]), (n) => keep('coupling', scope, n));
     await each(['collection', 'current'] as const, (by) => keep('groups', { collection, current }, by));
   } else if (map === 'tempo') await keep('ages', scope);
-  else if (map === 'fontes') await keep('sources', scope);
+  else if (map === 'fontes') {
+    await keep('sources', scope);
+    await each(crossed(['work', 'collection', 'current'] as const, [false, true]), ([by, single]) => keep('sourceMatrix', scope, by, single));
+  }
   else if (map === 'apud') await keep('apud', scope);
   else if (map === 'leituras') {
     // The search asks the server; there it is made over all of them.

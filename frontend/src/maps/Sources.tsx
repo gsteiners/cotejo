@@ -4,7 +4,8 @@ import { listed, Row } from '../csv';
 import { tr } from '../lang';
 import { SourceNode, SourcesMap } from '../types';
 import { Empty, Loading, Tabs, useData } from '../ui';
-import { BLUE, Checked, ExportCsv, fullWork, scopeKey, shortWork, SideBySide, times, useMap, useScope } from './shared';
+import { BLUE, Checked, ExportCsv, fullWork, LEVELS, scopeKey, shortWork, SideBySide, times, useMap, useScope } from './shared';
+import { SourceMatrix } from './SourceMatrix';
 
 const CUTS = { '': tr`Todas`, exclusivas: tr`Exclusivas`, compartilhadas: tr`Compartilhadas` };
 type Cut = keyof typeof CUTS;
@@ -67,8 +68,6 @@ const ordered = (nodes: Node[], by: Order): Node[] => {
   return [...most, ...nodes.filter(inSequence)].map((n) => ({ ...n, children: ordered(n.children, by) }));
 };
 
-/** What the server calls each level, as it is shown. */
-const LEVELS: Record<string, string> = { tipo: tr`tipo`, arquivo: tr`arquivo`, fundo: tr`fundo`, 'série': tr`série`, caixa: tr`caixa`, 'título': tr`título`, ano: tr`ano` };
 const COLUMNS = [tr`Tipo`, tr`Arquivo ou título`, tr`Fundo ou subtítulo`, tr`Série`, tr`Caixa ou volume`, tr`Ano`];
 /** A row for each source, with what it is in. The citations of an archive are also those of its boxes: only the last count can be summed, as it leaves out those of the rows inside. */
 function sheetOf(nodes: Node[], names: Map<number, string>): Row[] {
@@ -89,8 +88,17 @@ function sheetOf(nodes: Node[], names: Map<number, string>): Row[] {
   return rows;
 }
 
+const VIEWS = { '': tr`Árvore`, matriz: tr`Matriz` };
+
 /** The primary sources, from the archive down to the box, and which works used each. */
 export function Sources() {
+  const { params, change } = useMap();
+  const table = params.get('ver') === 'matriz';
+  const views = <Tabs value={table ? 'matriz' : ''} options={VIEWS} onChange={(ver) => change({ ver: ver || null, s: null })} />;
+  return table ? <SourceMatrix views={views} /> : <><div className="mb-4">{views}</div><SourceTree /></>;
+}
+
+function SourceTree() {
   const scope = useScope();
   const { data, error } = useData(() => api.sources(scope), [scopeKey(scope)]);
   if (!data) return <Loading error={error} />;

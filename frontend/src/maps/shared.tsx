@@ -45,6 +45,9 @@ export const shortWork = (w: MapWork) => `${surname(w.author) || cut(w.title, 18
 export const fullWork = (w: MapWork) => `${w.author || tr`Sem autor`}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
 export const times = (n: number, one = tr`citação`, many = tr`citações`) => `${n} ${n === 1 ? one : many}`;
 
+/** What the server calls each level of the tree of primary sources, as it is shown. */
+export const LEVELS: Record<string, string> = { tipo: tr`tipo`, arquivo: tr`arquivo`, fundo: tr`fundo`, 'série': tr`série`, caixa: tr`caixa`, 'título': tr`título`, ano: tr`ano` };
+
 /** The state of a map lives in the address, also for the lists of the dissertation. What is chosen in it is not a step for the back button. */
 export function useMap() {
   const { area, id, params } = useRoute();

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Counted, Scope
-from app.services import apud, coded, coupling, crossing, groups, maps, matrix
+from app.services import apud, coded, coupling, crossing, groups, maps, matrix, source_matrix
 from app.services.codebook import listed
 
 router = APIRouter(prefix="/api/maps", tags=["maps"])
@@ -106,6 +106,12 @@ def cross(scope: Scope, kind: Literal["work", "primary"] = "work", q: str = "", 
 @router.get("/sources")
 def sources(scope: Scope) -> Dict[str, Any]:
     return _draw(lambda conn: maps.sources(conn, *scope.of(conn)))
+
+
+@router.get("/source-matrix")
+def sources_across(scope: Scope, by: matrix.By = "work", single: bool = False, whole: Whole = False) -> Dict[str, Any]:
+    """The primary sources in each work, or group of works. `single` also brings those that only one work cites."""
+    return _draw(lambda conn: source_matrix.across(conn, by, single, *scope.of(conn), scope.inside(by), None if whole else source_matrix.MOST))
 
 
 @router.get("/themes")

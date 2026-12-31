@@ -5,8 +5,8 @@ the works of those under it. A work may be in many groups; one that is in none i
 """
 
 import sqlite3
-from collections import defaultdict
-from typing import Any, Dict, List, Literal, Optional, Set
+from collections import Counter, defaultdict
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 from app.language import say
 from app.services.codebook import order
@@ -47,3 +47,34 @@ def groups(conn: sqlite3.Connection, by: By, inside: str = "", only: Optional[Se
     if left := every - {w for g in found for w in g["works"]}:
         found.append({"key": "", "label": say("Só em {}", names[inside]) if inside else say(NONE[by]), "works": sorted(left), "more": False})
     return found
+
+
+def divisions(conn: sqlite3.Connection, works: Set[int], inside: str = "") -> Tuple[List[Dict[str, Any]], str]:
+    """
+    The collections that have others inside, and the one that divides these works best: with most of them in a single one of those.
+    With `inside`, only that one and those under it are tried, and it is the answer when none divides them.
+    """
+    rows = conn.execute("SELECT key, name, parent_key FROM collections").fetchall()
+    names, above = {r["key"]: r["name"] for r in rows}, {r["key"]: r["parent_key"] for r in rows}
+
+    def under(key: str) -> bool:
+        seen: Set[str] = set()
+        while key in names and key not in seen:
+            if key == inside:
+                return True
+            seen.add(key)
+            key = above[key]
+        return False
+
+    parents = {parent for parent in above.values() if parent in names}
+    options = [{"key": k, "name": names[k]} for k in sorted(names, key=lambda k: k != inside) if k in parents and (not inside or under(k))]
+    if not inside:
+        options.insert(0, {"key": "", "name": say("Todas as coleções")})
+    best, most = inside, 0
+    for option in options:
+        found = [g for g in groups(conn, "collection", option["key"], works) if g["key"]]
+        once = Counter(w for g in found for w in g["works"])
+        alone = sum(n == 1 for n in once.values())
+        if len(found) > 1 and alone > most:
+            best, most = option["key"], alone
+    return options, best

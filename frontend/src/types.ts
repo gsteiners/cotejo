@@ -1393,6 +1393,35 @@ export interface SourcesMap {
   total: number;
 }
 
+/** A row counts also what is in those inside it, which come after it with more `depth`; its key is that of the tree. */
+export interface SourceRow {
+  key: string;
+  label: string;
+  kind: string;
+  level: string;
+  depth: number;
+  works: number;
+  count: number;
+  /** `share` is of all the citations of primary sources of the column. */
+  cells: { column: number; ids: number[]; share: number }[];
+}
+export interface SourceMatrix {
+  reviewed: Reviewed;
+  works: MapWork[];
+  /** Of how many works with citations these are. */
+  read: number;
+  citations: number;
+  /** The citations in no row, as nothing in their references has a name. */
+  vague: number;
+  /** The collection whose parts are the columns; empty for the first ones. */
+  level: string;
+  columns: (WorkGroup & { count: number })[];
+  /** How many sources there are, without those inside others, and how many at least two works cite. */
+  total: number;
+  shared: number;
+  rows: SourceRow[];
+}
+
 /** A work that others cite, whether or not it is in the library. */
 export interface CitedWork {
   key: string;

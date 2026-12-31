@@ -325,7 +325,7 @@ ENGLISH: Dict[str, str] = {
     "Sem autor indicado": "No author given",
     "Sem coleção": "No collection",
     "Sem corrente": "No current",
-    "Só em {}": "Only in {}",
+    "Só em {}": "Only in {}", "Fora de {}": "Outside {}",
     "fundo": "fonds", "série": "series", "título": "title",
 
     # primary sources, where the program gathers them; the names of the archives stay as they are
