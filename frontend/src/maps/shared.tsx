@@ -155,6 +155,9 @@ export const scopeKey = (s: Scope) => [s.collection, s.current, s.year_from, s.y
 const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: number }[] => nodes.flatMap((node) => [{ node, level }, ...flat(node.children, level + 1)]);
 const indent = (level: number) => '\u00a0\u00a0\u00a0'.repeat(level);
 
+/** The currents, for a `<select>`. */
+export const currentOptions = (currents: CurrentNode[]) => flat(currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>);
+
 /** The collections, for a `<select>`. */
 export function CollectionOptions() {
   const { collections } = useShared();
@@ -220,7 +223,8 @@ export function CitationFilters() {
 /** `citations` is false where highlights are counted: nothing is asked of the citations, and the codes are chosen in another way. */
 export function Filters({ citations = true }: { citations?: boolean }) {
   const { params, change } = useMap();
-  const { data } = useData(api.mapFilters, []);
+  // A current that was made, here or in another window, is told by `refresh`, which brings the authors again.
+  const { data } = useData(api.mapFilters, [useShared().authors]);
   if (!data) return null;
   const keys = citations ? SCOPED : SCOPED.filter((k) => !CITATION_PARAMS.includes(k));
   const on = keys.some((k) => params.get(k));
@@ -235,7 +239,7 @@ export function Filters({ citations = true }: { citations?: boolean }) {
       {data.currents.length > 0 && (
         <select className="input max-w-64" aria-label={tr`Corrente dos autores`} value={params.get('corrente') ?? ''} onChange={(e) => set('corrente', e.target.value)}>
           <option value="">{tr`Todas as correntes`}</option>
-          {flat(data.currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>)}
+          {currentOptions(data.currents)}
         </select>
       )}
       {citations && <CitationFilters />}

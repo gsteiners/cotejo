@@ -66,10 +66,9 @@ def across(conn: sqlite3.Connection, by: By = "work", single: bool = False, only
             here[citing[i]].append(i)
         cells = [{"column": n, "ids": found, "share": round(len(found) / c["count"], 4)} for n, c in enumerate(columns) if (found := [i for w in c["works"] for i in here.get(w, ())])]
         rows.append({"key": node["key"], "label": node["label"], "kind": kind, "level": node["level"], "depth": depth, "works": len(node["works"]), "count": node["count"], "cells": cells})
-    read = conn.execute(f"SELECT COUNT(DISTINCT ce.citing_work_id) FROM citation_events ce WHERE {maps.IN_SCOPE}", maps.limits(only)).fetchone()[0]
     top = [node for node, _, depth, _ in places if not depth]
     return {
-        "works": works, "read": read,
+        "works": works, "read": maps.read(conn, only),
         "citations": drawn["total"], "vague": drawn["total"] - sum(n["count"] for n in top),
         "level": level, "columns": columns,
         "total": len(top), "shared": sum(len(n["works"]) > 1 for n in top), "rows": rows,

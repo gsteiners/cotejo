@@ -87,6 +87,7 @@ export async function gather(map: string, title: string, params: URLSearchParams
     await keep('sources', scope);
     await each(crossed(['work', 'collection', 'current'] as const, [false, true]), ([by, single]) => keep('sourceMatrix', scope, by, single));
   }
+  else if (map === 'cocitados') await each(['author', 'work'] as const, (by) => keep('citedTogether', scope, by));
   else if (map === 'apud') await keep('apud', scope);
   else if (map === 'leituras') {
     // The search asks the server; there it is made over all of them.
@@ -217,10 +218,12 @@ export async function gather(map: string, title: string, params: URLSearchParams
     }
   }
   if (!texts) about.push(tr`sem os trechos`);
+  // Who was marked for a current is of the user, and there nobody can be marked.
+  const { marcados, ...shown } = Object.fromEntries(params);
 
   return {
     map, title, about, answers, figures, pictures, works: byYear, passages: ordered([...passages.values()]), marks: ordered(marks),
-    params: new URLSearchParams({ ...Object.fromEntries(params), colecao: collection || WHOLE }).toString(),
+    params: new URLSearchParams({ ...shown, colecao: collection || WHOLE }).toString(),
     at: new Date().toLocaleDateString(LOCALE),
     // The notes on the codes are of the user, and no map shows them but in passing.
     codes: codes && { codes: codes.codes.map((c) => ({ ...c, memo: '' })), pinned: [], recent: [], undoable: null, synced: true, key: '' },

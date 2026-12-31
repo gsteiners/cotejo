@@ -764,8 +764,8 @@ export interface CurrentsCrossed {
     sides: { name: string; sources: { key: string; title: string; year: number; ids: number[] }[] }[][];
     /** Whether the author of the work is in each of them. */
     wrote: boolean[];
-    /** The pages, or the notes, that cite both. */
-    near: { places: number; ids: number[] };
+    /** The pages, or the notes, that cite both, and in how many of them one note does. */
+    near: { places: number; same_note: number; ids: number[] };
   })[];
   reviewed: Reviewed;
 }
@@ -1350,6 +1350,21 @@ export interface CrossReadings {
   total: number;
   /** `inner` counts what several works share inside it, in an archive; `citing` are the ids of the works. */
   sources: { key: string; author: string; title: string; year: number; works: number; citing: number[]; ids: number[]; inner: number }[];
+  works: MapWork[];
+  reviewed: Reviewed;
+}
+
+/** Who, or what, is cited in the same notes. `cited` has only those of the pairs that came. */
+export interface CitedTogether {
+  /** How many works have citations, how many of them have a pair, how many pairs there are, and how many are in two works or more. */
+  read: number;
+  joining: number;
+  total: number;
+  shared: number;
+  /** An author has no title. `works` are those of other authors that cite it, alone or not. */
+  cited: { key: string; author: string; title: string; year: number; works: number }[];
+  /** `a` and `b` are positions in `cited`; `citing`, the ids of the works; `places`, in how many notes or pages. */
+  pairs: { a: number; b: number; citing: number[]; places: number; ids: number[] }[];
   works: MapWork[];
   reviewed: Reviewed;
 }

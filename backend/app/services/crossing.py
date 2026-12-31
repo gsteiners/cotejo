@@ -28,7 +28,7 @@ class _Cited:
             self.wrote[r["work_id"]].append((r["thinker_id"], r["author_name"]))
         self.rows = conn.execute(
             f"""SELECT ce.id, ce.citing_work_id AS work, ce.cited_work_id, ce.cited_thinker_id, ce.cited_author_name AS author, ce.cited_title AS title, ce.cited_year AS year,
-                       ce.note_id, ce.page_num, {maps.CITED} AS cited, COALESCE(d.format, 'pdf') AS format
+                       ce.note_id, ce.document_id, ce.page_num, ce.printed_page, {maps.CITED} AS cited, COALESCE(d.format, 'pdf') AS format
                 FROM citation_events ce LEFT JOIN documents d ON d.id = ce.document_id
                 WHERE ce.cited_kind = 'work' AND ce.where_loc != 'reference_list' AND {maps.IN_SCOPE} ORDER BY ce.id""",
             maps.limits(only, events),
@@ -57,9 +57,9 @@ class _Cited:
         own = {w for w in {r["work"] for r in found.values()} if self.is_by(w, member)}
         return [found[i] for i in sorted(found) if found[i]["work"] not in own]
 
-    def people(self, surnames: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
-        """The authors cited, each under the name most works use."""
-        people = []
+    def authors(self, surnames: Optional[Iterable[str]] = None) -> List[Tuple[str, List[sqlite3.Row]]]:
+        """The authors cited, each under the name most works use, with the citations by other people."""
+        found = []
         for surname in self.by_name if surnames is None else surnames:
             if not surname:
                 continue
@@ -71,10 +71,12 @@ class _Cited:
                 else:
                     groups.append((name, list(rows)))
             for name, rows in groups:
-                member = {"id": None, "name": name}
-                by_others = [r for r in rows if not self.is_by(r["work"], member)]
-                people.append({"name": name, "works": {r["work"] for r in by_others}, "citations": len(by_others)})
-        return people
+                own = {w for w in {r["work"] for r in rows} if self.is_by(w, {"id": None, "name": name})}
+                found.append((name, [r for r in rows if r["work"] not in own]))
+        return found
+
+    def people(self, surnames: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
+        return [{"name": name, "works": {r["work"] for r in rows}, "citations": len(rows)} for name, rows in self.authors(surnames)]
 
 
 def detail(conn: sqlite3.Connection, school_id: int) -> Dict[str, Any]:
@@ -139,7 +141,8 @@ def cross(conn: sqlite3.Connection, a: int, b: int, only: Optional[Set[int]] = N
     """
     Which works cite authors of two currents, the ones that read most of both first, and those that cite a single one. `sides` has
     whom each work cites of the first and of the second, and `wrote` whether its own author is in them. `near` are the places
-    where a work brings the two together: the same page or, in an EPUB, where a "page" is a chapter, the same note.
+    where a work brings the two together: the same page or, in an EPUB, where a "page" is a chapter, the same note. Many authors go on
+    from one to the other in notes that follow, so a page counts, and `same_note` says in how many of them one note has both.
     An author who is in both currents would make every work cite both, and stays out.
     """
     names = [named(conn, i)["name"] for i in (a, b)]
@@ -152,6 +155,7 @@ def cross(conn: sqlite3.Connection, a: int, b: int, only: Optional[Set[int]] = N
     sides: Dict[int, Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]] = defaultdict(lambda: ([], []))
     places: Dict[int, Dict[int, Tuple[Set[int], Set[int]]]] = defaultdict(lambda: defaultdict(lambda: (set(), set())))
     uncited: List[List[str]] = [[], []]
+    notes = {r["id"]: r["note_id"] for r in cited.rows if r["note_id"]}
     for side, group in enumerate(groups):
         for m in group.values():
             by_work: Dict[int, Dict[str, Dict[str, Any]]] = defaultdict(dict)
@@ -169,10 +173,13 @@ def cross(conn: sqlite3.Connection, a: int, b: int, only: Optional[Set[int]] = N
     for w in maps._works(conn, sides):
         for people_cited in sides[w["id"]]:
             people_cited.sort(key=lambda p: (-sum(len(s["ids"]) for s in p["sources"]), p["name"]))
-        meet = [x | y for x, y in places[w["id"]].values() if x and y]
+        meet = [(x, y) for x, y in places[w["id"]].values() if x and y]
         works.append({
             **w, "sides": list(sides[w["id"]]), "wrote": [any(cited.is_by(w["id"], m) for m in g.values()) for g in groups],
-            "near": {"places": len(meet), "ids": sorted(set().union(*meet))},
+            "near": {
+                "places": len(meet), "same_note": sum(bool({notes.get(i) for i in x} & {notes[i] for i in y if i in notes}) for x, y in meet),
+                "ids": sorted({i for x, y in meet for i in x | y}),
+            },
         })
 
     def order(w: Dict[str, Any]) -> Tuple[int, ...]:

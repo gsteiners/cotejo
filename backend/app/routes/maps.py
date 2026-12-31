@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Counted, Scope
-from app.services import apud, coded, coupling, crossing, groups, maps, matrix, source_matrix
+from app.services import apud, cocitation, coded, coupling, crossing, groups, maps, matrix, source_matrix
 from app.services.codebook import listed
 
 router = APIRouter(prefix="/api/maps", tags=["maps"])
@@ -130,6 +130,12 @@ def codes_across(scope: Scope, by: matrix.By = "work", each: bool = False) -> Di
 def codes_together(scope: Scope, near: Literal["highlight", "page"] = "highlight", each: bool = False) -> Dict[str, Any]:
     """Which codes are in the same highlights, or on the same pages. Codes choose the rows and are not crossed."""
     return _answer(lambda conn: matrix.together(conn, listed(scope.code), each, near, scope.works(conn)))
+
+
+@router.get("/cocitation")
+def cited_together(scope: Scope, by: cocitation.By = "author", whole: Whole = False) -> Dict[str, Any]:
+    """Which authors, or works, are cited in the same notes, or on the same pages."""
+    return _draw(lambda conn: cocitation.together(conn, by, *scope.of(conn), None if whole else cocitation.MOST))
 
 
 @router.get("/apud")

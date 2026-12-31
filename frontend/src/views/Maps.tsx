@@ -11,6 +11,7 @@ import { tr, trn } from '../lang';
 import { Ages } from '../maps/Ages';
 import { Apud } from '../maps/Apud';
 import { BookMap } from '../maps/BookMap';
+import { CitedTogether } from '../maps/CitedTogether';
 import { CodeMatrix } from '../maps/CodeMatrix';
 import { CodesTogether } from '../maps/CodesTogether';
 import { CrossReadings } from '../maps/CrossReadings';
@@ -27,7 +28,7 @@ import { SaveHtml } from '../saved/SaveHtml';
 import { DEPTHS, Scope, UniverseNode } from '../types';
 import { Empty, Loading, Stance, useData } from '../ui';
 
-const LIBRARY = { rede: tr`Rede do acervo`, tempo: tr`Linha do tempo`, leituras: tr`Leituras cruzadas`, fontes: tr`Fontes primárias`, apud: tr`Citações apud`, vocabulario: tr`Vocabulário e lugares` };
+const LIBRARY = { rede: tr`Rede do acervo`, tempo: tr`Linha do tempo`, leituras: tr`Leituras cruzadas`, fontes: tr`Fontes primárias`, cocitados: tr`Citados juntos`, apud: tr`Citações apud`, vocabulario: tr`Vocabulário e lugares` };
 const CODES = { temas: tr`Temas e citações`, matriz: tr`Códigos por obra`, juntos: tr`Códigos juntos` };
 const BOOK = { livro: tr`Mapa do livro`, foco: tr`Citação em foco` };
 const AUTHORS = { citados: tr`Quem cita quem`, comparar: tr`Comparar dois`, correntes: tr`Correntes`, cruzar: tr`Cruzar correntes` };
@@ -78,7 +79,7 @@ export function Maps() {
 /** A map without what is around it, which is also what a page taken away has (`saved/`). */
 export const OneMap = ({ map }: { map: string }) => (
   map === 'matriz' ? <CodeMatrix /> : map === 'juntos' ? <CodesTogether /> : map === WORDS ? <Vocabulary />
-    : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
+    : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'cocitados' ? <CitedTogether /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
       : map === 'livro' ? <BookMap /> : map === 'foco' ? <Focus /> : <OfAuthors map={map} />
 );
 

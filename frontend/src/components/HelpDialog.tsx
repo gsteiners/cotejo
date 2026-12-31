@@ -177,6 +177,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['Tab | Enter', tr`Anda pelos itens do desenho e escolhe um`],
       ['Enter', tr`Na busca da Rede do acervo, escolhe a primeira obra encontrada`],
       ['▸', tr`Na matriz das Fontes primárias, abre os fundos e as séries de um arquivo. O número é o de citações, e a cor, a parte que elas são das fontes da coluna`],
+      ['☐', tr`Em Citados juntos, marca os autores do par, para criar uma corrente com eles ou pô-los em uma que já existe. No desenho, clique no círculo de um autor para marcar só ele`],
       [tr`Roda do mouse`, tr`Em Quem cita quem, aproxima ou afasta. Arrastar move o desenho`],
     ],
   },

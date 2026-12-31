@@ -222,6 +222,29 @@ class TestCurrents(TiesCase):
         self.assertEqual([w["id"] for w in self.cross("&year_from=2011")["works"]], [CAMARIM])
         get(f"/currents?a={self.stage}&b=999", status=404)
 
+    def test_places_in_one_note(self):
+        with db.db_session() as conn:
+            document = db.insert_row(conn, "documents", {"work_id": CAMARIM, "format": "pdf", "source": "upload", "path": ""})
+            notes = [db.insert_row(conn, "notes", {"document_id": document, "number": str(n), "text": ""}) for n in range(1, 5)]
+        self.addCleanup(self.drop, document)
+        both = ("Robert Darnton", "Os livros"), ("Philippe Aubert", "História social da festa")
+        ids = {}
+        for page, of in ((60, (notes[0], notes[0])), (61, (notes[1], notes[2])), (62, (None, None)), (63, (notes[3], None))):
+            ids[page] = [self.cite(CAMARIM, *who, page_num=page, note_id=note, document_id=document) for who, note in zip(both, of)]
+        self.put(self.stage, "Robert Darnton")
+        self.put(self.child, "Philippe Aubert")
+        near = next(w["near"] for w in self.cross()["works"] if w["id"] == CAMARIM)
+        self.assertEqual(near, {"places": 4, "same_note": 1, "ids": sorted(sum(ids.values(), []))}, "neither two notes of a page nor the text are one note")
+        with db.db_session() as conn:
+            conn.execute("UPDATE documents SET format = 'epub' WHERE id = ?", (document,))
+        near = next(w["near"] for w in self.cross()["works"] if w["id"] == CAMARIM)
+        self.assertEqual(near, {"places": 1, "same_note": 1, "ids": ids[60]}, "there a page is a chapter")
+
+    def drop(self, document):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM citation_events WHERE document_id = ?", (document,))
+            conn.execute("DELETE FROM documents WHERE id = ?", (document,))
+
     def test_who_is_in_both_tells_nothing(self):
         self.put(self.stage, "E. P. Thompson")
         self.put(self.child, "E. P. Thompson", "Philippe Aubert")

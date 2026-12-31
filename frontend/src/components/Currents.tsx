@@ -1,8 +1,10 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useShared } from '../App';
 import { tr } from '../lang';
 import { times } from '../maps/shared';
 import { go, href, useRoute } from '../route';
+import { announce } from '../sync';
 import { CitedPerson, CurrentDetail, CurrentNode, yearLabel } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
 
@@ -10,7 +12,9 @@ import { ErrorNote, Loading, useAction, useData } from '../ui';
 export function Currents() {
   const { params } = useRoute();
   const selected = Number(params.get('corrente')) || null;
-  const { data, error, reload } = useData(api.currents, []);
+  const { authors } = useShared(); // new when another window changed a current
+  const { data, error, reload } = useData(api.currents, [authors]);
+  const changed = async () => { announce({ what: 'currents' }); await reload(); };
   const action = useAction();
   if (!data) return <Loading error={error} />;
 
@@ -21,7 +25,7 @@ export function Currents() {
     action.run(async () => {
       const c = await api.createCurrent({ name: String(f.get('name')), parent_id: Number(f.get('parent')) || null });
       form.reset();
-      await reload();
+      await changed();
       go('mapas', 'correntes', { corrente: c.id });
     });
   };
@@ -53,13 +57,13 @@ export function Currents() {
         </form>
         {all.length > 1 && <p className="mt-4 pt-3 border-t border-line"><a className="link" href={href('mapas', 'cruzar', { ca: selected })}>{tr`Cruzar duas correntes`}</a></p>}
       </section>
-      {selected && <Detail key={selected} id={selected} onChange={reload} />}
+      {selected && <Detail key={selected} id={selected} onChange={changed} />}
     </div>
   );
 }
 
 function Detail({ id, onChange }: { id: number; onChange: () => Promise<void> }) {
-  const { data: c, error: loadError, set } = useData(() => api.current(id), [id]);
+  const { data: c, error: loadError, set } = useData(() => api.current(id), [id, useShared().authors]);
   const { error, run } = useAction();
   if (!c) return <Loading error={loadError} />;
   const apply = (work: Promise<CurrentDetail>) => run(async () => { set(await work); await onChange(); });
