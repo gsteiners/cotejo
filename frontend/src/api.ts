@@ -3,7 +3,7 @@ import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
 import type {
-  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -204,6 +204,7 @@ export const api = {
   applyMaxqda: (id: number, project: string, in_place: boolean) => call<MaxqdaApplied>(`/api/maxqda/${id}/apply`, 'POST', { project, in_place }),
   mostCited: (q: string) => call<{ total: number; sources: CitedSummary[] }>(`/api/cited?${query({ q })}`),
   /** By any of its citations. */
+  citedPlace: (event: number) => call<CitedPlace>(`/api/citations/${event}/place`),
   citedWork: (event: number) => call<CitedDetail>(`/api/cited/${event}`),
   correctEverywhere: (ids: number[], cited: Partial<Cited>) => call<{ edit_id: number; citations: number; works: number; example: number }>('/api/cited', 'POST', { ids, ...cited }),
   undoCorrection: (id: number) => call<Correction>(`/api/corrections/${id}/undo`, 'POST'),
@@ -286,7 +287,9 @@ export const api = {
   addHighlights: (id: number, ids: number[], side: Side, origin: string) => call<{ hypothesis: Hypothesis; added: string[]; already: number }>(`/api/hypotheses/${id}/highlights`, 'POST', { ids, side, origin }),
   removeHighlights: (id: number, highlights: string[]) => call<Hypothesis>(`/api/hypotheses/${id}/highlights/remove`, 'POST', { highlights }),
 
-  ask: (kind: AskKind, text: string, collection: string, on: (ev: StreamEvent) => void, signal: AbortSignal) => stream('/api/ask/stream', { kind, text, collection }, on, signal),
+  ask: (kind: AskKind, text: string, where: { collection: string } & Partial<ClaimOf>, on: (ev: StreamEvent) => void, signal: AbortSignal) => stream('/api/ask/stream', { kind, text, ...where }, on, signal),
+  /** The authors, and the works of one of them or of all. */
+  claimChoices: (author: string) => call<ClaimChoices>(`/api/ask/choices?${new URLSearchParams({ author })}`),
   askHistory: () => call<(Answer & { id: number; role: string })[]>('/api/ask/history'),
   clearAskHistory: () => call('/api/ask/history', 'DELETE'),
 

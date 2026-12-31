@@ -5,23 +5,23 @@ import { tr } from '../lang';
 import { FocusNote } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
 import { href } from '../route';
-import { Answer, AskKind, pageLabel, yearLabel } from '../types';
+import { Answer, AskKind, ClaimOf, pageLabel, yearLabel } from '../types';
 import { ErrorNote, Markdown } from '../ui';
 import { EvidenceButton } from './Evidence';
 
-/** Looks only in the collection in focus, which `<AskWhere>` tells. */
+/** Looks only in the collection in focus, which `<AskWhere>` tells, or in what was chosen (`of`). */
 export function useAsk() {
   const { focus } = useShared();
   const [state, setState] = useState<{ status: string; draft: string; answer: Answer | null; error: string }>({ status: '', draft: '', answer: null, error: '' });
   const abort = useRef<AbortController>(null);
   useEffect(() => () => abort.current?.abort(), []);
 
-  const ask = async (kind: AskKind, text: string) => {
+  const ask = async (kind: AskKind, text: string, of?: ClaimOf) => {
     abort.current?.abort();
     const mine = (abort.current = new AbortController());
     setState({ status: tr`Buscando…`, draft: '', answer: null, error: '' });
     try {
-      await api.ask(kind, text, focus?.key ?? '', (ev) => {
+      await api.ask(kind, text, { collection: focus?.key ?? '', ...of }, (ev) => {
         if (mine.signal.aborted) return;
         setState((s) => {
           if (ev.type === 'step') return { ...s, status: `${ev.title}: ${ev.detail}`, error: ev.status === 'error' ? ev.detail! : s.error };
@@ -54,16 +54,26 @@ export function AskStatus({ status, draft, error, stop }: Pick<ReturnType<typeof
   );
 }
 
-export function AnswerView({ answer, actions }: { answer: Answer; actions?: (event: number) => ReactNode }) {
-  const { text, model_used, passages, works, collection } = answer;
+export function AnswerView({ answer, actions, claim }: { answer: Answer; actions?: (event: number) => ReactNode; /** What was asked about, to be read beside the page that was named. */ claim?: string }) {
+  const { text, model_used, passages, works, collection, only, remarks } = answer;
+  const named = passages.filter((p) => p.indicated).length;
   // Works already represented by a passage would only repeat it.
   const others = (works ?? []).filter((w) => !passages.some((p) => p.work_id === w.work_id));
   return (
     <div>
       {collection && <p className="text-xs text-muted mb-3">{tr`Só nas obras da coleção ${collection}.`}</p>}
+      {only && <p className="text-xs text-muted mb-3">{tr`Só em ${only}.`}</p>}
+      {remarks?.map((r) => <p key={r} className="mb-3">{r}</p>)}
       {text && <div className="card p-4 mb-4"><Markdown>{text}</Markdown><p className="text-muted text-xs mt-3">{tr`${model_used}. Os números remetem aos trechos abaixo.`}</p></div>}
-      {!passages.length && !others.length && <p className="text-muted">{tr`Nada ${collection ? tr`nesta coleção` : tr`no acervo`} usa essas palavras. Tente outras, ou no idioma da obra.`}</p>}
-      {passages.map((p, i) => <Passage key={i} p={p} number={i + 1} actions={actions} />)}
+      {!passages.length && !others.length && <p className="text-muted">{tr`Nada ${only ? tr`nas obras escolhidas` : collection ? tr`nesta coleção` : tr`no acervo`} usa essas palavras. Tente outras, ou no idioma da obra.`}</p>}
+      {named > 0 && (
+        <div className={claim ? 'grid md:grid-cols-2 gap-x-6 items-start mb-4' : 'mb-4'}>
+          {claim && <section className="md:sticky md:top-4 border-t border-line py-3"><h3 className="text-xs text-muted mb-1.5">{tr`Sua afirmação`}</h3><p className="quote whitespace-pre-line">{claim}</p></section>}
+          <div>{passages.slice(0, named).map((p, i) => <Passage key={i} p={p} number={i + 1} />)}</div>
+        </div>
+      )}
+      {named > 0 && passages.length > named && <h3 className="font-semibold mb-2">{tr`Outros trechos que tratam dela`}</h3>}
+      {passages.slice(named).map((p, i) => <Passage key={i} p={p} number={named + i + 1} actions={actions} />)}
       {others.length > 0 && (
         <section className="mt-5">
           <h3 className="font-semibold mb-2">{tr`Outras obras que usam essas palavras`}</h3>

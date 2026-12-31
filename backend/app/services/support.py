@@ -19,7 +19,8 @@ from app.services.dissertation import Chapter, Whole, choices, of_chapters, plac
 from app.services.groups import groups
 from app.services.manuscript import Reference, Use, _named, _Shelf
 from app.services.names import strip_accents
-from app.services.quotes import WORD_RE, pages_of
+from app.services.pages import pages_of, place_of, printed_pages
+from app.services.quotes import WORD_RE
 
 LEAN = 5  # citations a section must have for its weight on one work to say something
 ARCHIVES = "fontes"  # the group of what is cited straight from an archive or a newspaper
@@ -66,18 +67,6 @@ def _shown(chapter: Chapter, use: Use) -> Dict[str, Any]:
     return {"chapter": chapter.key, "page": use.page, **vars(place(p, start, end))}
 
 
-def _numbers(conn: sqlite3.Connection, work_id: int) -> Dict[str, int]:
-    """Where each printed page is in the PDF the Reader opens for a work. An EPUB prints none: what is there may be a chapter."""
-    found: Dict[str, int] = {}
-    for r in conn.execute(
-        """SELECT p.page_num, p.printed_page FROM pages p JOIN documents d ON d.id = p.document_id
-           WHERE d.work_id = ? AND d.is_main = 1 AND d.format = 'pdf' AND p.printed_page != '' ORDER BY p.page_num""", (work_id,)
-    ):
-        for n in pages_of(r["printed_page"]):  # two of them, in a scan of an open book
-            found.setdefault(n, r["page_num"])
-    return found
-
-
 # --------------------------------------------------------------------------- collections
 
 
@@ -122,9 +111,9 @@ def support(conn: sqlite3.Connection) -> Dict[str, Any]:
         sections += _sections(c, here)
     for use_row in rows.values():
         use_row["citations"] = sum(use_row["counts"].values())
-        numbers = _numbers(conn, use_row["work_id"]) if use_row["work_id"] else {}
+        printed = printed_pages(conn, use_row["work_id"]) if use_row["work_id"] else {}
         for p in use_row["places"]:
-            p["page_num"] = next((numbers[n] for n in pages_of(p["page"]) if n in numbers), 0)
+            p["page_num"] = place_of(printed, p["page"])
 
     works = {r["work_id"] for r in rows.values() if r["work_id"]}
     options, best = divisions(conn, works)

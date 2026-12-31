@@ -1,13 +1,14 @@
 """What serves the dissertation: the bridge, the gaps, the excerpts, ABNT, quotations and the review of a chapter."""
 
 import io
+import json
 import unittest
 import zipfile
 
 from app import db
-from app.services import abnt, bridge, docx, excerpts, manuscript, quotes
+from app.services import abnt, bridge, cited_place, docx, excerpts, manuscript, quotes
 from app.services.abnt import Record, person
-from app.services.pages import Page
+from app.services.pages import Page, place_of
 from tests import corpus, files
 from tests.corpus import CAMARIM, PALCO, TEATROS
 from tests.test_api import client, sse
@@ -248,6 +249,73 @@ class TestReview(unittest.TestCase):
         self.assertNotIn("LIMA", " ".join(self.titles(found, "not_cited")))
         self.assertEqual(self.titles(found, "no_page", "no_source"), [])
 
+    QUOTE = "“os maestros ensaiavam cedo e raramente voltavam para casa”"
+
+    def page(self, text, *notes):
+        """The page the Reviewer takes from what is cited after a quotation, or None when it says that there is none."""
+        found = self.review(f"Um texto {self.QUOTE}{text}", notes=notes)
+        self.assertEqual(len(found["quotes"]), 1, (text, notes))
+        warned = bool(self.titles(found, "no_page"))
+        said = found["quotes"][0]["cited_page"]
+        self.assertEqual(warned, not said, (text, notes, said))
+        return said or None
+
+    def test_the_page_in_a_note(self):
+        for note, page in {
+            "Rocha, Os maestros do palco, p. 45.": "45", "Rocha, Os maestros do palco, p.45.": "45", "Rocha, Os maestros do palco, pp. 45-47.": "45-47", "Rocha, Os maestros do palco, 45-7.": "45-7",
+            "Rocha, Os maestros do palco, fl. 34v.": "34v", "Rocha, Os maestros do palco, pp. 103ss.": "103ss", "Rocha, Os maestros do palco, p. 59L.": "59L", "Rocha, Os maestros do palco, p. C7.": "C7",
+            "Rocha, Os maestros do palco, cap. 3.": "cap. 3", "Rocha, Os maestros do palco, cap. 3, p. 45.": "45", "Rocha, Os maestros do palco, p. xii.": "xii", "Rocha, Os maestros do palco, 1024.": "1024",
+            "Rocha, 2001, 112.": "112", "ROCHA, Elisa. Os maestros do palco. Rio de Janeiro: Vozes, 2001, p. 1865.": "1865", "Rocha, Os maestros do palco, v. 2, p. 45.": "45",
+            "MARX, Karl. O capital. São Paulo: Boitempo, 2013, p. 88.": "88", "LEAL, Rui. Os capitães do palco. Rio de Janeiro: Vozes, 1998, p. 12.": "12", "PINTO, Ana. O palco vazio. Rio de Janeiro: Vozes, 1998, p. 214.": "214",
+            "PICCOLO, Ana. O palco vazio. Rio de Janeiro: Vozes, 1998, p. 7.": "7", "CHUDACOFF, Howard. Children at Play. New York: NYU Press, 2007, p. 15.": "15",
+        }.items():
+            self.assertEqual(self.page(".^1^", note), page, note)
+
+    def test_a_note_without_a_page(self):
+        for note in (
+            "Rocha, 2001.", "Rocha, 2001", "SOUZA, 2004.", "ROCHA, Elisa. Os maestros do palco. Rio de Janeiro: Vozes, 2001.", "MARX, Karl. O capital. São Paulo: Boitempo, 2013.",
+            "LEAL, Rui. Os capitães do palco. Rio de Janeiro: Vozes, 1998.", "PINTO, Ana. O palco vazio. Rio de Janeiro: Vozes, 1998.", "CHUDACOFF, Howard. Children at Play. New York: NYU Press, 2007.",
+            "Rocha, Os maestros do palco, 1864-1924.", "Rocha, Os maestros do palco, v. 2.",
+        ):
+            self.assertIsNone(self.page(".^1^", note), note)
+
+    def test_the_page_in_the_text(self):
+        for cited, page in {
+            "(Rocha, 2001)": None, "(Rocha, 2001, p. 45)": "p. 45", "(Rocha, 2001: 45)": "45", "(Rocha, 2001a, p. 45-47)": "p. 45-47", "(Rocha, 2001, cap. 3)": "cap. 3", "(Rocha, 2001; Melo, 1990, p. 9)": None,
+            "(Rocha, 2001, v. 2, p. 45)": "p. 45", "(Rocha, 2001, v. 2)": None, "(Rocha, 2001, 2003)": None, "(Rocha, 2001; Pinto, 2004, p. 9)": None, "(Rocha, 2001, fl. 34v)": "fl. 34v",
+            "(Dias, 1980 apud Rocha, 2001, p. 21)": "p. 21",
+        }.items():
+            self.assertEqual(self.page(f" {cited}."), page, cited)
+        for before, page in {"Rocha (2001)": None, "Rocha (2001, p. 45)": "p. 45"}.items():
+            found = self.review(f"{before} diz que {self.QUOTE}.")
+            self.assertEqual((found["quotes"][0]["cited_page"] or None, bool(self.titles(found, "no_page"))), (page, not page), before)
+        for ibid, page in {"(Ibid., p. 9)": "p. 9", "(Idem, 2009, p. 5)": "p. 5"}.items():
+            found = self.review("Segundo Rocha (2001, p. 3), sim.", f"Diz {self.QUOTE} {ibid}.")
+            self.assertEqual(found["quotes"][0]["cited_page"], page, ibid)
+
+    def test_the_page_that_is_sought(self):
+        def status(note):
+            quote = self.review(f"Um texto {self.QUOTE}.^1^", notes=[note])["quotes"][0]
+            return quote["status"], quote["page"]
+
+        whole = "ROCHA, Elisa. Os maestros do palco. São Paulo: Boitempo, 2001"
+        self.assertEqual([status(f"{whole}, {page}.") for page in ("p. 21", "p. 30", "cap. 3")], [("same", "21"), ("page", "21"), ("same", "21")], "a chapter is not a wrong page")
+        self.assertEqual(status(f"{whole}."), ("same", "21"), "nor is the year")
+
+    def test_author_and_year_in_a_note_is_one_citation(self):
+        def cited(*notes, text="Um.^1^"):
+            found = self.review(text, notes=notes)
+            return found["counts"]["citations"], sorted(t[:4] for t in self.titles(found, "not_cited")), self.titles(found, "no_reference", "maybe_reference", "unclear_note", "other_year")
+
+        rest = ["ARQU", "Paz,"]
+        for note in ("LIMA, 2005, p. 45.", "Lima, 2005, p. 45.", "Ver LIMA (2005, p. 45).", "(LIMA, 2005, p. 45)", "LIMA, Bento. Teatros e ofícios. Rio de Janeiro: VOZES, 2005, p. 45."):
+            self.assertEqual(cited(note), (1, sorted([*rest, "MELO"]), []), note)
+        for note in ("LIMA, 2005, p. 45; MELO, 1990, p. 9.", "LIMA, 2005, p. 45, e também MELO, 1990, p. 9.", "Lima, 2005, p. 45, e também Melo, 1990, p. 9."):
+            self.assertEqual(cited(note), (2, rest, []), note)
+        self.assertEqual(cited("LIMA, 2005, p. 4.", "Ibidem, p. 8.", text="Um.^1^ Dois.^2^")[0], 2)
+        listed = [*REFERENCES[:2], ("", "LIMA, Bento. O camarim. Rio de Janeiro: Vozes, 2005a."), ("", "LIMA, Bento. O palco. Rio de Janeiro: Vozes, 2005b.")]
+        self.assertEqual(self.titles(self.review("Um.^1^", references=listed[:1] + listed[2:], notes=["LIMA, 2005b, p. 4."]), "not_cited"), ["LIMA, Bento. O camarim. Rio de Janeiro: Vozes, 2005a."])
+
     def test_a_chapter_on_the_sources_is_not_the_list(self):
         found = self.review(("Heading1", "Fontes"), "As fontes deste capítulo foram lidas no arquivo e dizem muito pouco sobre os maestros (Lima, 2005).", references=[])
         self.assertEqual((found["counts"]["references"], found["counts"]["citations"]), (0, 1))
@@ -269,6 +337,130 @@ class TestReview(unittest.TestCase):
         client().delete(f"/api/manuscripts/{first['id']}")
         self.assertEqual(client().get(f"/api/manuscripts/{first['id']}").status_code, 404)
         self.assertEqual(client().post("/api/manuscripts", files={"file": ("a.docx", b"nada")}).status_code, 400)
+
+
+class TestCitedPlace(unittest.TestCase):
+    """From a citation to the page it says, in the work it cites; and a claim against the page it names."""
+
+    TEXTS = {n: f"Página {n}. Os maestros do sul ensaiavam cedo, e o palco era frio na estação das chuvas." for n in range(1, 9)}
+
+    @classmethod
+    def setUpClass(cls):
+        corpus.load()
+        with db.db_session() as conn:
+            for work, title, year, author, format in (
+                (80, "Os maestros do palco", 2001, "Elisa M. Rocha", "pdf"), (81, "O camarim vazio", 1995, "Elisa M. Rocha", "epub"), (82, "O palco e a cidade", 2010, "Rui Leal", "pdf"), (83, "Sem números", 2011, "Ana Leal", "pdf"),
+            ):
+                conn.execute("INSERT INTO works (id, bib_key, title, slug, year) VALUES (?, ?, ?, ?, ?)", (work, f"k{work}", title, f"k{work}", year))
+                conn.execute("INSERT INTO work_authors (work_id, author_name) VALUES (?, ?)", (work, author))
+                doc = db.insert_row(conn, "documents", {"work_id": work, "source": "upload", "path": f"{work}.{format}", "format": format, "is_main": 1, "status": "read"})
+                # The first is in Roman numbers and the number of the fifth was not read.
+                printed = {1: "xii", 5: ""} if work != 83 else {n: "" for n in cls.TEXTS}
+                for n, text in cls.TEXTS.items():
+                    conn.execute("INSERT INTO pages (document_id, page_num, text, printed_page, body_end, layout) VALUES (?, ?, ?, ?, ?, x'')", (doc, n, text, printed.get(n, str(n + 40)), len(text)))
+                conn.execute("UPDATE works SET full_text = ? WHERE id = ?", (" ".join(cls.TEXTS.values()), work))
+                db.rebuild_fts(conn, work)
+            cls.citing = conn.execute("SELECT id FROM documents WHERE work_id = 82").fetchone()[0]
+
+    @classmethod
+    def tearDownClass(cls):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM works WHERE id BETWEEN 80 AND 83")
+            conn.execute("DELETE FROM works_fts WHERE work_id BETWEEN 80 AND 83")
+
+    def cite(self, conn, note, raw=None, cited=80, author="Elisa M. Rocha", **more):
+        note_id = db.insert_row(conn, "notes", {"document_id": self.citing, "number": "1", "text": note, "kind": "footnote"}) if note else None
+        raw = [note] if raw is None else raw
+        return db.insert_row(conn, "citation_events", {
+            "citing_work_id": 82, "cited_work_id": cited, "cited_author_name": author, "cited_title": "X", "document_id": self.citing, "note_id": note_id, "where_loc": "footnotes" if note else "in_text",
+            "origins_json": json.dumps([{"page": 1, "pos": 0, "note": "1" if note else "", "raw": r[:200]} for r in raw]), **more,
+        })
+
+    def lead(self, *args, **more):
+        with db.db_session() as conn:
+            found = cited_place.of(conn, self.cite(conn, *args, **more))
+            conn.rollback()
+        return found["page"], found["page_num"], " ".join(found["remarks"])
+
+    WHOLE = "ROCHA, Elisa. Os maestros do palco. Rio de Janeiro: Vozes, 2001"
+
+    def test_the_page_of_a_note(self):
+        for note, page, at in ((f"{self.WHOLE}, p. 43.", "43", 3), (f"{self.WHOLE}, pp. 43-44.", "43-44", 3), ("Rocha, Os maestros do palco, 48.", "48", 8), (f"{self.WHOLE}, p. xii.", "xii", 1), ("ROCHA, 2001, p. 43.", "p. 43", 3)):
+            self.assertEqual(self.lead(note), (page, at, f"Na p. {page.replace('p. ', '')}, a que esta citação indica."), note)
+        self.assertEqual(self.lead(f"{self.WHOLE}, p. 45.")[1], 5, "between 44 and 46, though its number was not read")
+        self.assertEqual(self.lead(f"{self.WHOLE}, pp. 40-43."), ("40-43", 2, "Não reconheci a p. 40 neste arquivo. A primeira que encontrei, da p. 40-43, é a p. 42."))
+        long = f"Sobre os maestros e os ensaios de cada companhia, {'e sobre tudo o mais que se diz deles, ' * 5}ver {self.WHOLE}, p. 43."
+        self.assertGreater(long.index("p. 43"), 200)
+        self.assertEqual(self.lead(long)[1], 3, "what is kept of a long reference ends before its page")
+        two = "ROCHA, 2001, p. 43, e também LEAL, 2010, p. 47."
+        self.assertEqual(self.lead(two, ["Rocha, 2001"])[1], 3)
+        self.assertEqual(self.lead(two, ["Leal, 2010"], cited=82, author="Rui Leal")[1], 7)
+        self.assertEqual(self.lead(f"{self.WHOLE}, p. 43.", [""])[1], 3, "one that the user made")
+
+    def test_the_page_in_the_text(self):
+        text = "2001, p. 44). O resto"
+        with db.db_session() as conn:
+            conn.execute("UPDATE pages SET text = ? WHERE document_id = ? AND page_num = 1", (text, self.citing))
+        try:
+            self.assertEqual(self.lead("", ["Rocha, 2001"])[:2], ("p. 44", 4))
+            self.assertEqual(self.lead("", ["Rocha, 1999"])[:2], ("", 0), "the text there is another now")
+        finally:
+            with db.db_session() as conn:
+                conn.execute("UPDATE pages SET text = ? WHERE document_id = ? AND page_num = 1", (self.TEXTS[1], self.citing))
+
+    def test_when_there_is_no_page_to_go_to(self):
+        for args, more, page, why in (
+            ((f"{self.WHOLE}.",), {}, "", "Não encontrei uma página"), ((f"{self.WHOLE}, cap. 3.",), {}, "cap. 3", "“cap. 3” não é uma página"), ((f"{self.WHOLE}, p. 300.",), {}, "300", "Não encontrei a p. 300 neste arquivo, que vai da p. 42 à p. 48."),
+            (("ROCHA, Elisa. O camarim vazio. Recife: Massangana, 1995, p. 43.",), {"cited": 81}, "43", "Um EPUB não tem"), (("LEAL, Ana. Sem números. Recife: Massangana, 2011, p. 43.",), {"cited": 83, "author": "Ana Leal"}, "43", "não diz o número impresso"),
+            ((f"{self.WHOLE}, p. 43.",), {"where_loc": "reference_list"}, "", "Não encontrei uma página"),
+        ):
+            said, at, remark = self.lead(*args, **more)
+            self.assertEqual((said, at), (page, 0), args)
+            self.assertIn(why, remark)
+        for id in (0, 10 ** 9):
+            self.assertEqual(client().get(f"/api/citations/{id}/place").status_code, 404)
+
+    def test_another_edition(self):
+        warning = "A citação é da edição de 1987, e a do acervo é de 2001: a página pode não ser a mesma."
+        self.assertIn(warning, self.lead(f"{self.WHOLE[:-4]}1987, p. 43.")[2])
+        self.assertNotIn("edição", self.lead(f"{self.WHOLE}, p. 43.")[2])
+        with db.db_session() as conn:
+            self.cite(conn, f"{self.WHOLE[:-4]}1987, p. 41.")
+            self.assertIn(warning, " ".join(cited_place.of(conn, self.cite(conn, "ROCHA, op. cit., p. 43."))["remarks"]), "another citation says which it is")
+            conn.rollback()
+
+    def test_the_places_of_the_numbers(self):
+        printed = {"10": 3, "11": 4, "14": 7, "20": 9, "xii": 1}
+        self.assertEqual([place_of(printed, p) for p in ("p. 11", "pp. 9-11", "12", "pp. 12-14", "17", "p. xii", "cap. 11", "30", "")], [4, 3, 5, 5, 0, 1, 0, 0, 0])
+
+    def ask(self, **where):
+        r = client().post("/api/ask/stream", json={"kind": "claim", "text": "Segundo Rocha, os maestros ensaiavam cedo no palco", **where})
+        return (r.status_code, r.json()["detail"]) if r.status_code != 200 else sse(r.text)[-1]
+
+    def test_a_claim_on_an_author(self):
+        answer = self.ask(author="Rocha, Elisa M.", page="43")
+        self.assertEqual([(p["work_id"], p["page_num"], p["printed_page"]) for p in answer["passages"] if p.get("indicated")], [(80, 3, "43")])
+        self.assertEqual((answer["passages"][0]["quote"], answer["only"]), (self.TEXTS[3], "Elisa M. Rocha"))
+        self.assertEqual({p["work_id"] for p in answer["passages"]} - {80, 81}, set())
+        self.assertEqual(answer["remarks"], ["O camarim vazio: Um EPUB não tem as páginas impressas, e não sei onde fica a p. 43."])
+        self.assertEqual([p["page_num"] for p in self.ask(work_id=80, page="43-44")["passages"] if p.get("indicated")], [3, 4])
+        self.assertEqual({p["work_id"] for p in self.ask(author="Rocha")["passages"]}, {80, 81}, "a surname that only one has")
+        self.assertEqual({p["work_id"] for p in self.ask(work_id=82, collection="NADA")["passages"]}, {82}, "what is chosen wins over the focus")
+        self.assertEqual([(p["page_num"], p["printed_page"]) for p in self.ask(work_id=80, page="45")["passages"] if p.get("indicated")], [(5, "45")], "its number was not read")
+        self.assertIn("A primeira que encontrei", self.ask(work_id=80, page="40-43")["remarks"][0])
+        self.assertIn("vai da p. 42", self.ask(work_id=80, page="99")["remarks"][0])
+
+    def test_a_claim_that_cannot_be_looked_for(self):
+        for where, why in (({"author": "Ninguém"}, "nenhuma obra de Ninguém"), ({"author": "Leal"}, "mais de um autor"), ({"page": "43"}, "escolha também"), ({"work_id": 80, "page": "cap. 3"}, "como um número"), ({"work_id": 9999}, "não encontrada")):
+            status, said = self.ask(**where)
+            self.assertEqual(status, 400, where)
+            self.assertIn(why, said)
+
+    def test_what_can_be_chosen(self):
+        found = client().get("/api/ask/choices").json()
+        self.assertLessEqual({"Elisa M. Rocha", "Rui Leal"}, set(found["authors"]))
+        self.assertEqual([w["id"] for w in client().get("/api/ask/choices?author=Elisa%20M.%20Rocha").json()["works"]], [81, 80])
+        self.assertEqual(client().get("/api/ask/choices?author=Leal").json()["works"], [])
 
 
 class TestExcerpts(unittest.TestCase):

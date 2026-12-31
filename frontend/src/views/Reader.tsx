@@ -984,11 +984,15 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     setSecond({ document: shown!.id, work: null, target: left?.place[0] === page ? left : { place: [page, null] }, note: null });
   };
   const noteBeside = (n: Note) => setSecond({ document: n.document_id, work: null, target: { place: beginningOf(n) }, note: n });
-  const workBeside = (id: number) => run(async () => {
-    const { title, documents } = await api.work(id);
+  /** The work a citation is of, at the page it says. Without one, or when it is not in the file, where the reading was left. */
+  const workBeside = (c: Citation) => run(async () => {
+    const id = c.cited_work_id!;
+    const [{ title, documents }, at] = await Promise.all([api.work(id), api.citedPlace(c.id)]);
     const d = documents.find((x) => x.is_main && showable(x)) ?? documents.find(showable);
     if (!d) throw new Error(tr`O arquivo da obra citada não está no caminho indicado.`);
-    setSecond({ document: d.id, work: { id, title }, target: whereLeft(d), note: null });
+    const there = at.page_num > 0 && at.document_id === d.id;
+    const remarks = at.page_num && !there ? [tr`Este não é o arquivo em que o programa leu as páginas, e não sei onde fica a que esta citação indica.`] : at.remarks;
+    setSecond({ document: d.id, work: { id, title }, target: there ? { place: [at.page_num, null] } : whereLeft(d), note: null, remarks });
   });
   // What is being written, and what went wrong, are only shown in the panel.
   useEffect(() => { if (error || mode || fromNote || creating) setPanel(true); }, [error, mode, fromNote, creating]);
@@ -1247,7 +1251,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
               figure={figureButton} suggestion={suggestion} agreed={work.ai.agrees.includes(selected.id)} alike={alike} onAccept={accept}
               mode={mode} busy={busy} error={error} onMode={setMode} onSelect={(c) => select(c, c ? null : 'stay')} onStep={step} onConfirm={confirm} onReject={reject} onSplit={() => split(null)}
               {...(inZotero(selected) && { onCopyCard: () => copyAsCard(selected.id, true), ...(board.ready && { onBoard: toCards, onLift: liftSelected }) })}
-              noteTools={noteTools} onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected.cited_work_id!) : undefined}
+              noteTools={noteTools} onNoteBeside={noteBeside} onWorkBeside={selected.cited_work_id && selected.cited_work_id !== work.id && readable(selected.cited_work_id) ? () => workBeside(selected) : undefined}
               onMerge={(o) => correct(() => api.mergeCitation(selected.id, o.id))}
               onShow={(what) => what === 'passage' ? leap(selected.start_page, selected.start_pos) : what === 'note' ? leap(...beginningOf(note!)) : leap(note!.marker_page, note!.marker_start)}
               onSave={(body) => api.updateCitation(selected.id, body).then((r) => {

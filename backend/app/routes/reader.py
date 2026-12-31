@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.db import db_session
 from app.routes._scope import Stance
-from app.services import abnt, checking, citation_links, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, note_edits, pdf, primary_sources, reading_notes, reviewing, search, translation, under, zotero, zotero_write
+from app.services import abnt, checking, citation_links, cited_place, codes, corrections, documents, drawing, embedded, epub_pictures, excerpts, figures, highlights, joining, note_edits, pdf, primary_sources, reading_notes, reviewing, search, translation, under, zotero, zotero_write
 from app.services.documents import resolve_document
 from app.services.ingestor import strip_accents
 from app.services.llm_provider import AIError, get_settings
@@ -629,6 +629,16 @@ class Merge(BaseModel):
 def _correct(change: Callable[[sqlite3.Connection], Dict[str, Any]]) -> Dict[str, Any]:
     with db_session() as conn:
         return _or_refuse(lambda: change(conn))
+
+
+@router.get("/citations/{event_id}/place")
+def get_cited_place(event_id: int) -> Dict[str, Any]:
+    """Where it leads in the work it cites."""
+    with db_session() as conn:
+        try:
+            return cited_place.of(conn, event_id)
+        except LookupError as e:
+            raise HTTPException(status_code=404, detail=str(e))
 
 
 @router.post("/citations/{event_id}/confirm")

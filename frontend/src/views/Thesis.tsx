@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { AreaNav, Groups } from '../components/AreaNav';
@@ -13,7 +13,7 @@ import { Gaps } from '../thesis/Gaps';
 import { Review } from '../thesis/Review';
 import { Support } from '../thesis/Support';
 import { WholeDissertation } from '../thesis/Whole';
-import { Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, pageLabel, yearLabel } from '../types';
+import { ClaimChoices, ClaimOf, Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, pageLabel, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const LIBRARY = { perguntas: tr`Perguntas`, ponte: tr`Ponte entre coleções`, lacunas: tr`Lacunas`, fichamento: tr`Fichamento` };
@@ -67,18 +67,62 @@ function Questions() {
   );
 }
 
+const NOBODY: ClaimOf = { author: '', work_id: null, page: '' };
+
+/** With an author or a work, only there is looked for, whatever is in focus. With a page too, it is shown beside what was pasted. */
 function Claim() {
   const { focus } = useShared();
   const run = useAsk();
+  const [of, setOf] = useState(NOBODY);
+  const [claim, setClaim] = useState('');
+  const [choices, setChoices] = useState<ClaimChoices | null>(null);
+  const [failed, setFailed] = useState('');
+  const [authors, setAuthors] = useState<string[]>([]);
+  useEffect(() => {
+    let mine = true;
+    const timer = setTimeout(() => api.claimChoices(of.author).then((c) => {
+      if (!mine) return;
+      setFailed('');
+      setChoices(c);
+      if (!of.author) setAuthors(c.authors);
+      // A work of somebody else would win over the author that was just written.
+      setOf((o) => (o.work_id && !c.problem && !c.works.some((w) => w.id === o.work_id) ? { ...o, work_id: null } : o));
+    }, (e: Error) => mine && setFailed(e.message)), of.author ? 250 : 0);
+    return () => { mine = false; clearTimeout(timer); };
+  }, [of.author]);
+  const chosen = !!of.author.trim() || !!of.work_id;
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const text = String(new FormData(e.currentTarget).get('text'));
+    setClaim(text);
+    run.ask('claim', text, of);
+  };
   return (
     <>
-      <form onSubmit={(e) => { e.preventDefault(); run.ask('claim', String(new FormData(e.currentTarget).get('text'))); }}>
+      <form onSubmit={submit}>
         <textarea className="field" name="text" rows={4} required minLength={3} maxLength={4000} aria-label={tr`Afirmação`} placeholder={tr`Cole uma frase da dissertação para ver que trechos do acervo tratam dela.`} />
-        <button className="btn btn-primary mt-2" disabled={!!run.status}>{tr`Procurar ${focus ? tr`na coleção` : tr`no acervo`}`}</button>
+        <div className="flex flex-wrap gap-2 mt-2">
+          <label className="flex-1 min-w-48"><span className="label">{tr`Autor (opcional)`}</span>
+            <input className="field" list="autores-da-afirmacao" maxLength={200} value={of.author} onChange={(e) => setOf({ ...of, author: e.target.value })} autoComplete="off" />
+            <datalist id="autores-da-afirmacao">{authors.map((a) => <option key={a} value={a} />)}</datalist>
+          </label>
+          <label className="flex-[2] min-w-64"><span className="label">{tr`Obra (opcional)`}</span>
+            <select className="field" value={of.work_id ?? ''} onChange={(e) => setOf({ ...of, work_id: Number(e.target.value) || null })}>
+              <option value="">{of.author.trim() ? tr`Todas as deste autor` : tr`Qualquer uma`}</option>
+              {choices?.works.map((w) => <option key={w.id} value={w.id}>{w.title} ({yearLabel(w.year)})</option>)}
+            </select>
+          </label>
+          <label className="w-32"><span className="label">{tr`Página (opcional)`}</span>
+            <input className="field" maxLength={20} value={of.page} onChange={(e) => setOf({ ...of, page: e.target.value })} placeholder="112" autoComplete="off" />
+          </label>
+        </div>
+        {of.author.trim() && !of.work_id && choices?.problem && <p className="text-xs text-muted mt-1">{choices.problem}</p>}
+        <ErrorNote>{failed}</ErrorNote>
+        <button className="btn btn-primary mt-2" disabled={!!run.status}>{tr`Procurar ${chosen ? tr`nas obras escolhidas` : focus ? tr`na coleção` : tr`no acervo`}`}</button>
       </form>
-      <AskWhere />
+      {!chosen && <AskWhere />}
       <AskStatus {...run} />
-      {run.answer && <div className="mt-4"><AnswerView answer={run.answer} /></div>}
+      {run.answer && <div className="mt-4"><AnswerView answer={run.answer} claim={claim} /></div>}
     </>
   );
 }

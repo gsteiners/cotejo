@@ -117,6 +117,56 @@ def page_ref(row: Mapping[str, Any]) -> str:
     return label if "§" in label else f"p. {label}"
 
 
+# A chapter and the places of a Kindle are numbers too, but not of pages.
+NOT_PAGES_RE = re.compile(r"\W*(?:caps?|cap[íi]tulo|locs?|local|pos|posi[çc][ãa]o)\b|\W*§", re.I)
+
+
+def pages_of(said: str) -> List[str]:
+    """The pages in `45`, `45-47` or `145-7`."""
+    m = None if NOT_PAGES_RE.match(said) else re.search(r"(\d+)(?:\s*[-–—]\s*(\d+))?", said)
+    if not m:
+        return []
+    first, last = m[1], m[2] or m[1]
+    if len(last) < len(first):
+        last = first[:len(first) - len(last)] + last
+    return [str(n) for n in range(int(first), min(max(int(last), int(first)), int(first) + 60) + 1)]
+
+
+def printed_pages(conn: Any, work_id: int) -> Dict[str, int]:
+    """Where each printed page is in the PDF the Reader opens for a work. An EPUB prints none: what is there may be a chapter."""
+    found: Dict[str, int] = {}
+    for r in conn.execute(
+        """SELECT p.page_num, p.printed_page FROM pages p JOIN documents d ON d.id = p.document_id
+           WHERE d.work_id = ? AND d.is_main = 1 AND d.format = 'pdf' AND p.printed_page != '' ORDER BY p.page_num""", (work_id,)
+    ):
+        roman = [r["printed_page"].lower()] if ROMAN_RE.fullmatch(r["printed_page"]) else []
+        for n in pages_of(r["printed_page"]) or roman:  # two of them, in a scan of an open book
+            found.setdefault(n, r["page_num"])
+    return found
+
+
+ROMAN_RE = re.compile(r"[ivxlcdm]+", re.I)
+
+
+def place_of(printed: Mapping[str, int], said: str) -> int:
+    """
+    The page of the file with the first of the pages that a citation says (`p. 45-47`, `xii`), as `printed_pages` gives them; 0 when none is there.
+    One whose number was not read is counted from the nearest ones, when those before and after it follow the same count.
+    """
+    roman = re.fullmatch(rf"\W*(?:pp?\W\s*)?({ROMAN_RE.pattern})(?:\s?[-–]\s?\w+)?", said, re.I)
+    wanted = pages_of(said) or ([roman[1].lower()] if roman else [])
+    numbers = sorted(int(n) for n in printed if n.isdigit())
+    for n in wanted:
+        if n in printed:
+            return printed[n]
+        i = bisect_right(numbers, int(n)) if n.isdigit() else 0
+        if 0 < i < len(numbers):
+            before, after = numbers[i - 1], numbers[i]
+            if printed[str(after)] - printed[str(before)] == after - before:
+                return printed[str(before)] + int(n) - before
+    return 0
+
+
 def save_pages(conn: Any, document_id: int, pages: Sequence[Page]) -> None:
     conn.execute("DELETE FROM pages WHERE document_id = ?", (document_id,))
     conn.execute("UPDATE documents SET readings = readings + 1 WHERE id = ?", (document_id,))

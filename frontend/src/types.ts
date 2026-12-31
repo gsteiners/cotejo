@@ -806,6 +806,25 @@ export interface Passage extends Omit<Evidence, 'event_id'> {
   event_id: number | null;
   section_name: string;
   cited: { author: string; title: string }[];
+  /** The page the user named, whole. These come first. */
+  indicated?: boolean;
+}
+
+/** Whose a claim is. An author or a work wins over the collection in focus. */
+export interface ClaimOf { author: string; work_id: number | null; page: string }
+export interface ClaimChoices { authors: string[]; works: { id: number; title: string; year: number; author: string }[]; problem: string }
+
+/** Where a citation leads in the work it cites. */
+export interface CitedPlace {
+  work_id: number;
+  /** The file `page_num` is of. */
+  document_id: number | null;
+  /** As the citation says it. */
+  page: string;
+  /** 0 when the Reader cannot go to it. */
+  page_num: number;
+  /** Why it cannot, or that it did, and whether the edition is another. */
+  remarks: string[];
 }
 
 export interface Answer {
@@ -814,6 +833,10 @@ export interface Answer {
   passages: Passage[];
   /** The name of the collection it was looked for in; empty for all the library. */
   collection?: string;
+  /** The author or the work it was looked for in, when one was chosen. */
+  only?: string;
+  /** Why a page that was named is not among the passages. */
+  remarks?: string[];
   /** Only in the answers of before, which also listed works without a passage. */
   works?: { work_id: number; title: string; year: number; excerpt: string }[];
 }
