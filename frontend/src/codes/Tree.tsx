@@ -4,6 +4,7 @@ import { tr } from '../lang';
 import type { Code } from '../types';
 import { CODE_TYPE, dragLabel } from './drop';
 import { Dot, above, isUnder, topsOf, matches, nameOf } from './shared';
+import { ENOUGH, LEANS, leans, part } from './weight';
 
 const CLOSED = 'cotejo.codigos.fechados';
 const OPENS_AFTER = 700; // milliseconds over a closed branch, with a code being dragged
@@ -23,9 +24,12 @@ export interface Dragging {
  *
  * A code is dragged over another to go inside it, or over the `Juntar` that shows up there to become one with it. One of those chosen
  * takes the others along. The order is always that of the names, so there is nothing to drop between two of them.
+ *
+ * With `leaning`, only the codes with most of their passages in one work (`weight.ts`) are shown, and those they are under.
  */
-export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
+export function Tree({ chosen, excluded, onChoose, onToggle, leaning, onLeaning, aim, dragging }: {
   chosen: string[]; excluded: string[]; onChoose: (key: string) => void; onToggle: (key: string) => void;
+  leaning: boolean; onLeaning: (on: boolean) => void;
   /** `codes` are those it already has; null when there is nothing to put a code on. */
   aim?: { codes: string[] | null; onApply: (path: string, on: boolean, stay: boolean) => void };
   dragging: Dragging;
@@ -35,7 +39,9 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
   const [closed, setClosed] = useState<Set<string>>(() => new Set(JSON.parse(localStorage.getItem(CLOSED) ?? '[]')));
   const all = tree?.codes ?? [];
   const branches = new Set(all.flatMap((c) => above(c.key).slice(-1)));
-  const found = q.trim() ? new Set(all.filter((c) => matches(c.path, q)).flatMap((c) => [c.key, ...above(c.key)])) : null;
+  const lean = all.filter(leans);
+  const enough = all.filter((c) => c.total >= ENOUGH).length;
+  const found = q.trim() || leaning ? new Set((leaning ? lean : all).filter((c) => matches(c.path, q)).flatMap((c) => [c.key, ...above(c.key)])) : null;
   const shown = all.filter((c) => (found ? found.has(c.key) : !above(c.key).some((k) => closed.has(k))));
   const toggle = (key: string) => {
     const next = new Set(closed);
@@ -84,6 +90,7 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
     const hidden = !open && chosen.some((k) => k !== c.key && isUnder(k, c.key));
     const here = moved.length && over?.key === c.key ? over : null;
     const inside = here && !here.join && fits(c.key, false);
+    const most = leaning && leans(c);
     return (
       <li key={c.key} className={`group relative flex items-center rounded border-l-2 ${on ? 'bg-raised border-accent' : 'border-transparent hover:bg-raised/60'} ${inside ? 'bg-accent/20 outline outline-1 -outline-offset-1 outline-accent' : ''} ${moved.some((m) => isUnder(c.key, m.key)) && !here?.join ? 'opacity-40' : ''}`} style={{ paddingLeft: level * 16 }}
         draggable={!dragging.disabled}
@@ -100,8 +107,9 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
         <input type="checkbox" className={`shrink-0 mr-2 ${chosen.length ? '' : 'opacity-40 group-hover:opacity-100 focus-visible:opacity-100'}`} checked={on} aria-label={tr`Somar ${c.path} à seleção`} title={tr`Somar à seleção, ou tirar dela (também com Ctrl + clique no nome)`} onChange={() => onToggle(c.key)} />
         <button className="flex-1 min-w-0 flex items-center gap-2 py-1 pr-2 text-left" aria-current={on || undefined} title={c.memo || undefined} onClick={(e) => (e.ctrlKey || e.metaKey ? onToggle : onChoose)(c.key)}>
           <Dot color={c.color} />
-          <span className={`flex-1 min-w-0 truncate ${out ? 'line-through text-muted' : ''}`} title={out ? tr`Os trechos com este código ficam de fora` : undefined}>{nameOf(c.path)}</span>
+          <span className={`flex-1 min-w-0 truncate ${out ? 'line-through text-muted' : leaning && !most ? 'text-muted' : ''}`} title={out ? tr`Os trechos com este código ficam de fora` : undefined}>{nameOf(c.path)}</span>
           {tree!.pinned.includes(c.key) && <span className="text-xs text-muted" title={tr`Fixado: Ctrl+Shift+${tree!.pinned.indexOf(c.key) + 1}`}>{tree!.pinned.indexOf(c.key) + 1}</span>}
+          {most && <span className="text-xs tabular-nums" title={tr`${c.most} de ${c.total} trechos são de uma só obra`}>{part(c.most, c.total)}</span>}
           <span className="text-xs text-muted tabular-nums" title={c.total !== c.own ? tr`${c.own} com este código, ${c.total} contando os que estão dentro dele` : undefined}>{c.total || ''}</span>
         </button>
         {aim && <Apply path={c.path} on={aim.codes?.includes(c.key) ?? null} onApply={aim.onApply} />}
@@ -112,6 +120,9 @@ export function Tree({ chosen, excluded, onChoose, onToggle, aim, dragging }: {
   return (
     <>
       <input id="procurar-codigo" className="input w-full mb-2" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr`Procurar código`} aria-label={tr`Procurar código`} />
+      <label className="flex gap-1.5 text-xs mb-2" title={tr`Mostra só os códigos em que a maior parte dos trechos vem de uma obra`}><input type="checkbox" checked={leaning} onChange={(e) => onLeaning(e.target.checked)} />{tr`Concentrados em uma obra (${lean.length})`}</label>
+      {leaning && <p className="text-xs text-muted mb-2">{!enough ? tr`Nenhum código tem ainda ${ENOUGH} trechos, contando os que estão dentro dele.`
+        : tr`Códigos com ${ENOUGH} trechos ou mais em que uma só obra tem ${LEANS}% ou mais: ${lean.length} de ${enough}. É um aviso, e não um defeito: o de um caso, por exemplo, pode ser de uma obra por natureza.`}</p>}
       <div className="flex-1 min-h-0 flex flex-col" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
         <ul className="overflow-y-auto flex-1 min-h-0">{shown.map(row)}</ul>
         {parents.some(Boolean) && <p className={`shrink-0 mt-2 rounded border border-dashed p-3 text-center text-xs ${over?.key === '' ? 'border-accent bg-accent/20' : 'border-muted text-muted'}`} {...target(null)}>{tr`Solte aqui para deixar no primeiro nível`}</p>}

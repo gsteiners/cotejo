@@ -546,6 +546,9 @@ export interface Code {
   own: number;
   total: number;
   elsewhere: number;
+  /** In how many works the `total` is, and how many of them are in the work that has most. */
+  works: number;
+  most: number;
 }
 export interface CodeTree {
   /** In order, each after the one it is under. */
@@ -561,6 +564,8 @@ export interface CodeQuestion extends Scope { every: string[]; some: string[]; n
 export interface CodedPassages {
   total: number;
   groups: { work: MapWork; total: number; items: (Omit<Excerpt, 'tags'> & { codes: string[] })[] }[];
+  /** In how many currents of the first level the works are, and how many are in none. Null without currents, or with one chosen in the filter; it only comes in the search by codes. */
+  currents?: { count: number; without: number } | null;
 }
 
 interface HighlightVersion { text: string; area: Area | null; comment: string; color: string; kind: string; tags: string[] }

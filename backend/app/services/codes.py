@@ -11,7 +11,7 @@ here waits, as the highlights do, until `zotero_write.py` can send it: the codes
 
 import json
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -426,22 +426,23 @@ def apply(conn: sqlite3.Connection, highlight_ids: Sequence[int], add: Sequence[
 def tree(conn: sqlite3.Connection) -> Dict[str, Any]:
     """
     Every code in order, each after the one it is under. `own` are the highlights with that very code, `total` those with it
-    or with one under it, and `elsewhere` the ones in works of Zotero that are not here.
+    or with one under it, and `elsewhere` the ones in works of Zotero that are not here. `works` is in how many works the `total`
+    is, and `most` how many of them are in the work that has most, as in the rows of `matrix.across`.
     """
     book, now = load(conn), used(conn)
     own: Dict[str, int] = defaultdict(int)
-    total: Dict[str, int] = defaultdict(int)
+    within: Dict[str, Counter] = defaultdict(Counter)  # of the total, how many in each work
     elsewhere: Dict[str, int] = defaultdict(int)
 
     def branch(tags: Iterable[str]) -> Set[str]:
         return {k for t in codes_in(tags) for k in (key_of(t), *codebook.above(key_of(t)))}
 
-    for (tags,) in conn.execute(f"SELECT tags_json FROM highlights h WHERE {CODED}"):
+    for tags, work in conn.execute(f"SELECT h.tags_json, d.work_id FROM highlights h JOIN documents d ON d.id = h.document_id WHERE {CODED}"):
         tags = json.loads(tags)
         for key in {key_of(t) for t in codes_in(tags)}:
             own[key] += 1
         for key in branch(tags):
-            total[key] += 1
+            within[key][work] += 1
     for (tags,) in conn.execute("SELECT json_group_array(tag) FROM coded_elsewhere WHERE kind = 'highlight' GROUP BY zotero_key"):
         for key in branch(json.loads(tags)):
             elsewhere[key] += 1
@@ -449,7 +450,11 @@ def tree(conn: sqlite3.Connection) -> Dict[str, Any]:
     for tag in book.all(now):
         key = key_of(tag)
         meta = book.live(key) or {"color": "", "memo": ""}
-        codes.append({"key": key, "path": path_of(tag), "color": meta["color"], "memo": meta["memo"], "own": own[key], "total": total[key], "elsewhere": elsewhere[key]})
+        there = within[key]
+        codes.append({
+            "key": key, "path": path_of(tag), "color": meta["color"], "memo": meta["memo"], "own": own[key], "total": sum(there.values()), "elsewhere": elsewhere[key],
+            "works": len(there), "most": max(there.values(), default=0),
+        })
     known = {c["key"] for c in codes}
     return {
         "codes": codes, "undoable": undoable(conn), "synced": bool(_setting(conn, "codes_synced", 0)),

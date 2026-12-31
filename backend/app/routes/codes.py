@@ -6,7 +6,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
 from app.db import db_session
-from app.services import codes, maps, zotero, zotero_write
+from app.services import codes, maps, matrix, zotero, zotero_write
 
 router = APIRouter(prefix="/api/codes", tags=["codes"])
 
@@ -122,12 +122,13 @@ class Question(BaseModel):
 
 @router.post("/passages")
 def find_passages(req: Question) -> Dict[str, Any]:
-    """The highlights with all, some and none of these codes, by work."""
+    """The highlights with all, some and none of these codes, by work, and in how many currents those works are, unless only one was asked for."""
     with db_session() as conn:
         only = maps.scope(conn, req.current, req.collection, req.year_from, req.year_to)
         if req.work_id:
             only = {req.work_id} if only is None else only & {req.work_id}
-        return codes.find(conn, req.every, req.some, req.none, req.branch, only)
+        found = codes.find(conn, req.every, req.some, req.none, req.branch, only)
+        return {**found, "currents": None if req.current else matrix.in_currents(conn, {g["work"]["id"] for g in found["groups"]})}
 
 
 class Marks(BaseModel):
