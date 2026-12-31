@@ -217,6 +217,27 @@ class TestSources(unittest.TestCase):
         self.assertEqual(sorted(primary_sources.ids_under(justice)), [1, 2])
         self.assertEqual((papers["count"], papers["children"][0]["label"]), (1, "Jornal do Commercio"))
 
+    def test_a_name_that_names_nothing_is_not_one_source(self):
+        tree = primary_sources.tree(self.rows(
+            (1, "archive", "The Papers", "in The Papers of Ana Prado"),
+            (2, "archive", "The Papers", "The Papers of Rui Lemos"),
+            (1, "archive", "Prado Papers", "Prado Papers, box 2"),
+            (1, "archive", "Arquivo Nacional", "Arquivo Nacional, Fundo Miscellaneous Papers, caixa 2"),
+            (1, "archive", "", "caixa 7, fl. 2"),
+            (1, "letter", "Carta", "Carta a Ana Prado"),
+            (1, "letter", "Page", "Page to Ana Prado"),
+            (1, "report", "Relatório", "Relatório, 1860"),
+            (1, "newspaper", "The State", "The State, 3 maio 1910"),
+            (1, "diary", "Rui Lemos", "His Diary"),
+        ))
+
+        def flat(nodes):
+            return {k: v for n in nodes for k, v in {n["label"]: n["vague"], **flat(n["children"])}.items()}
+
+        found = flat(tree)
+        self.assertEqual({k for k, v in found.items() if v}, {"Sem arquivo indicado", "The Papers", "Carta", "Outros relatórios", "Relatório"})
+        self.assertLessEqual({"Prado Papers", "Miscellaneous Papers", "Caixa 7", "Page", "The State", "His Diary"}, set(found))
+
     def test_through_the_api(self):
         corpus.load()
         with db.db_session() as conn:

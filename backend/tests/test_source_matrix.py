@@ -20,6 +20,8 @@ CITED = [
     (TEATROS, "archive", "", "caixa 7, fl. 2", ""),  # nobody says of which archive
     (CAMARIM, "archive", "Halsted Papers", "Halsted Papers, box 4", ""),  # nor of these, but they have a name
     (TEATROS, "archive", "Halsted Papers", "Halsted Papers, box 9", ""),
+    (CAMARIM, "archive", "The Papers", "The Papers of Ana Prado", ""),  # a name that names nothing
+    (TEATROS, "archive", "The Papers", "The Papers of Rui Lemos", ""),
 ]
 
 
@@ -61,16 +63,17 @@ class TestSourceMatrix(unittest.TestCase):
 
     def test_a_vague_label_is_no_row_and_is_counted(self):
         m = self.matrix("single=true")
-        self.assertNotIn("Sem arquivo indicado", [r["label"] for r in m["rows"]])
-        self.assertEqual((m["vague"], m["citations"]), (1, 9), "the box of no archive; the papers with a name have a row")
+        self.assertFalse({"Sem arquivo indicado", "The Papers"} & {r["label"] for r in m["rows"]})
+        self.assertNotIn("The Papers", [s["title"] for s in get("/cross?kind=primary")["sources"]])
+        self.assertEqual((m["vague"], m["citations"]), (3, 11), "the box of no archive and `The Papers`; those with a name have a row")
         self.assertEqual(sum(r["count"] for r in m["rows"] if not r["depth"]) + m["vague"], m["citations"])
 
     def test_the_share_is_of_all_the_sources_of_the_column(self):
         m = self.matrix()
         at = {c["key"]: (n, c["count"]) for n, c in enumerate(m["columns"])}
         n, count = at[str(TEATROS)]
-        self.assertEqual(count, 6, "also the vague one, and those that no other work cites")
-        self.assertEqual(next(c["share"] for c in m["rows"][0]["cells"] if c["column"] == n), round(2 / 6, 4))
+        self.assertEqual(count, 7, "also the vague one, and those that no other work cites")
+        self.assertEqual(next(c["share"] for c in m["rows"][0]["cells"] if c["column"] == n), round(2 / 7, 4))
 
     def test_every_row_adds_up_to_the_tree(self):
         def flat(nodes):
@@ -90,7 +93,7 @@ class TestSourceMatrix(unittest.TestCase):
 
     def test_the_collections_open_where_they_divide_the_works(self):
         m = self.matrix("by=collection")
-        self.assertEqual((m["level"], [(c["key"], c["label"], c["count"]) for c in m["columns"]]), ("projeto", [("STAGE", "1 palco", 2), ("HOUSE", "2 casas", 6), ("", "Só em projeto", 1)]))
+        self.assertEqual((m["level"], [(c["key"], c["label"], c["count"]) for c in m["columns"]]), ("projeto", [("STAGE", "1 palco", 2), ("HOUSE", "2 casas", 7), ("", "Só em projeto", 2)]))
         with db.db_session() as conn:
             conn.execute("DELETE FROM collection_works WHERE work_id = ?", (CAMARIM,))
         self.assertEqual([(c["key"], c["label"]) for c in self.matrix("by=collection")["columns"]][-1], ("fora", "Fora de projeto"), "it is in no collection, and not only in that one")

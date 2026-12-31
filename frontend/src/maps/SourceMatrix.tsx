@@ -63,7 +63,7 @@ function Basis({ data, by, all }: { data: Matrix; by: MatrixBy; all: number }) {
   const top = data.rows.filter((r) => !r.depth).length;
   return (
     <div className="text-xs text-muted mb-3 max-w-5xl space-y-1">
-      <p>{tr`Citam fontes primárias ${data.works.length} das ${inWorks(data.read)} com citações lidas, em ${times(data.citations)}.`}{data.vague > 0 && <> <strong className="font-medium text-ink">{data.vague === 1 ? tr`Uma ficou fora da tabela` : tr`${data.vague} ficaram fora da tabela`}</strong>{tr`, porque a nota não dá nome ao arquivo, ao jornal ou ao órgão (“Sem arquivo indicado”, “Outros”).`}</>}</p>
+      <p>{tr`Citam fontes primárias ${data.works.length} das ${inWorks(data.read)} com citações lidas, em ${times(data.citations)}.`}{data.vague > 0 && <> <strong className="font-medium text-ink">{data.vague === 1 ? tr`Uma ficou fora da tabela` : tr`${data.vague} ficaram fora da tabela`}</strong>{tr`, porque a nota não dá nome ao arquivo, ao jornal ou ao órgão (“Sem arquivo indicado”, “Outros”, “The Papers”).`}</>}</p>
       {by === 'collection' && data.level && data.columns.some((c) => c.key) && <p>{tr`As colunas são as coleções dentro de “${data.level}”, o nível que melhor separa estas obras.`}</p>}
       {by === 'current' && <p>{tr`Na coluna de uma corrente só contam as obras escritas por quem está nela.`} {none && <strong className="font-medium text-ink">{tr`${none.works.length} das ${inWorks(data.works.length)} que citam fontes ${none.works.length === 1 ? tr`fica` : tr`ficam`} em “${none.label}”.`}</strong>}</p>}
       {top < all && <p>{tr`Aparecem as ${top} fontes que estão em mais obras, de ${all}.`}{LINKS && tr` O CSV traz todas.`}</p>}

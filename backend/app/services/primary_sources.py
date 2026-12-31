@@ -78,6 +78,13 @@ KEEPER_RE = re.compile(
 COLLECTION_RE = re.compile(rf"\b((?:{CAP}\s+){{1,5}}(?:Papers|Collection|Family Letters|Letters|Diary|Diaries|Journal|Log|Logbook|Records|MSS\.?)|Diary of (?:{CAP}\s?){{1,4}})(?=[\s,.;:()]|$)")
 # Words that only say what kind of papers they are: `The Diary` names nothing, `Yost Diary` does.
 KIND_WORDS = set("the a an of and his her in family naval civil war papers paper collection letters letter diary diaries journal log logbook book records mss historical society public private state".split())
+# The same of a whole name in the tree, where a citation that was badly read also leaves the word it begins with: `Carta`, `For`, `Apresentado`.
+NAMELESS = KIND_WORDS | set("""
+    ms manuscript manuscripts manuscrito manuscritos document documents documento documentos archive archives archivo arquivo caixa entry entries autobiography memorandum
+    memoir memoirs report reports telegram telegrams circular miscellaneous other personal correspondence same anon anonymous
+    carta cartas oficio oficios telegrama telegramas correspondencia mensagem relatorio relatorios ata atas anais annaes anuncio anuncios
+    for from to by on sobre apresentado apresentada ao sr
+""".split())
 # An archive by an abbreviation only its book explains: `Crowninshield Family Papers, MS 54, PEM`.
 SIGLA_AT_END_RE = re.compile(r"[,;] ([A-Z]{3,6})[.)\s]*$")
 NOT_ARCHIVE = {"USN", "USS", "USA", "CSN", "CSA", "CSS", "III", "VII", "VIII", "XII", "XIII", "XIV", "XVI", "XVII", "XVIII", "BRASIL", "BRAZIL"}
@@ -183,6 +190,11 @@ def _archive(text: str) -> str:
 
 def _own_words(label: str) -> List[str]:
     return [w for w in _fold(label).split() if w not in KIND_WORDS]
+
+
+def _names_nothing(label: str) -> bool:
+    """`The Papers`, `MS`: whose they are, the reference did not say, or it was not read."""
+    return all(w in NAMELESS for w in _fold(label).split())
 
 
 def _collection(text: str) -> str:
@@ -304,7 +316,8 @@ def reference_of(row: Mapping[str, Any]) -> str:
 def tree(rows: Sequence[Mapping[str, Any]], placed: Optional[Mapping[int, Path]] = None) -> List[Dict[str, Any]]:
     """
     The sources as nested nodes: label, level, how many citations, which works use each, and the ids of the citations that
-    stop there. `vague` are those that gather different sources. The most used come first, but years and boxes keep their order. `placed` are their `paths`, when these are only
+    stop there. `vague` are those that gather different sources: a label of `VAGUE`, or a name that says nothing (`The Papers`) where nothing
+    above it says whose it is, as inside an archive it is a fund. The titles of newspapers are left as they are: `The State` is one. The most used come first, but years and boxes keep their order. `placed` are their `paths`, when these are only
     some of the citations of the books.
     """
     root: Dict[str, Any] = {"children": {}}
@@ -321,13 +334,15 @@ def tree(rows: Sequence[Mapping[str, Any]], placed: Optional[Mapping[int, Path]]
     def natural(text: str) -> List[Any]:
         return [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.split(r"(\d+)", text) if p]
 
-    def finished(node: Dict[str, Any], path: str) -> List[Dict[str, Any]]:
+    def finished(node: Dict[str, Any], path: str, nobody: bool = True) -> List[Dict[str, Any]]:
         out = []
         for key, child in node["children"].items():
             here = f"{path}/{key}" if path else key
+            label = child["labels"].most_common(1)[0][0]
+            vague = label in VAGUE or nobody and child["level"] in ("fundo", "título") and _names_nothing(label)
             out.append({
-                "key": here, "label": (label := child["labels"].most_common(1)[0][0]), "vague": label in VAGUE, "level": child["level"], "count": child["count"],
-                "works": child["works"].most_common(), "ids": child["ids"], "children": finished(child, here),
+                "key": here, "label": label, "vague": vague, "level": child["level"], "count": child["count"],
+                "works": child["works"].most_common(), "ids": child["ids"], "children": finished(child, here, nobody and (vague or child["level"] == "tipo" and label != KINDS["newspaper"])),
             })
         return sorted(out, key=lambda n: (n["label"] == UNPLACED, natural(n["label"].lower())) if n["level"] in ("ano", "caixa") else (n["label"] == UNPLACED, [(0, -len(n["works"]), ""), (0, -n["count"], "")]))
 

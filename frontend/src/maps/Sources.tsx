@@ -12,7 +12,7 @@ type Cut = keyof typeof CUTS;
 const SAYS: Record<Cut, string> = {
   '': '',
   exclusivas: tr`Citadas por uma só obra, entre as que os filtros deixam. O que só uma obra usa conta uma vez, com tudo o que tem dentro.`,
-  compartilhadas: tr`Citadas por duas ou mais obras. “Sem arquivo indicado” e outros nomes que juntam fontes diferentes não contam.`,
+  compartilhadas: tr`Citadas por duas ou mais obras. “Sem arquivo indicado”, “The Papers” e outros nomes que juntam fontes diferentes não contam.`,
 };
 const ORDERS = { '': tr`Obras que citam`, citacoes: tr`Total de citações` };
 type Order = keyof typeof ORDERS;
