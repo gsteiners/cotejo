@@ -4,6 +4,8 @@ What the user says goes to `ocr_fixes` at once, and nothing else changes: `fixes
 only gets it when somebody needs the copy (`up_to_date`), as writing a file of hundreds of megabytes takes seconds: then the pages that changed are written
 again, compared with the original as the first time, and only then does the new file take the place of the other.
 
+It goes on after the copy is in Zotero: what is said then waits in the copy of here until the user puts that one there too (`exchange.py`).
+
 Nobody has to check it all. The doubts come in four groups, the ones that matter most first: in a highlight, in a note or a sentence that cites (`gain.py`) or
 over the number of a note that nothing calls, those in which the others read something else, and the rest.
 """
@@ -19,13 +21,13 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.db import db_session, json_loads
 from app.services import documents, highlights, pdf, under
-from app.services.ocr import fixes, layer, queue, vote
+from app.services.ocr import fixes, layer, originals, queue, vote
 from app.services.ocr.fixes import Box, Fix
 from app.services.pages import hyphened, load_pages, with_hyphens
 
 Row = Dict[str, Any]
 OUTDATED = "O arquivo do Zotero mudou depois desta cópia: refaça-a."
-IN_PLACE = "Esta cópia já está no lugar do PDF do Zotero. Para corrigir mais palavras, desfaça a troca primeiro."
+NO_ORIGINAL = "O original desta obra não está mais guardado, ou mudou. Sem ele, não dá para corrigir mais o texto."
 _texts: Dict[int, Tuple[Any, Dict[str, str]]] = {}  # by document, what is under its highlights in the copy, and of which copy that is
 
 
@@ -36,8 +38,20 @@ def _job(conn: sqlite3.Connection, work_id: int) -> Tuple[sqlite3.Row, Path, sql
     job, folder = queue.ready(conn, work_id)
     doc = conn.execute("SELECT * FROM documents WHERE id = ?", (job["document_id"],)).fetchone()
     if doc["sha256"] and doc["sha256"] != job["sha256"]:
-        raise ValueError(IN_PLACE if conn.execute(f"SELECT {queue.IN_PLACE} {queue.JOBS} WHERE d.id = ?", (doc["id"],)).fetchone()[0] else OUTDATED)
+        if not _is_in_place(conn, doc["id"]):
+            raise ValueError(OUTDATED)
+        if not originals.kept(conn, doc["zotero_key"], job["sha256"]):
+            raise ValueError(NO_ORIGINAL)
     return job, folder, doc
+
+
+def _is_in_place(conn: sqlite3.Connection, document_id: int) -> bool:
+    return bool(conn.execute(f"SELECT {queue.IN_PLACE} {queue.JOBS} WHERE d.id = ?", (document_id,)).fetchone()[0])
+
+
+def _behind(conn: sqlite3.Connection, job: sqlite3.Row, folder: Path, doc: sqlite3.Row, fixed: Dict[int, List[Fix]]) -> Row:
+    """In how many pages what the user said is not yet in the copy (`behind`), nor in the one that is in Zotero (`unsent`)."""
+    return {"behind": len(fixes.behind(folder, fixed)), "unsent": len(queue.unsent(conn, doc["zotero_key"], job["sha256"], fixed)) if _is_in_place(conn, doc["id"]) else 0}
 
 
 def _marks(conn: sqlite3.Connection, document_id: int) -> List[Row]:
@@ -125,7 +139,8 @@ def overview(conn: sqlite3.Connection, work_id: int) -> Row:
     return {
         "title": conn.execute("SELECT title FROM works WHERE id = ?", (work_id,)).fetchone()[0], "document_id": doc["id"], "result": result,
         "pages": [[r["page_num"], r["printed_page"], r["width"], r["height"]] for r in conn.execute("SELECT page_num, printed_page, width, height FROM pages WHERE document_id = ? ORDER BY page_num", (doc["id"],))],
-        "doubts": doubts, "fixes": [_shown(f, lost) for some in fixed.values() for f in some], "behind": len(fixes.behind(folder, fixed)), "marks": len(marks),
+        "doubts": doubts, "fixes": [_shown(f, lost) for some in fixed.values() for f in some], "marks": len(marks), "in_place": _is_in_place(conn, doc["id"]),
+        **_behind(conn, job, folder, doc, fixed),
     }
 
 
@@ -220,33 +235,32 @@ def say(conn: sqlite3.Connection, work_id: int, num: int, boxes: Sequence[Box], 
             "INSERT INTO ocr_fixes (document_id, page_num, boxes_json, was, was_note, text, note, sha256, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (doc["id"], num, json.dumps(places), fixes.said(found), fixes.note_of(found), text, note, job["sha256"], at),
         ).lastrowid
-    return _answer(conn, doc["id"], folder, num, fix_id)
+    return _answer(conn, job, folder, doc, num, fix_id)
 
 
 def _overlap(a: Box, b: Box) -> bool:
     return min(a[2], b[2]) - max(a[0], b[0]) > 0.2 and min(a[3], b[3]) - max(a[1], b[1]) > 0.2
 
 
-def _answer(conn: sqlite3.Connection, document_id: int, folder: Path, num: int, fix_id: Optional[int]) -> Row:
-    fixed = fixes.of_document(conn, document_id)
-    job = conn.execute("SELECT sha256 FROM ocr_jobs WHERE document_id = ?", (document_id,)).fetchone()
+def _answer(conn: sqlite3.Connection, job: sqlite3.Row, folder: Path, doc: sqlite3.Row, num: int, fix_id: Optional[int]) -> Row:
+    fixed = fixes.of_document(conn, doc["id"])
     some = fixed.get(num, [])
     lost = _lost(folder, job["sha256"], {num: some})
     return {
-        "page_num": num, "fix": fix_id, "fixes": [_shown(f, lost) for f in some], "behind": len(fixes.behind(folder, fixed)),
+        "page_num": num, "fix": fix_id, "fixes": [_shown(f, lost) for f in some], **_behind(conn, job, folder, doc, fixed),
         "doubts": {f"{num}-{n}": _fix_of(d, some, lost) for n, d in enumerate(_report(folder)[str(num)]["doubts"])},
     }
 
 
 def take_back(conn: sqlite3.Connection, work_id: int, fix_id: int) -> Row:
     """Undoes what was said of a place, and what was said later over the same words, which had been read in what goes away."""
-    _, folder, doc = _job(conn, work_id)
+    job, folder, doc = _job(conn, work_id)
     fix = next((f for some in fixes.of_document(conn, doc["id"]).values() for f in some if f.id == fix_id), None)
     if not fix:
         raise ValueError("Esta correção não existe mais.")
     gone = [f.id for f in fixes.of_document(conn, doc["id"])[fix.page] if f.id == fix_id or f.id > fix_id and any(_overlap(a, b) for a in f.boxes for b in fix.boxes)]
     conn.executemany("DELETE FROM ocr_fixes WHERE id = ?", [(i,) for i in gone])
-    return _answer(conn, doc["id"], folder, fix.page, None)
+    return _answer(conn, job, folder, doc, fix.page, None)
 
 
 # --------------------------------------------------------------------------- in the copy
@@ -261,16 +275,17 @@ def up_to_date(work_id: int) -> Path:
             if not (behind := fixes.behind(folder, fixed)):
                 return copy
             _, _, doc = _job(conn, work_id)
-            file = documents.resolve_document(conn, doc)
-        if not file:
+            file, kept = documents.resolve_document(conn, doc), originals.kept(conn, doc["zotero_key"], job["sha256"])
+        if not file and not kept:
             raise ValueError("O arquivo não está no caminho indicado.")
         new = folder / "nova.pdf"
         try:
             with queue.lent() as apart:
-                if apart(documents.sha256, file) != job["sha256"]:
-                    raise ValueError(OUTDATED)
-                apart(layer.rewrite, file, copy, new, folder, {n: fixed.get(n, []) for n in behind}, job["sha256"], seconds=queue.BUILD_SECONDS)
-                problem = apart(layer.differences, file, new, json.loads(job["todo_json"]), set(behind), seconds=queue.BUILD_SECONDS)
+                original = originals.find(job["sha256"], file, kept, lambda f: apart(documents.sha256, f))
+                if not original:
+                    raise ValueError(NO_ORIGINAL if kept else OUTDATED)
+                apart(layer.rewrite, original, copy, new, folder, {n: fixed.get(n, []) for n in behind}, job["sha256"], seconds=queue.BUILD_SECONDS)
+                problem = apart(layer.differences, original, new, json.loads(job["todo_json"]), set(behind), seconds=queue.BUILD_SECONDS)
             if problem:
                 raise ValueError(f"A cópia não foi aceita: {problem}")
             try:

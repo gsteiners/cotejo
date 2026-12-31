@@ -189,8 +189,18 @@ def note_written(folder: Path, signed: Dict[str, str]) -> None:
     _written_file(folder).write_text(json.dumps(signed), "utf-8")
 
 
+def written(folder: Path) -> Dict[str, str]:
+    """What the copy has of the user, as `signs` says it."""
+    file = _written_file(folder)
+    return json.loads(file.read_text("utf-8")) if file.is_file() else {}
+
+
+def lacking(there: Dict[str, str], pages: Dict[int, List[Fix]]) -> List[int]:
+    """The pages in which a copy that has this of the user does not have what they say now."""
+    now = signs(pages)
+    return sorted(int(n) for n in {*there, *now} if there.get(n) != now.get(n))
+
+
 def behind(folder: Path, pages: Dict[int, List[Fix]]) -> List[int]:
     """The pages in which the copy does not have yet what the user said."""
-    file = _written_file(folder)
-    there, now = json.loads(file.read_text("utf-8")) if file.is_file() else {}, signs(pages)
-    return sorted(int(n) for n in {*there, *now} if there.get(n) != now.get(n))
+    return lacking(written(folder), pages)

@@ -1034,11 +1034,14 @@ export interface TextCheck {
   fixes: TextFix[];
   /** The pages in which the copy does not have yet what the user said. */
   behind: number;
+  /** Whether the PDF in Zotero is already one of these copies, and the pages in which it does not have yet what the user said. */
+  in_place: boolean;
+  unsent: number;
   marks: number;
 }
 
 /** After saying something of a page, or taking it back: all that was said of it, and of each of its doubts. */
-export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; doubts: Record<string, number | null> }
+export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; unsent: number; doubts: Record<string, number | null> }
 
 export interface TextWord { row: number; box: Box; text: string; note: number; changed: boolean; doubt: boolean; fix: number | null }
 export interface CheckedPage { page_num: number; words: TextWord[]; fixes: TextFix[] }
@@ -1071,6 +1074,8 @@ export interface Rescan {
   measured: boolean;
   /** How many things the user said of its words. */
   fixes: number;
+  /** The pages in which the copy that is in Zotero does not have them yet. */
+  unsent: number;
   /** The file is another one since the copy was made. */
   outdated: boolean;
   /** The file in the library is this copy. */
@@ -1093,11 +1098,11 @@ export interface Exchange {
   done: { at: string; size: number; kept: boolean } | null;
 }
 /** What there is to know before the last click. With `blocks`, it cannot be done. */
-export interface ExchangeLook { back: boolean; title: string; file: string; size: number; new_size: number; blocks: { id: string; message: string }[]; warnings: { id: string; message: string }[] }
+export interface ExchangeLook { back: boolean; /** The PDF in Zotero is already a copy of ours. */ again: boolean; title: string; file: string; size: number; new_size: number; blocks: { id: string; message: string }[]; warnings: { id: string; message: string }[] }
 export interface Originals {
   folder: string;
   size: number;
-  /** `needed`: without it, the exchange cannot be undone. `work_id` is null when the work is not here any more. */
+  /** `needed`: without it, the exchange cannot be undone, nor the text corrected. `work_id` is null when the work is not here any more. */
   items: { id: number; title: string; work_id: number | null; at: string; size: number; needed: boolean; busy: boolean }[];
 }
 

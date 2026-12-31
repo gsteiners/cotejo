@@ -35,12 +35,12 @@ const isWriting = (e: KeyboardEvent) => e.ctrlKey || e.altKey || e.metaKey || !!
 export function CheckText() {
   const { params } = useMap();
   const id = Number(params.get('obra'));
-  const { data, error, set } = useData(() => api.textCheck(id), [id]);
+  const { data, error, set, reload } = useData(() => api.textCheck(id), [id]);
   if (!data) return <div className="p-4 mx-auto max-w-5xl"><a className="link text-xs" href={href('biblioteca', id)}>{tr`← Biblioteca`}</a><Loading error={error} /></div>;
-  return <Checking key={id} id={id} check={data} onChange={set} />;
+  return <Checking key={id} id={id} check={data} onChange={set} reload={reload} />;
 }
 
-function Checking({ id, check, onChange }: { id: number; check: TextCheck; onChange: (c: TextCheck) => void }) {
+function Checking({ id, check, onChange, reload }: { id: number; check: TextCheck; onChange: (c: TextCheck) => void; reload: () => Promise<void> }) {
   const { params, change } = useMap();
   const tab = (params.get('aba') as Tab | null) ?? 'resumo';
   const writing = useAction();
@@ -51,7 +51,7 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
   const keep = (a: TextAnswer) => {
     const c = now.current;
     onChange(now.current = {
-      ...c, behind: a.behind, fixes: [...c.fixes.filter((f) => f.page_num !== a.page_num), ...a.fixes], doubts: c.doubts.map((d) => (d.id in a.doubts ? { ...d, fix: a.doubts[d.id] } : d)),
+      ...c, behind: a.behind, unsent: a.unsent, fixes: [...c.fixes.filter((f) => f.page_num !== a.page_num), ...a.fixes], doubts: c.doubts.map((d) => (d.id in a.doubts ? { ...d, fix: a.doubts[d.id] } : d)),
     });
   };
   const shared: Shared = {
@@ -71,11 +71,14 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
             {writing.busy ? tr`Escrevendo…` : tr`Escrever ${times(check.behind, tr`página corrigida`, tr`páginas corrigidas`)} na cópia`}
           </button>
           : <a className="btn" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>}
-        <button className="btn btn-primary" disabled={!rescans.data} onClick={() => setExchanging(true)}>{tr`Trocar no Zotero…`}</button>
+        {check.unsent > 0 && <span className="text-xs text-muted">{times(check.unsent, tr`página corrigida ainda não está no Zotero`, tr`páginas corrigidas ainda não estão no Zotero`)}</span>}
+        <button className="btn btn-primary" disabled={!rescans.data || check.in_place && !check.unsent} title={check.in_place && !check.unsent ? tr`O PDF do Zotero já tem todas as suas correções` : undefined} onClick={() => setExchanging(true)}>
+          {check.in_place ? tr`Atualizar no Zotero…` : tr`Trocar no Zotero…`}
+        </button>
       </div>
       <p className="text-muted mb-3">{check.title}</p>
       <ErrorNote>{writing.error}</ErrorNote>
-      {exchanging && <ExchangeDialog id={id} back={false} known={rescans} onClose={(done) => { setExchanging(false); if (done) go('biblioteca', id); }} />}
+      {exchanging && <ExchangeDialog id={id} back={false} again={check.in_place} known={rescans} onClose={(done) => { setExchanging(false); if (done) { if (check.in_place) reload(); else go('biblioteca', id); } }} />}
       <Tabs value={tab} onChange={(aba) => change({ aba })} options={{ resumo: tr`Resumo`, destaques: tr`Destaques`, duvidas: left ? tr`Dúvidas (${left.toLocaleString(LOCALE)})` : tr`Dúvidas`, pagina: tr`Página` }} />
       <div className="mt-4">
         {tab === 'destaques' ? <Marks {...shared} /> : tab === 'duvidas' ? <Doubts {...shared} /> : tab === 'pagina' ? <OnePage {...shared} /> : <Summary {...shared} />}
@@ -98,7 +101,8 @@ function Summary({ check, toPage }: Shared) {
   return (
     <div className="space-y-4">
       <section className="card p-4">
-        <p>{tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você corrige aqui muda esse arquivo: isso só acontece em “Trocar no Zotero…”.`}</p>
+        <p>{check.in_place ? tr`O PDF do Zotero já é esta cópia. O que você corrige aqui fica guardado, e só chega ao Zotero, à busca e às citações em “Atualizar no Zotero…”, com tudo de uma vez.`
+          : tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você corrige aqui muda esse arquivo: isso só acontece em “Trocar no Zotero…”.`}</p>
         <p className="text-muted mt-1">{tr`Não é preciso conferir tudo: comece pelas dúvidas que estão nos seus destaques e nas citações.`}</p>
         <div className="flex flex-wrap gap-x-10 gap-y-4 mt-3">
           <Compared r={r} />

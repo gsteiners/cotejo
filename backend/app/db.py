@@ -330,7 +330,8 @@ CREATE TABLE IF NOT EXISTS ocr_fixes (
 CREATE INDEX IF NOT EXISTS idx_ocr_fixes_document ON ocr_fixes(document_id);
 
 -- Each time that such a copy took the place of the PDF in the user's library: see services/ocr/exchange.py. It goes by the key of Zotero, and not by our ids, as the
--- original that is kept must still be shown, and can still go back, when the work was deleted here and brought again.
+-- original that is kept must still be shown, and can still go back, when the work was deleted here and brought again. When a copy with more corrections takes the place of
+-- the one that is there, it is another row, with the same original.
 CREATE TABLE IF NOT EXISTS pdf_exchanges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     attachment_key TEXT NOT NULL,
@@ -339,11 +340,11 @@ CREATE TABLE IF NOT EXISTS pdf_exchanges (
     target TEXT NOT NULL, -- the file in the library
     beside TEXT DEFAULT '', -- the name, in the same folder, of the one that is to take its place
     kept TEXT DEFAULT '', -- the name of the original in `data/originais`; empty when it is not there, or the user deleted it
-    old_sha256 TEXT NOT NULL,
-    new_sha256 TEXT DEFAULT '',
+    old_sha256 TEXT NOT NULL, -- the original, which is what comes back. A migration adds `from_sha256`, the file that was there: the original or, from the second time on, an earlier copy
+    new_sha256 TEXT DEFAULT '', -- and `written_json`, what the new one has of the user, as `fixes.signs` says it
     old_size INTEGER DEFAULT 0,
     new_size INTEGER DEFAULT 0,
-    last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` at the time: the updates of texts that are later are of the new PDF
+    last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` when the original was taken from there: the updates of texts that are later are of our copies
     problem TEXT DEFAULT '',
     at TEXT NOT NULL,
     ended_at TEXT DEFAULT ''
@@ -909,6 +910,17 @@ def _m20_corrections_of_notes(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE citation_edits ADD COLUMN notes_json TEXT DEFAULT ''")
 
 
+def _m21_a_copy_after_another(conn: sqlite3.Connection) -> None:
+    """A PDF may be exchanged many times. Of an exchange in force, what the copy that is there has of the user is what is noted beside it, as nothing could change it since."""
+    conn.execute("ALTER TABLE pdf_exchanges ADD COLUMN from_sha256 TEXT DEFAULT ''")
+    conn.execute("ALTER TABLE pdf_exchanges ADD COLUMN written_json TEXT DEFAULT '{}'")
+    conn.execute("UPDATE pdf_exchanges SET from_sha256 = old_sha256")
+    for exchange_id, document_id in conn.execute("SELECT x.id, d.id FROM pdf_exchanges x JOIN documents d ON d.zotero_key = x.attachment_key AND d.source = 'zotero' WHERE x.state = 'done'").fetchall():
+        noted = DB_PATH.parent / "ocr" / str(document_id) / "escrito.json"
+        if noted.is_file():
+            conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (noted.read_text("utf-8"), exchange_id))
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -930,6 +942,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m18_boards_have_a_key,
     _m19_index_of_where_a_source_was_read,
     _m20_corrections_of_notes,
+    _m21_a_copy_after_another,
 ]
 
 

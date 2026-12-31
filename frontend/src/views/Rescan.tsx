@@ -66,7 +66,8 @@ export function Compared({ r }: { r: RescanResult }) {
   );
 }
 
-function Ready({ id, r, inPlace }: { id: number; r: RescanResult; inPlace: boolean }) {
+/** `open`: its words may be corrected, which needs the original once the copy is in Zotero. */
+function Ready({ id, r, inPlace, open }: { id: number; r: RescanResult; inPlace: boolean; open: boolean }) {
   return (
     <>
       {!inPlace && <p className="text-xs">{tr`A cópia está pronta: só o texto invisível mudou. O arquivo do Zotero continua como era, e a obra ainda usa o texto antigo.`}</p>}
@@ -77,9 +78,9 @@ function Ready({ id, r, inPlace }: { id: number; r: RescanResult; inPlace: boole
         <li>{tr`${r.doubts} dúvidas, em que os leitores não concordam: ficou o que o Tesseract leu`}</li>
         {r.marks > 0 && <li>{tr`${r.marks_placed} de ${r.marks} destaques têm texto por baixo`}</li>}
       </ul>
-      {!inPlace && (
+      {open && (
         <>
-          <a className="btn inline-block my-1" href={href('biblioteca', 'texto', { obra: id })}>{tr`Conferir o texto`}</a>{' '}
+          <a className="btn inline-block my-1" href={href('biblioteca', 'texto', { obra: id })}>{inPlace ? tr`Continuar a corrigir o texto` : tr`Conferir o texto`}</a>{' '}
           <a className="link text-xs ml-2" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>
         </>
       )}
@@ -89,7 +90,7 @@ function Ready({ id, r, inPlace }: { id: number; r: RescanResult; inPlace: boole
 
 /** How the new text of a work is, in few words. */
 export const saidOf = (j: Rescan) => (j.paused ? tr`em pausa` : j.state === 'waiting' ? tr`na fila` : j.state === 'working' ? (j.doing === 'reading' && j.pages ? percent(Math.floor((j.done / j.pages) * 100) / 100) : tr`em andamento`)
-  : j.in_place ? tr`trocado no Zotero` : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
+  : j.in_place ? (j.unsent ? tr`falta atualizar no Zotero` : tr`trocado no Zotero`) : j.state === 'ready' ? tr`cópia pronta` : tr`não foi feito`);
 
 /** Whether there is something to say or to offer of the new text of a work. */
 export const isRescanned = (known: Known, id: number, faulty: boolean) => !!known.data && (!!known.data.works[id] || faulty || isShown(known.data.exchanges[id]));
@@ -102,19 +103,19 @@ export function RescanOf({ id, known, faulty }: { id: number; known: Known; faul
   if (!all || !isRescanned(known, id, faulty)) return known.error && faulty ? <ErrorNote>{known.error}</ErrorNote> : null;
   const going = job?.state === 'waiting' || job?.state === 'working';
   const exchanging = !!all.exchanges[id]?.running;
-  const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito${!!job.fixes && tr`, e o que você já conferiu nela`}? O arquivo do Zotero não é tocado.` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
+  const discard = () => confirm(job?.state === 'ready' ? tr`Apagar a cópia com o texto refeito${!!job.fixes && tr`, e o que você já conferiu nela`}? O arquivo do Zotero não é tocado.${job.in_place && ` ${tr`Mas, para corrigir mais o texto, será preciso desfazer a troca e refazê-lo.`}`}` : tr`Desistir de refazer o texto? O que já foi lido é apagado, e o arquivo do Zotero não é tocado.`)
     && run(async () => known.set(await api.dropRescan(id)));
   return (
     <section>
       {(job || isShown(all.exchanges[id])) && <h4 className="font-semibold mb-1">{tr`Texto refeito`}</h4>}
       {going && <Progress job={job} />}
       {going && all.problem && <p className="text-xs text-muted">{all.problem}</p>}
-      {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} inPlace={job.in_place} />}
+      {job?.state === 'ready' && job.result && <Ready id={id} r={job.result} inPlace={job.in_place} open={!exchanging && (!job.in_place || !!all.exchanges[id]?.done?.kept)} />}
       {job?.outdated && <p className="text-xs text-bad">{tr`O arquivo do Zotero mudou depois desta cópia: refaça-a.`}</p>}
       {(job?.state === 'refused' || job?.state === 'failed') && <p className="text-xs text-bad">{job.problem}</p>}
       {job?.state === 'refused' && job.result && <Compared r={job.result} />}
       {job?.state === 'failed' && <p className="text-xs text-muted">{tr`O que já foi lido está guardado, e dá para continuar de onde parou.`}</p>}
-      <ExchangeOf id={id} known={known} ready={job?.state === 'ready' && !job.outdated && !job.in_place} />
+      <ExchangeOf id={id} known={known} ready={job?.state === 'ready' && !job.outdated && !job.in_place} unsent={job?.in_place ? job.unsent : 0} />
       <ErrorNote>{error}</ErrorNote>
       <div className="flex flex-wrap gap-2 mt-2">
         {!exchanging && !job?.in_place && (!job && faulty || job?.state === 'failed' || !!job && !going && (job.outdated || !!job.result && !job.model)) && <button className="btn" disabled={busy} title={tr`Lê de novo as imagens das páginas e escreve o texto numa cópia do PDF`} onClick={() => setAsking(true)}>{job?.state === 'failed' ? tr`Continuar…` : tr`Refazer o texto…`}</button>}
