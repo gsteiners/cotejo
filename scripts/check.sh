@@ -13,6 +13,7 @@ LEFT_OUT="tests.test_maxqda.TestMaxqda tests.test_dissertation.TestExample tests
 
 # Whatever a test forgets to isolate finds nobody, and not the user's programs, accounts or vault.
 export COTEJO_ZOTERO_URL=http://127.0.0.1:9 COTEJO_KOOFR_URL=http://127.0.0.1:9 COTEJO_DEEPL_URL=http://127.0.0.1:9
+export COTEJO_OPENALEX_URL=http://127.0.0.1:9
 export COTEJO_OBSIDIAN_DIR="" COTEJO_TABLET_DIR=none COTEJO_TESSERACT=none PYTHONUTF8=1
 unset COTEJO_DB_PATH
 

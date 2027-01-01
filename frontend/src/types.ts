@@ -951,7 +951,7 @@ export interface Settings {
   /** That of the pictures: as above, or `same`. */
   vision_provider: string;
   vision_model: string;
-  /** Of these and of `deepl_key`: sent when it is typed; what comes is only `1`, when there is one. */
+  /** Of these, of `deepl_key` and of `openalex_key`: sent when it is typed; what comes is only `1`, when there is one. */
   claude_key: string;
   gemini_key: string;
   openai_key: string;
@@ -966,7 +966,7 @@ export interface Settings {
   /** What it translates into; empty, the language of the interface. */
   translator_target: string;
   deepl_key: string;
-  openalex_email: string;
+  openalex_key: string;
   zotero_dir: string;
   zotero_attachments: string;
   /** Where the notes of the works go, in a vault of Obsidian; empty when there is none. */

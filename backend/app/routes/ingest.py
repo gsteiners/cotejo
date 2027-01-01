@@ -8,7 +8,7 @@ from app import language
 from app.db import db_session
 from app.security import MAX_PDF_BYTES
 from app.services import ai_queue, obsidian, ollama, paid_models
-from app.services.ingestor import harvest_from_openalex, ingest_bibtex_entries, ingest_uploaded_pdf
+from app.services.ingestor import OpenAlexError, find_in_openalex, ingest_bibtex_entries, ingest_uploaded_pdf, store_from_openalex
 from app.services.llm_provider import DEFAULTS, KEYS, check_ollama_url, get_settings, services_used, wake_apart
 from app.services.ocr import quality, tesseract
 
@@ -42,7 +42,7 @@ class Settings(BaseModel):
     translator_model: Optional[str] = None
     translator_target: Optional[Literal["", "PT", "EN", "ES", "FR", "DE", "IT"]] = None
     deepl_key: Optional[str] = None
-    openalex_email: Optional[str] = None
+    openalex_key: Optional[str] = None
     zotero_dir: Optional[str] = None
     zotero_attachments: Optional[str] = None
     obsidian_dir: Optional[str] = None
@@ -83,11 +83,17 @@ def ingest_bibtex(req: BibtexRequest) -> Dict[str, Any]:
 
 @router.post("/ingest/openalex")
 async def ingest_openalex(req: OpenAlexRequest) -> Dict[str, Any]:
+    """`problem` says why those that cite the works are missing, when the works came and they did not."""
     with db_session() as conn:
-        try:
-            return await harvest_from_openalex(conn, req.query, req.entity_type, req.max_works, req.harvest_citations)
-        except Exception as e:
-            raise HTTPException(status_code=400, detail=f"A busca no OpenAlex falhou: {e or type(e).__name__}")
+        key = get_settings(conn)["openalex_key"]
+    try:
+        found = await find_in_openalex(key, req.query, req.entity_type, req.max_works, req.harvest_citations)
+        with db_session() as conn:
+            return store_from_openalex(conn, found)
+    except OpenAlexError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:  # its name alone, as nobody knows what it would say
+        raise HTTPException(status_code=400, detail=f"A busca no OpenAlex falhou: {type(e).__name__}")
 
 
 def _shown(cfg: Dict[str, str]) -> Dict[str, str]:

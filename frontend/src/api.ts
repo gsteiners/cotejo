@@ -368,7 +368,8 @@ export const api = {
     call<{ work_id: number; title: string; citation_extraction: { events_created: number } }>('/api/ingest/pdf', 'POST', form),
   importBibtex: (bibtex: string) => call<{ imported_count: number }>('/api/ingest/bibtex', 'POST', { bibtex }),
   importOpenAlex: (body: { query: string; entity_type: string; max_works: number; harvest_citations: boolean }) =>
-    call<{ works_added: number; citing_edges_added: number; thinker_name: string }>('/api/ingest/openalex', 'POST', body),
+    // `citing_searched`: of how many works it is known who cites them. `problem`: why it is not known of all those asked for.
+    call<{ works_added: number; citing_searched: number; citing_edges_added: number; problem: string; thinker_name: string }>('/api/ingest/openalex', 'POST', body),
   settings: () => call<Settings>('/api/settings'),
   saveSettings: (body: Partial<Settings>) => call<Settings>('/api/settings', 'POST', body),
 };

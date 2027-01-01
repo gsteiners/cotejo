@@ -36,14 +36,14 @@ DEFAULTS = {
     "translator_model": "translategemma:12b",
     "translator_target": "",  # "PT", "EN"…; empty, the language of the interface
     "deepl_key": "",  # never sent to the page: see `routes/ingest.py`
-    "openalex_email": "",
+    "openalex_key": "",  # optional, and never sent to the page: see `ingestor.find_in_openalex`
     "zotero_dir": "",  # empty: the folders written in Zotero's own preferences
     "zotero_attachments": "",
     "text_quality": "1",  # "0": the text of the scanned PDFs is measured only when the user asks for it: see `ocr/quality.py`
     "tessdata_dir": "",  # the languages of Tesseract; empty: where it keeps them
     "obsidian_dir": "",  # where the notes of the works go, in a vault of Obsidian: see `obsidian.py`
 }
-KEYS = {"deepl_key", *(s.key for s in paid_models.SERVICES.values())}  # the settings that the page never gets
+KEYS = {"deepl_key", "openalex_key", *(s.key for s in paid_models.SERVICES.values())}  # the settings that the page never gets
 TIMEOUT_SECONDS = 180
 
 

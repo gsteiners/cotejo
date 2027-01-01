@@ -19,8 +19,7 @@ export const nameOf = (service: Service) => SERVICES[service][0];
 
 /** Makes of the form what the settings take: a key goes only when it was typed, and empty when it is to be deleted. */
 export function keysOf(body: Record<string, string>) {
-  for (const service of Object.keys(SERVICES) as Service[]) {
-    const key = keyOf(service);
+  for (const key of [...(Object.keys(SERVICES) as Service[]).map(keyOf), 'deepl_key', 'openalex_key']) {
     if (body[`forget_${key}`]) body[key] = '';
     else if (!body[key]?.trim()) delete body[key];
     delete body[`forget_${key}`];

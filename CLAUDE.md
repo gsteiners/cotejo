@@ -34,6 +34,7 @@ bash scripts/check.sh                                # all of these but `measure
 | `COTEJO_KOOFR_URL` | the same | the user's Koofr, with the stored password |
 | `COTEJO_DEEPL_URL` | the same | DeepL, which spends the user's characters |
 | `COTEJO_AI_URL` | the same, one for the three | Claude, Gemini and ChatGPT, with the stored keys, which spend the user's money |
+| `COTEJO_OPENALEX_URL` | the same | OpenAlex, with the stored key if there is one, which spends the limit of the day |
 | `COTEJO_OBSIDIAN_DIR` | empty, or a folder of an invented vault | the vault of the settings |
 
 The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
@@ -51,7 +52,7 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - Requests must name a local Host, and changes must come from the program's own page. Bodies are capped at 5 MiB, except those of `UPLOADS`: a new upload endpoint needs its own line there.
 - The CSP is `'self'` only: bundle fonts and scripts, never load them from a CDN. `boardFonts`, in `vite.config.ts`, takes the CDN out of Excalidraw. After changing its version, open a board with cards and see that `restore` of the Obsidian plugin keeps all of what is saved.
 - The `sandbox` in the answer of `/api/documents/{id}/picture` keeps the scripts of an SVG from running as ours.
-- The keys of DeepL and of the paid models are in `app_settings`, and so in the backups. The page only gets whether there is each (`_shown`, in `routes/ingest.py`, by `llm_provider.KEYS`, where a new one goes too): never send them, log them or put them in an address.
+- The keys of DeepL, of OpenAlex and of the paid models are in `app_settings`, and so in the backups. The page only gets whether there is each (`_shown`, in `routes/ingest.py`, by `llm_provider.KEYS`, where a new one goes too): never send them, log them or put them in an address.
 
 ## Languages
 

@@ -61,9 +61,6 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
     const body = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     if (text !== 'none') body.ai_review = body.ai_review ? '1' : '';
     if (local || translator === 'ollama') body.ollama_start = body.ollama_start ? '1' : '';
-    if (body.forget_key) body.deepl_key = '';
-    else if (!body.deepl_key?.trim()) delete body.deepl_key; // the one there is stays
-    delete body.forget_key;
     keysOf(body);
     body.text_quality = body.text_quality ? '1' : '0';
     run(async () => {
@@ -147,7 +144,7 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
                       <input className="field" name="deepl_key" type="password" autoComplete="off" required={!data.deepl_key} placeholder={data.deepl_key ? tr`Há uma chave guardada. Escreva outra para trocá-la` : ''} />
                     </label>
                     <p className="text-muted text-xs">{tr`Ela fica em deepl.com, na sua conta, em “API Keys”. É guardada só no banco de dados deste computador.`}</p>
-                    {data.deepl_key && <label className="flex gap-2"><input type="checkbox" name="forget_key" value="1" /><span>{tr`Apagar a chave guardada`}</span></label>}
+                    {data.deepl_key && <label className="flex gap-2"><input type="checkbox" name="forget_deepl_key" value="1" /><span>{tr`Apagar a chave guardada`}</span></label>}
                   </>
                 )}
               </div>
@@ -201,11 +198,14 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
                 ) : <p className="text-muted text-xs">{tr`Tesseract encontrado. Idiomas: ${quality.languages.length > 12 ? tr`${quality.languages.length} idiomas` : quality.languages.map((l) => LANGUAGES[TESSERACT[l]] ?? l).join(', ')}.`}</p>)}
               </div>
             </Fold>
-            <Fold id="config.openalex" title="OpenAlex" says={now('openalex_email') || tr`Sem e-mail`}>
-              <label className="block">
-                <span className="label">{tr`E-mail enviado ao OpenAlex (opcional)`}</span>
-                <input className="field" name="openalex_email" type="email" defaultValue={data.openalex_email} />
-              </label>
+            <Fold id="config.openalex" title="OpenAlex" says={now('openalex_key').trim() || (data.openalex_key && !fields.forget_openalex_key) ? tr`Com chave` : tr`Sem chave`}>
+              <div className="space-y-3">
+                <label className="block"><span className="label">{tr`Chave da API do OpenAlex (opcional)`}</span>
+                  <input className="field" name="openalex_key" type="password" autoComplete="off" placeholder={data.openalex_key ? tr`Há uma chave guardada. Escreva outra para trocá-la` : ''} />
+                </label>
+                <p className="text-muted text-xs">{tr`A importação funciona sem chave, com um limite diário pequeno, dividido com quem usa a mesma rede. Com uma chave gratuita, o limite é só seu e dez vezes maior. Para ter uma, crie uma conta em openalex.org, confirme o e-mail e copie a chave em “API key”, nas configurações de lá. Ela é guardada só no banco de dados deste computador.`}</p>
+                {data.openalex_key && <label className="flex gap-2"><input type="checkbox" name="forget_openalex_key" value="1" /><span>{tr`Apagar a chave guardada`}</span></label>}
+              </div>
             </Fold>
             <Originals onLeave={onClose} />
           </>
