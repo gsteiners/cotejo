@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Counted, Scope
-from app.services import apud, coded, coupling, crossing, groups, maps, matrix
+from app.services import apud, cocitation, coded, coupling, crossing, groups, maps, matrix, source_matrix
 from app.services.codebook import listed
 
 router = APIRouter(prefix="/api/maps", tags=["maps"])
@@ -108,6 +108,12 @@ def sources(scope: Scope) -> Dict[str, Any]:
     return _draw(lambda conn: maps.sources(conn, *scope.of(conn)))
 
 
+@router.get("/source-matrix")
+def sources_across(scope: Scope, by: matrix.By = "work", single: bool = False, whole: Whole = False) -> Dict[str, Any]:
+    """The primary sources in each work, or group of works. `single` also brings those that only one work cites."""
+    return _draw(lambda conn: source_matrix.across(conn, by, single, *scope.of(conn), scope.inside(by), None if whole else source_matrix.MOST))
+
+
 @router.get("/themes")
 def themes(scope: Scope, by: Literal["author", "work", "primary"] = "author", whole: Whole = False) -> Dict[str, Any]:
     """Whom each code cites: the first of the tree, those right under the one chosen, or the ones chosen side by side."""
@@ -124,6 +130,12 @@ def codes_across(scope: Scope, by: matrix.By = "work", each: bool = False) -> Di
 def codes_together(scope: Scope, near: Literal["highlight", "page"] = "highlight", each: bool = False) -> Dict[str, Any]:
     """Which codes are in the same highlights, or on the same pages. Codes choose the rows and are not crossed."""
     return _answer(lambda conn: matrix.together(conn, listed(scope.code), each, near, scope.works(conn)))
+
+
+@router.get("/cocitation")
+def cited_together(scope: Scope, by: cocitation.By = "author", whole: Whole = False) -> Dict[str, Any]:
+    """Which authors, or works, are cited in the same notes, or on the same pages."""
+    return _draw(lambda conn: cocitation.together(conn, by, *scope.of(conn), None if whole else cocitation.MOST))
 
 
 @router.get("/apud")

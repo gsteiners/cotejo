@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { EN } from './src/lang/en.ts';
 
 /** What seems Portuguese and is not a text of the interface: values of the server, and an example that is the same in every language. */
-const NOT_TEXT = [/^src\/lang\//, /Sources\.tsx: (?:série|título)$/, /Vocabulary\.tsx: Pará$/, /SettingsDialog\.tsx: Português \(Brasil\)$/];
+const NOT_TEXT = [/^src\/lang\//, /(?:Sources|maps\/shared)\.tsx: (?:série|título)$/, /Vocabulary\.tsx: Pará$/, /SettingsDialog\.tsx: Português \(Brasil\)$/];
 const PORTUGUESE = /[à-öø-úÀ-ÖØ-Ú]|\s(?:de|do|da|dos|das|em|no|na|com|sem|para|por|que|uma?|os|as|ao|não)(?:\s|$)|^(?:de|do|da|em|no|na|com|sem|para|por|que|uma?|os|as|ao)\s/i;
 
 const used = new Set();

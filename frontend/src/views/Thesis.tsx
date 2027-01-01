@@ -5,6 +5,7 @@ import { AreaNav, Groups } from '../components/AreaNav';
 import { AnswerView, AskStatus, AskWhere, useAsk } from '../components/Ask';
 import { SideButtons } from '../components/Evidence';
 import { tr } from '../lang';
+import { times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
 import { href, useRoute } from '../route';
 import { Bridge } from '../thesis/Bridge';
@@ -150,6 +151,10 @@ function Hypotheses() {
   );
 }
 
+/** Many passages of one book are not many works that say the same. */
+const worksOf = (items: Evidence[]) => new Set(items.map((e) => e.work_id)).size;
+const inWorks = (items: Evidence[]) => items.length > 0 && tr`, em ${times(worksOf(items), tr`obra`, tr`obras`)}`;
+
 function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () => Promise<void> }) {
   const { error, run } = useAction();
   const { focus } = useShared();
@@ -164,7 +169,7 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
   return (
     <details className="card p-4 mt-4">
       <summary className="font-semibold">
-        {h.title} <span className="text-muted font-normal text-xs ml-2">{tr`${HYPOTHESIS_STATUS[h.status]} · ${h.supports.length} a favor · ${h.contradicts.length} contra`}</span>
+        {h.title} <span className="text-muted font-normal text-xs ml-2">{tr`${HYPOTHESIS_STATUS[h.status]} · ${h.supports.length} a favor${inWorks(h.supports)} · ${h.contradicts.length} contra${inWorks(h.contradicts)}`}</span>
       </summary>
       <div className="space-y-4 mt-4">
         <div className="flex gap-2">
@@ -181,7 +186,7 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
         <div className="grid md:grid-cols-2 gap-4">
           {(['supports', 'contradicts'] as Side[]).map((side) => (
             <section key={side}>
-              <h3 className="font-semibold mb-2">{side === 'supports' ? tr`A favor` : tr`Contra`}</h3>
+              <h3 className="font-semibold mb-2">{side === 'supports' ? tr`A favor` : tr`Contra`}{h[side].length > 0 && <span className="text-muted font-normal text-xs ml-2">{tr`${times(h[side].length, tr`trecho`, tr`trechos`)} em ${times(worksOf(h[side]), tr`obra`, tr`obras`)}`}</span>}</h3>
               {!h[side].length && <p className="text-muted text-xs">{tr`Nenhum trecho.`}</p>}
               {h[side].filter((e) => !e.highlight).map((e) => <Item key={e.event_id} e={e} onRemove={() => run(async () => { await api.setEvidence(h.id, e.event_id!, null); await reload(); })} />)}
               {[...new Set(h[side].filter((e) => e.highlight).map((e) => e.origin ?? ''))].map((origin) => (

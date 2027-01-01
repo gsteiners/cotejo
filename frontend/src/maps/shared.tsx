@@ -45,6 +45,9 @@ export const shortWork = (w: MapWork) => `${surname(w.author) || cut(w.title, 18
 export const fullWork = (w: MapWork) => `${w.author || tr`Sem autor`}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
 export const times = (n: number, one = tr`citação`, many = tr`citações`) => `${n} ${n === 1 ? one : many}`;
 
+/** What the server calls each level of the tree of primary sources, as it is shown. */
+export const LEVELS: Record<string, string> = { tipo: tr`tipo`, arquivo: tr`arquivo`, fundo: tr`fundo`, 'série': tr`série`, caixa: tr`caixa`, 'título': tr`título`, ano: tr`ano` };
+
 /** The state of a map lives in the address, also for the lists of the dissertation. What is chosen in it is not a step for the back button. */
 export function useMap() {
   const { area, id, params } = useRoute();
@@ -152,6 +155,9 @@ export const scopeKey = (s: Scope) => [s.collection, s.current, s.year_from, s.y
 const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: number }[] => nodes.flatMap((node) => [{ node, level }, ...flat(node.children, level + 1)]);
 const indent = (level: number) => '\u00a0\u00a0\u00a0'.repeat(level);
 
+/** The currents, for a `<select>`. */
+export const currentOptions = (currents: CurrentNode[]) => flat(currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>);
+
 /** The collections, for a `<select>`. */
 export function CollectionOptions() {
   const { collections } = useShared();
@@ -217,7 +223,8 @@ export function CitationFilters() {
 /** `citations` is false where highlights are counted: nothing is asked of the citations, and the codes are chosen in another way. */
 export function Filters({ citations = true }: { citations?: boolean }) {
   const { params, change } = useMap();
-  const { data } = useData(api.mapFilters, []);
+  // A current that was made, here or in another window, is told by `refresh`, which brings the authors again.
+  const { data } = useData(api.mapFilters, [useShared().authors]);
   if (!data) return null;
   const keys = citations ? SCOPED : SCOPED.filter((k) => !CITATION_PARAMS.includes(k));
   const on = keys.some((k) => params.get(k));
@@ -232,7 +239,7 @@ export function Filters({ citations = true }: { citations?: boolean }) {
       {data.currents.length > 0 && (
         <select className="input max-w-64" aria-label={tr`Corrente dos autores`} value={params.get('corrente') ?? ''} onChange={(e) => set('corrente', e.target.value)}>
           <option value="">{tr`Todas as correntes`}</option>
-          {flat(data.currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>)}
+          {currentOptions(data.currents)}
         </select>
       )}
       {citations && <CitationFilters />}

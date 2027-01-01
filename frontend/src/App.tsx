@@ -173,7 +173,7 @@ export default function App() {
   const loadCodes = useCallback((state?: CodeTree) => { (state ? Promise.resolve(state) : api.codes()).then(setCodes, () => {}); }, []);
   const watchCodes = useCallback((state?: CodeTree) => { loadCodes(state); announce({ what: 'codes' }); }, [loadCodes]);
   useEffect(() => loadCodes(), [loadCodes]);
-  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); });
+  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); else if (what === 'currents') reload(); });
 
   const [exchanging, setExchanging] = useState<string[]>([]);
   const [exchanged, setExchanged] = useState(0);

@@ -4,8 +4,8 @@ import type { MarkLink } from './reader/links';
 
 import type { PagesByQuality } from './types';
 import type {
-  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Side, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -233,6 +233,8 @@ export const api = {
   shared: (a: number, b: number, limit: Scope) => call<SharedUniverse>(`/api/universe/${a}/shared/${b}?${query(limit)}`),
   ledger: (source: number, target: { thinker_id: number | null; name: string }, limit: Scope) =>
     call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: target.thinker_id, target_author_name: target.name, ...limit })}`),
+  /** The same the other way: who was cited, by the `thinker_id` of `CitesBack`, and the author they may cite back. */
+  ledgerBack: (source: number, author: number, limit: Scope) => call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: author, by_name: 'true', ...limit })}`),
   streamMemo: (body: { kind: string; source_thinker_id: number; target_thinker_id?: number | null }, on: (ev: StreamEvent) => void, signal: AbortSignal) =>
     stream('/api/memos/stream', body, on, signal),
 
@@ -249,6 +251,8 @@ export const api = {
   /** With `whole`, here and below, all the rows and not only the first. */
   crossReadings: (scope: Scope, kind: 'work' | 'primary', q: string, whole = false) => call<CrossReadings>(`/api/maps/cross?${query({ ...scope, kind, q, whole })}`),
   sources: (scope: Scope) => call<SourcesMap>(`/api/maps/sources?${query(scope)}`),
+  /** With `single`, also the sources that only one work cites. */
+  sourceMatrix: (scope: Scope, by: MatrixBy, single: boolean, whole = false) => call<SourceMatrix>(`/api/maps/source-matrix?${query({ ...scope, by, single, whole })}`),
   themes: (scope: Scope, by: ThemesBy, whole = false) => call<ThemesMap>(`/api/maps/themes?${query({ ...scope, by, whole })}`),
   bookMap: (work: number, by: BookBy, split: string, limit: CitationLimit) => call<BookMap>(`/api/maps/book/${work}?${query({ by, split, ...limit })}`),
   focus: (event: number) => call<FocusMap>(`/api/maps/focus/${event}`),
@@ -256,7 +260,7 @@ export const api = {
 
   currents: () => call<CurrentNode[]>('/api/currents'),
   current: (id: number) => call<CurrentDetail>(`/api/currents/${id}`),
-  createCurrent: (body: { name: string; parent_id: number | null }) => call<CurrentDetail>('/api/currents', 'POST', body),
+  createCurrent: (body: { name: string; parent_id: number | null; names?: string[] }) => call<CurrentDetail>('/api/currents', 'POST', body),
   updateCurrent: (id: number, body: Partial<CurrentNode>) => call<CurrentDetail>(`/api/currents/${id}`, 'PATCH', body),
   deleteCurrent: (id: number) => call(`/api/currents/${id}`, 'DELETE'),
   addToCurrent: (id: number, names: string[]) => call<CurrentDetail>(`/api/currents/${id}/members`, 'POST', { names }),
@@ -264,6 +268,7 @@ export const api = {
   /** Cited authors with a name like this, and those with a work here. */
   findPeople: (q: string) => call<CitedPerson[]>(`/api/currents/people?${query({ q })}`),
   suggestedPeople: (id: number) => call<CitedPerson[]>(`/api/currents/${id}/suggestions`),
+  citedTogether: (scope: Scope, by: 'author' | 'work', whole = false) => call<CitedTogether>(`/api/maps/cocitation?${query({ ...scope, by, whole })}`),
   crossCurrents: (a: number, b: number, scope: Scope) => call<CurrentsCrossed>(`/api/maps/currents?${query({ ...scope, a, b })}`),
 
   vocabulary: (scope: Scope, kind: VocabularyKind, by: VocabularyBy, notes: boolean) => call<Vocabulary>(`/api/vocabulary?${query({ ...scope, kind, by, notes: String(notes) })}`),

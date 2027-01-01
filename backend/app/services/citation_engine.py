@@ -7,7 +7,9 @@ from typing import Any, AsyncIterator, Dict, List, Optional, Set, Tuple
 
 from app.db import db_session
 from app.language import current, of, say
+from app.services import crossing
 from app.services.llm_provider import ai_enabled, get_settings, stream_llm
+from app.services.names import name_tokens
 from app.services.pages import page_ref
 
 DEPTH_RANK = {
@@ -52,6 +54,11 @@ def _get_thinker_work_ids(conn: sqlite3.Connection, thinker_id: int, works: Opti
         (thinker_id,),
     ).fetchall()
     return rows if works is None else [r for r in rows if r["id"] in works]
+
+
+def _person(thinker_id: Optional[int], name: str) -> Dict[str, Any]:
+    """A person, as `crossing` takes them."""
+    return {"id": thinker_id, "name": name}
 
 
 THESE = "(? IS NULL OR ce.id IN (SELECT value FROM json_each(?)))"
@@ -166,7 +173,12 @@ def get_citation_universe(
     search_q: str = "",
     only: Optional[Set[int]] = None,
     works: Optional[Set[int]] = None,
+    back: bool = False,
 ) -> Dict[str, Any]:
+    """
+    Whom an author cites: the first `top_n`, which `shown_persons` counts. With `back`, each of them says whether they cite the author back
+    (`crossing.cites_back`), and after them come all the others of whom that is known, as who answers an author may be cited only once.
+    """
     thinker = conn.execute("SELECT * FROM thinkers WHERE id = ?", (thinker_id,)).fetchone()
     if not thinker:
         raise ValueError("Autor não encontrado.")
@@ -324,6 +336,14 @@ def get_citation_universe(
 
     total_persons = len(nodes)
     shown_nodes = nodes[:top_n]
+    if back:
+        names = dict(conn.execute("SELECT id, name FROM thinkers").fetchall())
+        # The link of a citation is that of the work, which may be of two people: when its record has another surname, who counts is the one named.
+        known = [names.get(n["thinker_id"]) for n in nodes]
+        people = [_person(n["thinker_id"], k) if k and name_tokens(k)[-1:] == name_tokens(n["name"])[-1:] else _person(None, n["name"]) for n, k in zip(nodes, known)]
+        for n, answer in zip(nodes, crossing.cites_back(conn, _person(thinker_id, thinker["name"]), people, works, only)):
+            n["back"] = answer
+    listed_nodes = shown_nodes + [n for n in nodes[top_n:] if n.get("back")]
 
     # Cited works summary & engagement ribbon
     works_list: List[Dict[str, Any]] = []
@@ -438,7 +458,7 @@ def get_citation_universe(
             },
             "featured_central": featured_central,
         },
-        "nodes": shown_nodes,
+        "nodes": listed_nodes,
         "works": works_list,
         "texts": texts_out,
         "essay": essays[0] if essays else None,
@@ -461,22 +481,10 @@ def get_shared_universe(
     uni_a = get_citation_universe(conn, thinker_a_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q, only=only, works=works)
     uni_b = get_citation_universe(conn, thinker_b_id, min_events=1, include_self=include_self, top_n=500, search_q=search_q, only=only, works=works)
 
-    # Direct cross-citation check: A cites B & B cites A
     a_work_ids = [t["id"] for t in uni_a["texts"]]
     b_work_ids = [t["id"] for t in uni_b["texts"]]
-
-    def direct_cites(src_wids: List[int], tgt_tid: int) -> Tuple[int, int]:
-        if not src_wids:
-            return 0, 0
-        ph = ",".join("?" for _ in src_wids)
-        row = conn.execute(
-            f"SELECT COUNT(*) AS ev, COUNT(DISTINCT citing_work_id) AS tx FROM citation_events ce WHERE citing_work_id IN ({ph}) AND cited_thinker_id = ? AND {THESE}",
-            [*src_wids, tgt_tid, *_these(only)],
-        ).fetchone()
-        return int(row["ev"]), int(row["tx"])
-
-    a_cites_b_ev, a_cites_b_tx = direct_cites(a_work_ids, thinker_b_id)
-    b_cites_a_ev, b_cites_a_tx = direct_cites(b_work_ids, thinker_a_id)
+    a, b = (_person(u["thinker"]["id"], u["thinker"]["name"]) for u in (uni_a, uni_b))
+    a_cites_b, b_cites_a = crossing.cites_back(conn, b, [a], works, only)[0], crossing.cites_back(conn, a, [b], works, only)[0]
 
     map_a = {n["key"]: n for n in uni_a["nodes"]}
     map_b = {n["key"]: n for n in uni_b["nodes"]}
@@ -560,10 +568,8 @@ def get_shared_universe(
         "summary_a": uni_a["summary"],
         "summary_b": uni_b["summary"],
         "cross_citations": {
-            "a_cites_b_events": a_cites_b_ev,
-            "a_cites_b_texts": a_cites_b_tx,
-            "b_cites_a_events": b_cites_a_ev,
-            "b_cites_a_texts": b_cites_a_tx,
+            "a_cites_b_events": a_cites_b["events"] if a_cites_b else 0,
+            "b_cites_a_events": b_cites_a["events"] if b_cites_a else 0,
             "a_self_excluded": uni_a["summary"]["self_citations_excluded"],
             "b_self_excluded": uni_b["summary"]["self_citations_excluded"],
         },
@@ -589,40 +595,37 @@ def get_citation_ledger(
     target_author_name: Optional[str] = None,
     only: Optional[Set[int]] = None,
     works: Optional[Set[int]] = None,
+    by_name: bool = False,
 ) -> Dict[str, Any]:
-    """Every passage in which one author cites another, by work."""
+    """
+    Every passage in which one author cites another, by work. The other is who a row of the list of `get_citation_universe` is: a link, or a
+    spelling. With `by_name`, which is for the way back, it is every spelling that is surely theirs, so that it is the number that
+    `crossing.cites_back` told: `answer` is that, and `read` the works it rests on. `cited_back` is always of the other way.
+    """
     src = conn.execute("SELECT id, name, slug FROM thinkers WHERE id = ?", (source_thinker_id,)).fetchone()
     if not src:
         raise ValueError("Autor não encontrado.")
 
-    src_work_ids = [int(r["id"]) for r in _get_thinker_work_ids(conn, source_thinker_id, works)]
-    if not src_work_ids:
-        return {"source": dict(src), "target_name": target_author_name or "", "total_events": 0, "works_by_importance": [], "texts": []}
-
-    ph = ",".join("?" for _ in src_work_ids)
-    if target_thinker_id:
-        tgt = conn.execute("SELECT id, name, slug FROM thinkers WHERE id = ?", (target_thinker_id,)).fetchone()
-        tgt_name = tgt["name"] if tgt else (target_author_name or "")
-        rows = conn.execute(
-            f"""SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
-                       cw.bib_key AS citing_bib_key
-                FROM citation_events ce
-                JOIN works cw ON cw.id = ce.citing_work_id
-                WHERE ce.citing_work_id IN ({ph}) AND ce.cited_thinker_id = ? AND {THESE}
-                ORDER BY cw.year ASC, ce.page_num ASC""",
-            [*src_work_ids, target_thinker_id, *_these(only)],
-        ).fetchall()
+    tgt = conn.execute("SELECT name FROM thinkers WHERE id = ?", (target_thinker_id,)).fetchone() if target_thinker_id else None
+    tgt_name = tgt["name"] if tgt else (target_author_name or "")
+    source, target = _person(source_thinker_id, src["name"]), _person(target_thinker_id, tgt_name)
+    if by_name:
+        read, ids = crossing.between(conn, source, target, works, only)
+        whose, params = "ce.id IN (SELECT value FROM json_each(?))", [json.dumps(ids)]
     else:
-        tgt_name = target_author_name or ""
-        rows = conn.execute(
-            f"""SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
-                       cw.bib_key AS citing_bib_key
-                FROM citation_events ce
-                JOIN works cw ON cw.id = ce.citing_work_id
-                WHERE ce.citing_work_id IN ({ph}) AND lower(ce.cited_author_name) = lower(?) AND {THESE}
-                ORDER BY cw.year ASC, ce.page_num ASC""",
-            [*src_work_ids, tgt_name, *_these(only)],
-        ).fetchall()
+        read = set()
+        src_work_ids = [int(r["id"]) for r in _get_thinker_work_ids(conn, source_thinker_id, works)]
+        whose = f"ce.citing_work_id IN (SELECT value FROM json_each(?)) AND {'ce.cited_thinker_id = ?' if target_thinker_id else 'lower(ce.cited_author_name) = lower(?)'} AND {THESE}"
+        params = [json.dumps(src_work_ids), target_thinker_id or tgt_name, *_these(only)]
+    rows = conn.execute(
+        f"""SELECT ce.*, cw.title AS citing_title, cw.year AS citing_year, cw.venue AS citing_venue,
+                   cw.bib_key AS citing_bib_key
+            FROM citation_events ce
+            JOIN works cw ON cw.id = ce.citing_work_id
+            WHERE {whose}
+            ORDER BY cw.year ASC, ce.page_num ASC""",
+        params,
+    ).fetchall()
 
     # Group by cited work (for "Cited works by importance")
     cited_works_map: Dict[str, Dict[str, Any]] = {}
@@ -715,24 +718,6 @@ def get_citation_ledger(
         )
     works_by_importance.sort(key=lambda x: (DEPTH_RANK.get(x["depth"], 0), x["events_count"]), reverse=True)
 
-    # Check "cited back?" reciprocity!
-    cited_back = {"checked": True, "events": 0, "texts": 0, "sample_works": []}
-    if target_thinker_id:
-        tgt_wids = [int(r["id"]) for r in _get_thinker_work_ids(conn, target_thinker_id, works)]
-        if tgt_wids:
-            ph2 = ",".join("?" for _ in tgt_wids)
-            cb_rows = conn.execute(
-                f"""SELECT cw.id, cw.title, cw.year, COUNT(*) AS cnt
-                    FROM citation_events ce
-                    JOIN works cw ON cw.id = ce.citing_work_id
-                    WHERE ce.citing_work_id IN ({ph2}) AND ce.cited_thinker_id = ? AND {THESE}
-                    GROUP BY cw.id ORDER BY cnt DESC""",
-                [*tgt_wids, source_thinker_id, *_these(only)],
-            ).fetchall()
-            cited_back["events"] = sum(int(r["cnt"]) for r in cb_rows)
-            cited_back["texts"] = len(cb_rows)
-            cited_back["sample_works"] = [{"id": r["id"], "title": r["title"], "year": r["year"], "events": r["cnt"]} for r in cb_rows[:5]]
-
     # Existing memo for this pair?
     existing_memo = None
     if target_thinker_id:
@@ -756,7 +741,10 @@ def get_citation_ledger(
         "stance_counts": dict(stance_counts),
         "works_by_importance": works_by_importance,
         "texts": list(citing_texts_map.values()),
-        "cited_back": cited_back,
+        "listed": where_counts["reference_list"],
+        "read": [dict(r) for r in conn.execute("SELECT id, title, year FROM works WHERE id IN (SELECT value FROM json_each(?)) ORDER BY year, title", (json.dumps(sorted(read)),))],
+        "answer": crossing.cites_back(conn, target, [source], works, only)[0] if by_name else None,
+        "cited_back": crossing.cites_back(conn, source, [target], works, only)[0],
         "memo": existing_memo,
     }
 
@@ -781,7 +769,7 @@ def _memo_data(conn: sqlite3.Connection, kind: str, source_id: int, target_id: O
         lines += [f"Só {b} cita: {', '.join(p['name'] for p in sh['only_b'][:10])}"]
         return say("{} e {}: o que citam em comum", a, b), "\n".join(lines)
     if kind == "citation_memo":
-        ledger = get_citation_ledger(conn, source_id, target_id)
+        ledger = get_citation_ledger(conn, source_id, target_id, by_name=True)
         lines = []
         for w in ledger["works_by_importance"][:8]:
             lines.append(f"- {w['title']} ({w['year']}), {w['events_count']} citações")

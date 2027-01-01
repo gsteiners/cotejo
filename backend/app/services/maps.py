@@ -114,6 +114,11 @@ def limits(only: Optional[Set[int]], events: Optional[Set[int]] = None) -> Dict[
     return {"only": _ids(only), "events": _ids(events)}
 
 
+def read(conn: sqlite3.Connection, only: Optional[Set[int]] = None) -> int:
+    """How many of the works have citations, whatever those that count: what a map rests on."""
+    return conn.execute(f"SELECT COUNT(DISTINCT ce.citing_work_id) FROM citation_events ce WHERE {IN_SCOPE}", limits(only)).fetchone()[0]
+
+
 def _works(conn: sqlite3.Connection, ids: Iterable[int]) -> List[Dict[str, Any]]:
     return [
         dict(r)

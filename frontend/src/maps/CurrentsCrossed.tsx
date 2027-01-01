@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { useShared } from '../App';
 import { Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr, trn } from '../lang';
@@ -14,6 +15,8 @@ const COLORS = [BLUE, ORANGE];
 
 const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: number }[] => nodes.flatMap((node) => [{ node, level }, ...flat(node.children, level + 1)]);
 const idsOf = (people: Person[]) => people.flatMap((p) => p.sources.flatMap((s) => s.ids));
+/** A page may bring the two together from one note to the next, but one note with both says it best. */
+const inOneNote = ({ same_note }: Work['near']) => tr`${same_note || tr`nenhum`} na mesma nota`;
 const authors = (n: number) => times(n, tr`autor`, tr`autores`);
 
 /** The two of the address or, for one that it does not say, the first with authors. */
@@ -28,7 +31,7 @@ export function twoOf(currents: CurrentNode[], params: URLSearchParams): [a: num
 /** Two currents, and which works cite authors of both. */
 export function CurrentsCrossed() {
   const { params, change } = useMap();
-  const { data, error } = useData(api.currents, []);
+  const { data, error } = useData(api.currents, [useShared().authors]);
   if (!data) return <Loading error={error} />;
   const all = flat(data);
   const some = all.filter(({ node }) => node.authors);
@@ -97,7 +100,7 @@ function Between({ a, b }: { a: number; b: number }) {
               <tr>
                 <th className="p-1.5 font-normal">{tr`Obra que cita`}</th>
                 {data.currents.map((c, i) => (view === 'duas' || (view === 'a' ? 0 : 1) === i) && <th key={c.id} className="p-1.5 font-normal text-right max-w-32">{tr`Autores de ${c.name}`}</th>)}
-                {view === 'duas' && <><th className="p-1.5 font-normal w-28">{tr`Equilíbrio`}</th><th className="p-1.5 font-normal text-right" title={tr`Páginas em que a obra cita as duas correntes. No EPUB, notas`}>{tr`Lugares em comum`}</th></>}
+                {view === 'duas' && <><th className="p-1.5 font-normal w-28">{tr`Equilíbrio`}</th><th className="p-1.5 font-normal text-right" title={tr`Páginas em que a obra cita as duas correntes e, embaixo, em quantas delas uma nota cita as duas. No EPUB, só contam as notas`}>{tr`Lugares em comum`}</th></>}
                 <th className="p-1.5 font-normal text-right">{tr`Citações`}</th>
               </tr>
             </thead>
@@ -114,7 +117,7 @@ function Between({ a, b }: { a: number; b: number }) {
                     {view === 'duas' && (
                       <>
                         <td className="p-1.5"><span className="flex gap-0.5 h-2" role="img" aria-label={tr`${authors(x)} de uma e ${authors(y)} da outra`}>{[x, y].map((n, i) => <span key={i} className="rounded-sm" style={{ background: COLORS[i], flexGrow: n, flexBasis: 0 }} />)}</span></td>
-                        <td className="p-1.5 text-right tabular-nums">{w.near.places || <span className="text-muted">0</span>}</td>
+                        <td className="p-1.5 text-right tabular-nums">{w.near.places ? <>{w.near.places}<span className="block text-muted">{inOneNote(w.near)}</span></> : <span className="text-muted">0</span>}</td>
                       </>
                     )}
                     <td className="p-1.5 text-right tabular-nums text-muted">{idsOf(w.sides.flat()).length}</td>
@@ -137,7 +140,7 @@ function OneWork({ work, data, onPick, onClose }: { work: Work; data: Crossed; o
       <CloseButton className="float-right ml-2" onClick={onClose} />
       <h2 className="title">{cut(work.title, 200)}</h2>
       <p className="text-muted text-xs mt-1">{[work.author, yearLabel(work.year)].filter(Boolean).join(', ')}{LINKS && <> · <a className="link" href={href('biblioteca', work.id)}>{tr`ficha`}</a></>}</p>
-      {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>{tr`Ler onde cita as duas juntas (${times(work.near.places, tr`lugar`, tr`lugares`)})`}</button>}
+      {work.near.places > 0 && <button className="btn w-full mt-3" onClick={() => onPick('perto')}>{tr`Ler onde cita as duas juntas (${times(work.near.places, tr`lugar`, tr`lugares`)}, ${inOneNote(work.near)})`}</button>}
       {data.currents.map((c, i) => (
         <section key={c.id} className="mt-4">
           <h3 className="font-semibold flex items-center gap-2"><span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: COLORS[i] }} />{c.name}</h3>

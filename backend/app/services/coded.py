@@ -11,7 +11,7 @@ as what it cites is not known.
 import json
 import sqlite3
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, List, Optional, Sequence, Set, Union
 
 from app.language import say
 from app.services import bridge, held, maps, primary_sources
@@ -126,16 +126,8 @@ def _works(conn: sqlite3.Connection, only: Optional[Set[int]], counted: Set[int]
 
 
 def _primary(conn: sqlite3.Connection, only: Optional[Set[int]], counted: Set[int]) -> List[Dict[str, Any]]:
-    """The archives and newspapers, each followed by the funds and series inside it. Boxes and years are for the map of sources."""
-    found: List[Tuple[Dict[str, Any], str]] = [(n, kind["label"]) for kind in maps.sources(conn, only, counted)["tree"] for n in kind["children"]]
-    rows: List[Dict[str, Any]] = []
-
-    def walk(node: Dict[str, Any], detail: str, depth: int) -> None:
-        rows.append(_row(node["key"], node["label"], detail, len(node["works"]), primary_sources.ids_under(node), depth))
-        for child in node["children"]:
-            if child["level"] in ("fundo", "série", "título"):
-                walk(child, say(child["level"]), depth + 1)
-
-    for node, kind in sorted(found, key=lambda f: (-len(f[0]["works"]), -f[0]["count"], f[0]["label"])):
-        walk(node, kind, 0)
-    return rows
+    """The archives and newspapers, each followed by the funds and series inside it."""
+    return [
+        _row(n["key"], n["label"], say(n["level"]) if depth else kind, len(n["works"]), primary_sources.ids_under(n), depth)
+        for n, kind, depth in primary_sources.places(maps.sources(conn, only, counted)["tree"])
+    ]

@@ -39,7 +39,7 @@ def universe(
         works, events = scope.of(conn)
         try:
             return get_citation_universe(
-                conn, thinker_id, min_events=min_events, include_self=include_self, top_n=top_n, rank_by=rank_by, search_q=search_q, only=events, works=works
+                conn, thinker_id, min_events=min_events, include_self=include_self, top_n=top_n, rank_by=rank_by, search_q=search_q, only=events, works=works, back=True
             )
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
@@ -56,11 +56,11 @@ def shared_universe(a_id: int, b_id: int, scope: Scope, min_events: int = 1, inc
 
 
 @router.get("/ledger/{source_id}")
-def ledger(source_id: int, scope: Scope, target_thinker_id: Optional[int] = None, target_author_name: Optional[str] = None) -> Dict[str, Any]:
+def ledger(source_id: int, scope: Scope, target_thinker_id: Optional[int] = None, target_author_name: Optional[str] = None, by_name: bool = False) -> Dict[str, Any]:
     with db_session() as conn:
         works, events = scope.of(conn)
         try:
-            return get_citation_ledger(conn, source_id, target_thinker_id, target_author_name, events, works)
+            return get_citation_ledger(conn, source_id, target_thinker_id, target_author_name, events, works, by_name)
         except ValueError as e:
             raise HTTPException(status_code=404, detail=str(e))
 

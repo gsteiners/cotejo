@@ -546,6 +546,9 @@ export interface Code {
   own: number;
   total: number;
   elsewhere: number;
+  /** In how many works the `total` is, and how many of them are in the work that has most. */
+  works: number;
+  most: number;
 }
 export interface CodeTree {
   /** In order, each after the one it is under. */
@@ -561,6 +564,8 @@ export interface CodeQuestion extends Scope { every: string[]; some: string[]; n
 export interface CodedPassages {
   total: number;
   groups: { work: MapWork; total: number; items: (Omit<Excerpt, 'tags'> & { codes: string[] })[] }[];
+  /** In how many currents of the first level the works are, and how many are in none. Null without currents, or with one chosen in the filter; it only comes in the search by codes. */
+  currents?: { count: number; without: number } | null;
 }
 
 interface HighlightVersion { text: string; area: Area | null; comment: string; color: string; kind: string; tags: string[] }
@@ -662,6 +667,12 @@ export interface Memo {
   updated_at: string;
 }
 
+/**
+ * Whether who an author cites has cited the author back, in `works` of theirs that were read. `earlier` of these are older than all of the
+ * author's; `listed` are only in the final bibliography; `outside`, they do cite, but nothing passes the filters. None: it is not known.
+ */
+export interface CitesBack { thinker_id: number; events: number; listed: number; works: number; earlier: number; outside: boolean }
+
 export interface UniverseNode {
   key: string;
   thinker_id: number | null;
@@ -674,11 +685,14 @@ export interface UniverseNode {
   stances: Record<string, number>;
   dominant_stance: string;
   top_work_title: string;
+  /** Only in the list of who an author cites. */
+  back?: CitesBack | null;
 }
 
 export interface Universe {
   thinker: { id: number; name: string };
-  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; texts_held: number };
+  /** `shown_persons` are the first ones of `nodes`. After them come, of the others, only those of whom `back` is known. */
+  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; shown_persons: number; texts_held: number };
   nodes: UniverseNode[];
   essay: Memo | null;
 }
@@ -713,13 +727,19 @@ export interface Ledger {
   source: { id: number; name: string };
   target_name: string;
   total_events: number;
+  /** How many of these are only in the final bibliography. */
+  listed: number;
   texts: {
     work_id: number;
     title: string;
     year: number;
     events: { id: number; cited_title: string; cited_year: number; stance: string; page_num: number; printed_page: string; quote_passage: string; explanation: string }[];
   }[];
-  cited_back: { events: number };
+  /** Of the other way. */
+  cited_back: CitesBack | null;
+  /** Of this one, when it is the way back, with the works that were read. */
+  answer: CitesBack | null;
+  read: { id: number; title: string; year: number }[];
   memo: Memo | null;
 }
 
@@ -764,8 +784,8 @@ export interface CurrentsCrossed {
     sides: { name: string; sources: { key: string; title: string; year: number; ids: number[] }[] }[][];
     /** Whether the author of the work is in each of them. */
     wrote: boolean[];
-    /** The pages, or the notes, that cite both. */
-    near: { places: number; ids: number[] };
+    /** The pages, or the notes, that cite both, and in how many of them one note does. */
+    near: { places: number; same_note: number; ids: number[] };
   })[];
   reviewed: Reviewed;
 }
@@ -1418,6 +1438,21 @@ export interface CrossReadings {
   reviewed: Reviewed;
 }
 
+/** Who, or what, is cited in the same notes. `cited` has only those of the pairs that came. */
+export interface CitedTogether {
+  /** How many works have citations, how many of them have a pair, how many pairs there are, and how many are in two works or more. */
+  read: number;
+  joining: number;
+  total: number;
+  shared: number;
+  /** An author has no title. `works` are those of other authors that cite it, alone or not. */
+  cited: { key: string; author: string; title: string; year: number; works: number }[];
+  /** `a` and `b` are positions in `cited`; `citing`, the ids of the works; `places`, in how many notes or pages. */
+  pairs: { a: number; b: number; citing: number[]; places: number; ids: number[] }[];
+  works: MapWork[];
+  reviewed: Reviewed;
+}
+
 export type ThemesBy = 'author' | 'work' | 'primary';
 
 /** Whom each code cites. */
@@ -1455,6 +1490,35 @@ export interface SourcesMap {
   tree: SourceNode[];
   works: MapWork[];
   total: number;
+}
+
+/** A row counts also what is in those inside it, which come after it with more `depth`; its key is that of the tree. */
+export interface SourceRow {
+  key: string;
+  label: string;
+  kind: string;
+  level: string;
+  depth: number;
+  works: number;
+  count: number;
+  /** `share` is of all the citations of primary sources of the column. */
+  cells: { column: number; ids: number[]; share: number }[];
+}
+export interface SourceMatrix {
+  reviewed: Reviewed;
+  works: MapWork[];
+  /** Of how many works with citations these are. */
+  read: number;
+  citations: number;
+  /** The citations in no row, as nothing in their references has a name. */
+  vague: number;
+  /** The collection whose parts are the columns; empty for the first ones. */
+  level: string;
+  columns: (WorkGroup & { count: number })[];
+  /** How many sources there are, without those inside others, and how many at least two works cite. */
+  total: number;
+  shared: number;
+  rows: SourceRow[];
 }
 
 /** A work that others cite, whether or not it is in the library. */

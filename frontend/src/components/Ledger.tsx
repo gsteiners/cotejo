@@ -3,9 +3,9 @@ import { api } from '../api';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
 import { href } from '../route';
-import { isLimited, scopeKey } from '../maps/shared';
+import { isLimited, scopeKey, surname, times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
-import { Ledger as Told, pageLabel, Scope, yearLabel } from '../types';
+import { CitesBack, Ledger as Told, pageLabel, Scope, yearLabel } from '../types';
 import { Loading, Stance, useData } from '../ui';
 import { EvidenceButton } from './Evidence';
 import { MemoBox } from './MemoBox';
@@ -13,14 +13,28 @@ import { MemoBox } from './MemoBox';
 interface Props {
   sourceId: number;
   target: { thinker_id: number | null; name: string };
+  /** Who is cited, by their record, when what is shown is whether they cite the author back. */
+  back: number | null;
+  onTurn: (back: number | null) => void;
   /** Which citations count. */
   limit: Scope;
   onClose: () => void;
 }
 
-/** Side panel with every passage where one author cites another. */
-export function Ledger({ sourceId, target, limit, onClose }: Props) {
-  const { data, error, reload } = useData(() => api.ledger(sourceId, target, limit), [sourceId, target.thinker_id, target.name, scopeKey(limit)]);
+const inBibliography = (n: number) => tr`${n} só na bibliografia final`;
+
+/** Whether who is cited cites the author back, as it is said beside their name. Years are those of the records, so it says what came before, and not what could be cited. */
+export function saysBack({ events, listed, works, earlier, outside }: CitesBack, author: string) {
+  if (events) return tr`cita de volta ${events}×`;
+  if (listed) return tr`cita de volta só na bibliografia final`;
+  if (outside) return tr`cita de volta, mas não com estes filtros`;
+  if (earlier === works) return works === 1 ? tr`a obra lida é anterior às de ${surname(author)}` : tr`as ${works} obras lidas são anteriores às de ${surname(author)}`;
+  return works === 1 ? tr`não cita de volta, em 1 obra lida` : tr`não cita de volta, em ${works} obras lidas`;
+}
+
+/** Side panel with every passage where one author cites another or, with `back`, where the other cites them. */
+export function Ledger({ sourceId, target, back, onTurn, limit, onClose }: Props) {
+  const { data, error, reload } = useData(() => (back ? api.ledgerBack(back, sourceId, limit) : api.ledger(sourceId, target, limit)), [sourceId, target.thinker_id, target.name, back, scopeKey(limit)]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('dialog[open]') && onClose();
     addEventListener('keydown', onKey);
@@ -32,12 +46,16 @@ export function Ledger({ sourceId, target, limit, onClose }: Props) {
       <CloseButton className="float-right" onClick={onClose} />
       {!data ? <Loading error={error} /> : (
         <>
-          <h2 className="title">{tr`${data.source.name} cita ${data.target_name}`}</h2>
-          <p className="text-muted text-xs mt-1">
-            {data.total_events} {data.total_events === 1 ? tr`citação` : tr`citações`}
-            {data.cited_back.events > 0 && tr` · e é citado de volta ${data.cited_back.events}×`}
-          </p>
-          {target.thinker_id && !isLimited(limit) && <MemoBox memo={data.memo} request={{ kind: 'citation_memo', source_thinker_id: sourceId, target_thinker_id: target.thinker_id }} onSaved={reload} />}
+          {back && <button className="btn mb-3" onClick={() => onTurn(null)}>{tr`Voltar a “${data.target_name} cita ${target.name}”`}</button>}
+          <h2 className="title">{back && !data.total_events && data.answer && !data.answer.outside ? tr`${data.source.name} não cita ${data.target_name}` : tr`${data.source.name} cita ${data.target_name}`}</h2>
+          {(!back || data.total_events > 0) && <p className="text-muted text-xs mt-1">
+            {[(data.total_events > data.listed || !data.listed) && times(data.total_events - data.listed), data.listed > 0 && inBibliography(data.listed)].filter(Boolean).join(' · ')}
+          </p>}
+          {!back && data.cited_back && <p className="text-xs mt-1"><button className="link text-left" onClick={() => onTurn(data.cited_back!.thinker_id)}>{data.target_name}: {saysBack(data.cited_back, data.source.name)}</button></p>}
+          {back && !data.total_events && <NotBack data={data} />}
+          {(back ?? target.thinker_id) && data.total_events > 0 && !isLimited(limit) && (
+            <MemoBox memo={data.memo} request={{ kind: 'citation_memo', source_thinker_id: data.source.id, target_thinker_id: back ? sourceId : target.thinker_id }} onSaved={reload} />
+          )}
           {data.texts.map((t) => (
             <section key={t.work_id} className="mt-5">
               <h3 className="font-semibold">{t.title} <span className="text-muted font-normal">({yearLabel(t.year)})</span></h3>
@@ -47,6 +65,22 @@ export function Ledger({ sourceId, target, limit, onClose }: Props) {
         </>
       )}
     </aside>
+  );
+}
+
+/** Why there is nothing to read, and in which works it was looked for. */
+function NotBack({ data: { answer, read, source, target_name } }: { data: Told }) {
+  if (!answer) return <p className="mt-4">{tr`Nenhuma obra lida de ${source.name} passa pelos filtros deste mapa.`}</p>;
+  const { works, earlier, outside } = answer;
+  return (
+    <div className="mt-4 space-y-3">
+      <p>{outside ? tr`Há citações nas obras lidas, mas nenhuma passa pelos filtros deste mapa.`
+        : earlier === works ? works === 1 ? tr`A obra lida é anterior a todas as de ${target_name} que estão no acervo.` : tr`As ${works} obras lidas são anteriores a todas as de ${target_name} que estão no acervo.`
+          : works === 1 ? tr`O programa não encontrou nenhuma citação na obra lida.` : tr`O programa não encontrou nenhuma citação nas ${works} obras lidas.`}
+        {!outside && earlier > 0 && earlier < works && <> {earlier === 1 ? tr`Uma delas é anterior a todas as de ${target_name} que estão no acervo.` : tr`${earlier} delas são anteriores a todas as de ${target_name} que estão no acervo.`}</>}</p>
+      {!outside && earlier > 0 && <p className="text-muted text-xs">{tr`Conta o ano da ficha, que pode ser o de uma reedição.`}</p>}
+      {read.length > 0 && <ul className="list-disc pl-5">{read.map((w) => <li key={w.id}>{w.title} <span className="text-muted">({yearLabel(w.year)})</span></li>)}</ul>}
+    </div>
   );
 }
 

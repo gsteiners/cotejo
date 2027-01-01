@@ -75,6 +75,14 @@ def across(conn: sqlite3.Connection, by: By = "work", codes: Sequence[str] = (),
     }
 
 
+def in_currents(conn: sqlite3.Connection, works: Set[int]) -> Optional[Dict[str, int]]:
+    """In how many currents of the first level these works are, as in the columns of `across`, and how many works are in none. None while there are no currents."""
+    if not conn.execute("SELECT 1 FROM schools LIMIT 1").fetchone():
+        return None
+    found = groups(conn, "current", only=works)
+    return {"count": sum(bool(g["key"]) for g in found), "without": sum(len(g["works"]) for g in found if not g["key"])}
+
+
 def _pages(conn: sqlite3.Connection, marks: Dict[int, Mark]) -> Dict[int, Page]:
     """The page of each highlight. One of an EPUB that was not found in the text has none."""
     found: Dict[int, Page] = {}

@@ -85,6 +85,57 @@ class TestAcross(MatrixCase):
         self.assertEqual([g["label"] for g in inside], ["Do trabalho"])
 
 
+class TestWeight(MatrixCase):
+    """In how many works a code is: the tree and the passages must say what the table of codes by work says."""
+
+    def tree(self):
+        return {c["key"]: c for c in self.call("GET", "/api/codes")["codes"]}
+
+    def passages(self, **question):
+        return self.call("POST", "/api/codes/passages", question)
+
+    def test_the_tree_agrees_with_the_works_in_the_columns(self):
+        tree = self.tree()
+        self.assertEqual([(tree[k]["total"], tree[k]["works"], tree[k]["most"]) for k in ("formação", "formação/jovens", "jornada")], [(4, 2, 3), (2, 1, 2), (1, 1, 1)])
+        rows = self.table(self.across(code=list(tree)))  # with many codes, each is a row and stands also for those under it
+        self.assertEqual(set(rows), set(tree))
+        for key, cells in rows.items():
+            self.assertEqual((tree[key]["total"], tree[key]["works"], tree[key]["most"]), (sum(cells.values()), len(cells), max(cells.values(), default=0)), key)
+            self.assertEqual({str(g["work"]["id"]): g["total"] for g in self.passages(every=[key])["groups"]}, cells, key)
+
+    def test_a_highlight_with_two_codes_of_a_branch_counts_once(self):
+        self.mark("FILE0020", "número 3 trata", codes=["formação", "formação/jovens"])
+        c = self.tree()["formação"]
+        self.assertEqual((c["total"], c["works"], c["most"]), (5, 2, 4))
+
+    def test_a_code_on_nothing(self):
+        self.call("POST", "/api/codes", {"name": "vazio"})
+        c = self.tree()["vazio"]
+        self.assertEqual((c["total"], c["works"], c["most"]), (0, 0, 0))
+
+    def test_in_how_many_currents(self):
+        self.assertEqual(self.passages(every=["formação"])["currents"], {"count": 0, "without": 2}, "those of the corpus have none of these authors")
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM schools")
+            self.assertIsNone(matrix.in_currents(conn, {self.id}), "without currents, nothing is said of them")
+            conn.rollback()
+        with db.db_session() as conn:
+            person = conn.execute("SELECT thinker_id FROM work_authors WHERE work_id = ?", (self.id,)).fetchone()[0]
+            top = db.insert_row(conn, "schools", {"name": "Social", "slug": "x-social"})
+            low = db.insert_row(conn, "schools", {"name": "Do trabalho", "slug": "x-trabalho", "parent_id": top})
+            conn.execute("INSERT INTO school_members (school_id, thinker_id) VALUES (?, ?)", (low, person))
+        try:
+            self.assertEqual(self.passages(every=["formação"])["currents"], {"count": 1, "without": 1}, "by the first level, as in the table")
+            columns = self.across(by="current", code="formação")["columns"]
+            self.assertEqual([(bool(c["key"]), len(c["works"])) for c in columns], [(True, 1), (False, 1)])
+            self.assertEqual(self.passages(every=["jornada"])["currents"], {"count": 1, "without": 0})
+            self.assertEqual(self.passages(every=["formação"], work_id=self.other)["currents"], {"count": 0, "without": 1})
+            self.assertIsNone(self.passages(every=["formação"], current=top)["currents"], "only one was asked for")
+        finally:
+            with db.db_session() as conn:
+                conn.execute("DELETE FROM schools WHERE id IN (?, ?)", (low, top))
+
+
 class TestTogether(MatrixCase):
     def test_in_the_same_highlight(self):
         t = self.together()

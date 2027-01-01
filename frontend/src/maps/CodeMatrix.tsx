@@ -8,10 +8,11 @@ import { Empty, Loading, Tabs, useData } from '../ui';
 import { Cell, Heat, Marks, RowChoice, rowsSay, useChosen, useRowCodes } from './Heat';
 import { cut, ExportCsv, fullWork, scopeKey, shortWork, times, useEscape, useMap, useScope, WithPanel } from './shared';
 
-const BY: Record<MatrixBy, string> = { work: tr`Obras`, collection: tr`Coleções`, current: tr`Correntes` };
-const FILTER = { collection: 'colecao', current: 'corrente' };
+export const BY: Record<MatrixBy, string> = { work: tr`Obras`, collection: tr`Coleções`, current: tr`Correntes` };
+/** The filter that goes into a column. */
+export const FILTER = { collection: 'colecao', current: 'corrente' };
 const MEASURES = { '': tr`Contagem`, parte: tr`% da coluna` };
-const percent = (share: number) => (share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
+export const percent = (share: number) => (share < 0.01 ? '<1%' : `${Math.round(share * 100)}%`);
 
 /** How much of each code there is in each work, collection or current. */
 export function CodeMatrix() {
