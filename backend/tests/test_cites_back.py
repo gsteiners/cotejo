@@ -135,6 +135,16 @@ class TestCitesBack(unittest.TestCase):
         self.assertEqual(self.back(LIA, "collection=NEAR")["answer"], None)
         self.get(f"/api/ledger/999?target_thinker_id={ROSA}&by_name=true", status=404)
 
+    def test_the_panel_has_only_what_the_map_counts(self):
+        """A letter or a newspaper under the same name is a primary source, which no map of authors takes."""
+        with db.db_session() as conn:
+            conn.executemany(
+                """INSERT INTO citation_events (citing_work_id, cited_thinker_id, cited_author_name, where_loc, cited_title, cited_kind, stance, page_num, quote_passage, explanation)
+                   VALUES (811, ?, ?, 'footnotes', 'Carta', 'letter', 'cites', 1, 'Um trecho.', '')""", [(None, "Nina Porto"), (LIA, "Lia Motta")])
+        told = {n["name"]: n["events"] for n in self.get(f"/api/universe/{ROSA}")["nodes"]}
+        for name, target in (("Nina Porto", "target_author_name=Nina Porto"), ("Lia Motta", f"target_thinker_id={LIA}")):
+            self.assertEqual((told[name], self.get(f"/api/ledger/{ROSA}?{target}")["total_events"]), (1, 1), name)
+
     def test_comparing_two_says_the_same(self):
         cross = self.get(f"/api/universe/{ROSA}/shared/{CAIO}")["cross_citations"]
         self.assertEqual((cross["a_cites_b_events"], cross["b_cites_a_events"]), (2, 2))

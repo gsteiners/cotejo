@@ -662,7 +662,7 @@ def get_citation_ledger(
     else:
         read = set()
         src_work_ids = [int(r["id"]) for r in _get_thinker_work_ids(conn, sources, works)]
-        whose = f"ce.citing_work_id IN (SELECT value FROM json_each(?)) AND {'ce.cited_thinker_id = ?' if target_thinker_id else 'lower(ce.cited_author_name) = lower(?)'} AND {THESE}"
+        whose = f"ce.citing_work_id IN (SELECT value FROM json_each(?)) AND {'ce.cited_thinker_id = ?' if target_thinker_id else 'lower(ce.cited_author_name) = lower(?)'} AND ce.cited_kind = 'work' AND {THESE}"
         params = [json.dumps(src_work_ids), target_thinker_id or tgt_name, *_these(only)]
         if who:  # as the row was made, over every name
             ids = [
