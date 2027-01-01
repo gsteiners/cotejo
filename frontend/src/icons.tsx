@@ -21,6 +21,7 @@ const PICTURES = {
   board: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M7 8.5h5v3.5H7zM13 14h4v2.5h-4zM12 10h3v4" /></>,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   contents: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9.5 4v16" /></>,
+  pages: <path d="M4 3h6.5v8H4zM13.5 3H20v8h-6.5zM4 14h6.5v7H4zM13.5 14H20v7h-6.5z" />,
   beside: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></>,
   fit: <path d="M3 4v16M21 4v16M7 12h10M10 8.5L6.5 12l3.5 3.5M14 8.5l3.5 3.5-3.5 3.5" />,
   comments: <><path d="M3 3.5h12.5v8.5H8.5L5 15v-3H3z" /><path d="M19 8.5h2V17h-2v3l-3.5-3H9.5" /></>,
@@ -56,6 +57,7 @@ const PICTURES = {
   all: <path d="M2.5 12.5l4.5 4.5 9-10M12 16l1.5 1.5L22 8" />,
   done: <><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.8 2.8L16 9.5" /></>,
   save: <path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v4.5h7V4M8 20v-6.5h8V20" />,
+  goal: <path d="M5 21V4h13l-3 4.5 3 4.5H5" />,
   again: <path d="M4 11a8 8 0 0 1 14.3-4L20 9M20 4v5h-5M20 13a8 8 0 0 1-14.3 4L4 15M4 20v-5h5" />,
 } satisfies Record<string, ReactNode>;
 export type PictureName = keyof typeof PICTURES;

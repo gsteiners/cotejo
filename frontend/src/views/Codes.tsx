@@ -8,14 +8,15 @@ import { CodePicker } from '../codes/CodePicker';
 import { Query, add, combine, isCrossed, toggle, wantedIn } from '../codes/query';
 import { Chip, CodeColors, Combine, Path, above, find, isUnder, listOf, nameOf } from '../codes/shared';
 import { Tree } from '../codes/Tree';
+import { ENOUGH, heaviest, part } from '../codes/weight';
 import { HighlightsButton } from '../components/Evidence';
 import { IconButton } from '../icons';
 import { tr } from '../lang';
-import { Filters, OutsideOption, codeParams, scopeKey, times, useMap, useScope } from '../maps/shared';
+import { Filters, OutsideOption, codeParams, cut, scopeKey, times, useMap, useScope } from '../maps/shared';
 import { href } from '../route';
 import { openWindow } from '../popout';
 import { announce } from '../sync';
-import { Code, CodedPassages, CodeTree, HighlightChange, yearLabel } from '../types';
+import { Code, CodedPassages, CodeLimit, CodeTree, HighlightChange, yearLabel } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, fileName, saveFile, useAction, useData } from '../ui';
 
 const UNDO: Record<NonNullable<CodeTree['undoable']>['action'], string> = { create: tr`a criação de`, describe: tr`a mudança em`, rename: tr`o novo nome de`, join: tr`a junção de`, delete: tr`a exclusão de` };
@@ -23,6 +24,8 @@ const UNDO: Record<NonNullable<CodeTree['undoable']>['action'], string> = { crea
 const GROUPS: Record<keyof Query, string> = { e: tr`com todos`, ou: tr`com algum`, nao: tr`sem` };
 const NAMES = Object.keys(GROUPS) as (keyof Query)[];
 const NOTHING: Query = { e: [], ou: [], nao: [] };
+const UNUSED = tr`Na Dissertação, em que se apoia: o que cada capítulo já aproveitou destes destaques, e o que falta`;
+const unusedOf = (limit: CodeLimit) => href('dissertacao', 'apoio', { ver: 'codigos', ...codeParams(limit) });
 
 type Act = (work: () => Promise<CodeTree>, then?: (t: CodeTree) => void) => Promise<void>;
 
@@ -131,7 +134,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
           <IconButton picture="undo" className="min-w-0" name={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} disabled={!undo || busy} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed && <span className="truncate">{tr`Desfazer nos códigos`}</span>}</IconButton>
           {!windowed && <IconButton picture="codesWindow" className="ml-auto" name={tr`Janela separada`} hint={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`} onClick={() => openWindow('codigos', { params })} />}
         </div>
-        {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
+        {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} leaning={!!params.get('concentrados')} onLeaning={(on) => change({ concentrados: on ? 1 : null })} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
         {focus && tree.codes.length > 0 && <p className="text-xs text-muted mt-2">{tr`A árvore e os números dela são de todo o acervo. Os trechos seguem o foco, ${focus.name}.`}</p>}
         {windowed && chosen.length > 0 && <button className="btn btn-primary mt-2 md:hidden truncate" onClick={() => see(true)}>{code ? tr`Ver ${nameOf(code.path)}` : tr`Ver os trechos dos ${chosen.length} códigos`}</button>}
       </div>
@@ -235,7 +238,7 @@ function Details({ code, tree, busy, act, onRenamed, onDeleted, onCreateIn }: {
         <h1 className="title">{nameOf(code.path)}</h1>
         <p className="text-xs text-muted mt-1">
           {tr`${times(code.own, tr`destaque`, tr`destaques`)} com este código${code.total > code.own && tr` · ${code.total} contando os códigos dentro dele`}${code.elsewhere > 0 && tr` · mais ${code.elsewhere} em obras que não estão no Cotejo`}`}
-          {code.total > 0 && <> · <a className="link" href={href('mapas', 'temas', { codigo: code.key })}>{tr`Quem é citado nestes trechos`}</a></>}
+          {code.total > 0 && <> · <a className="link" href={href('mapas', 'temas', { codigo: code.key })}>{tr`Quem é citado nestes trechos`}</a> · <a className="link" href={unusedOf({ code: [code.key] })} title={UNUSED}>{tr`Codificado e não usado`}</a></>}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -330,6 +333,7 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
   if (!any) return <Empty title={tr`Escolha um código`}>{tr`À esquerda está a árvore. Clique em um código para ver os trechos que o têm, ou marque vários para somar, cruzar ou excluir.`}</Empty>;
   const name = [query.e.join(tr` e `), query.ou.join(tr` ou `), query.nao.length ? tr`sem ${query.nao.join(', ')}` : ''].filter(Boolean).join(' · ');
   const tally = data && data.total > 0 && <Tally data={data} name={name} asked={chosen} />;
+  const limit: CodeLimit = { code: chosen, match: crossed ? 'and' : undefined };
   const wanted = (
     <div className="flex flex-wrap items-center gap-2">
       {chosen.length < 2 && <h2 className="font-semibold">{tr`Trechos`}</h2>}
@@ -356,7 +360,7 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
           </div>
           {wanted}
           {tally}
-          {tally && crossed !== null && !query.nao.length && <p className="text-xs"><a className="link" href={href('mapas', 'temas', codeParams({ code: chosen, match: crossed ? 'and' : undefined }))}>{tr`Quem é citado nestes trechos`}</a></p>}
+          {tally && crossed !== null && !query.nao.length && <p className="text-xs"><a className="link" href={href('mapas', 'temas', codeParams(limit))}>{tr`Quem é citado nestes trechos`}</a> · <a className="link" href={unusedOf(limit)} title={UNUSED}>{tr`Codificado e não usado`}</a></p>}
         </section>
       ) : wanted}
       <div className={`flex flex-wrap items-center gap-2 mb-4 ${chosen.length > 1 ? '' : 'mt-2'}`}>
@@ -380,6 +384,18 @@ function Found({ tree, query, onQuery, busy, act, edit }: { tree: CodeTree; quer
   );
 }
 
+/** Whether they are of many works or mostly of one, and of how many currents. */
+function Weight({ data: { total, groups, currents } }: { data: CodedPassages }) {
+  const top = heaviest(groups);
+  const which = top?.work && tr` (“${cut(top.work.title, 60)}”)`;
+  return (
+    <>
+      {top && <span className="text-ink">{tr`; ${total >= ENOUGH ? part(top.most, total) : top.most} são de uma${which}`}</span>}
+      {currents && (currents.count ? tr` · em ${times(currents.count, tr`corrente`, tr`correntes`)}${currents.without > 0 && (currents.without === 1 ? tr`, e 1 obra em nenhuma` : tr`, e ${currents.without} obras em nenhuma`)}` : tr` · em nenhuma corrente`)}
+    </>
+  );
+}
+
 /** How many passages there are, and what to do with them all. */
 function Tally({ data, name, asked }: { data: CodedPassages; name: string; asked: string[] }) {
   const [carding, setCarding] = useState(false);
@@ -390,7 +406,7 @@ function Tally({ data, name, asked }: { data: CodedPassages; name: string; asked
   return (
     <>
       <div className="flex items-center gap-3">
-        <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}${cards.length < data.total && tr`; aparecem ${cards.length}`}`}</p>
+        <p className="text-xs text-muted flex-1">{tr`${times(data.total, tr`trecho`, tr`trechos`)} em ${times(data.groups.length, tr`obra`, tr`obras`)}`}<Weight data={data} />{cards.length < data.total && tr`; aparecem ${cards.length}`}</p>
         <HighlightsButton ids={ids.map((i) => Number(i.slice(1)))} origin={name.slice(0, 600)} />
         <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Para colar no Excalidraw, com links para voltar aos trechos`} disabled={!cards.length} onClick={() => setCarding(true)} />
         <button className="btn" disabled={busy || !ids.length} title={tr`Os trechos com a referência ABNT, a página, seu comentário e o que cada um cita, num documento do Word`} onClick={() => run(async () => saveFile(`${fileName(name)}.docx`, await api.exportExcerpts(name.slice(0, 300), ids, true)))}>{busy ? tr`Montando…` : tr`Baixar .docx`}</button>

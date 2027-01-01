@@ -1,23 +1,25 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { AreaNav, Groups } from '../components/AreaNav';
 import { AnswerView, AskStatus, AskWhere, useAsk } from '../components/Ask';
 import { SideButtons } from '../components/Evidence';
 import { tr } from '../lang';
+import { times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
 import { href, useRoute } from '../route';
 import { Bridge } from '../thesis/Bridge';
 import { Excerpts } from '../thesis/Excerpts';
 import { Gaps } from '../thesis/Gaps';
+import { Goals, MakeGoal } from '../thesis/Goals';
 import { Review } from '../thesis/Review';
 import { Support } from '../thesis/Support';
 import { WholeDissertation } from '../thesis/Whole';
-import { Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, pageLabel, yearLabel } from '../types';
+import { ClaimChoices, ClaimOf, Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, pageLabel, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const LIBRARY = { perguntas: tr`Perguntas`, ponte: tr`Ponte entre coleções`, lacunas: tr`Lacunas`, fichamento: tr`Fichamento` };
-const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia` };
+const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia`, metas: tr`Metas de revisão` };
 const WIDE = ['ponte', 'lacunas', 'inteira', 'apoio'];
 const GROUPS: Groups = [[tr`Acervo`, LIBRARY], [tr`Escrita`, WRITING]];
 
@@ -28,7 +30,7 @@ export function Thesis() {
     <div className={`p-4 mx-auto ${WIDE.includes(part) ? 'max-w-[1500px]' : 'max-w-5xl'}`}>
       <AreaNav area="dissertacao" label={tr`Dissertação`} groups={GROUPS} current={part} />
       {part === 'perguntas' ? <Questions /> : part === 'ponte' ? <Bridge /> : part === 'lacunas' ? <Gaps /> : part === 'fichamento' ? <Excerpts />
-        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : <Review />}
+        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : part === 'metas' ? <Goals /> : <Review />}
     </div>
   );
 }
@@ -67,18 +69,62 @@ function Questions() {
   );
 }
 
+const NOBODY: ClaimOf = { author: '', work_id: null, page: '' };
+
+/** With an author or a work, only there is looked for, whatever is in focus. With a page too, it is shown beside what was pasted. */
 function Claim() {
   const { focus } = useShared();
   const run = useAsk();
+  const [of, setOf] = useState(NOBODY);
+  const [claim, setClaim] = useState('');
+  const [choices, setChoices] = useState<ClaimChoices | null>(null);
+  const [failed, setFailed] = useState('');
+  const [authors, setAuthors] = useState<string[]>([]);
+  useEffect(() => {
+    let mine = true;
+    const timer = setTimeout(() => api.claimChoices(of.author).then((c) => {
+      if (!mine) return;
+      setFailed('');
+      setChoices(c);
+      if (!of.author) setAuthors(c.authors);
+      // A work of somebody else would win over the author that was just written.
+      setOf((o) => (o.work_id && !c.problem && !c.works.some((w) => w.id === o.work_id) ? { ...o, work_id: null } : o));
+    }, (e: Error) => mine && setFailed(e.message)), of.author ? 250 : 0);
+    return () => { mine = false; clearTimeout(timer); };
+  }, [of.author]);
+  const chosen = !!of.author.trim() || !!of.work_id;
+  const submit = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const text = String(new FormData(e.currentTarget).get('text'));
+    setClaim(text);
+    run.ask('claim', text, of);
+  };
   return (
     <>
-      <form onSubmit={(e) => { e.preventDefault(); run.ask('claim', String(new FormData(e.currentTarget).get('text'))); }}>
+      <form onSubmit={submit}>
         <textarea className="field" name="text" rows={4} required minLength={3} maxLength={4000} aria-label={tr`Afirmação`} placeholder={tr`Cole uma frase da dissertação para ver que trechos do acervo tratam dela.`} />
-        <button className="btn btn-primary mt-2" disabled={!!run.status}>{tr`Procurar ${focus ? tr`na coleção` : tr`no acervo`}`}</button>
+        <div className="flex flex-wrap gap-2 mt-2">
+          <label className="flex-1 min-w-48"><span className="label">{tr`Autor (opcional)`}</span>
+            <input className="field" list="autores-da-afirmacao" maxLength={200} value={of.author} onChange={(e) => setOf({ ...of, author: e.target.value })} autoComplete="off" />
+            <datalist id="autores-da-afirmacao">{authors.map((a) => <option key={a} value={a} />)}</datalist>
+          </label>
+          <label className="flex-[2] min-w-64"><span className="label">{tr`Obra (opcional)`}</span>
+            <select className="field" value={of.work_id ?? ''} onChange={(e) => setOf({ ...of, work_id: Number(e.target.value) || null })}>
+              <option value="">{of.author.trim() ? tr`Todas as deste autor` : tr`Qualquer uma`}</option>
+              {choices?.works.map((w) => <option key={w.id} value={w.id}>{w.title} ({yearLabel(w.year)})</option>)}
+            </select>
+          </label>
+          <label className="w-32"><span className="label">{tr`Página (opcional)`}</span>
+            <input className="field" maxLength={20} value={of.page} onChange={(e) => setOf({ ...of, page: e.target.value })} placeholder="112" autoComplete="off" />
+          </label>
+        </div>
+        {of.author.trim() && !of.work_id && choices?.problem && <p className="text-xs text-muted mt-1">{choices.problem}</p>}
+        <ErrorNote>{failed}</ErrorNote>
+        <button className="btn btn-primary mt-2" disabled={!!run.status}>{tr`Procurar ${chosen ? tr`nas obras escolhidas` : focus ? tr`na coleção` : tr`no acervo`}`}</button>
       </form>
-      <AskWhere />
+      {!chosen && <AskWhere />}
       <AskStatus {...run} />
-      {run.answer && <div className="mt-4"><AnswerView answer={run.answer} /></div>}
+      {run.answer && <div className="mt-4"><AnswerView answer={run.answer} claim={claim} /></div>}
     </>
   );
 }
@@ -106,6 +152,10 @@ function Hypotheses() {
   );
 }
 
+/** Many passages of one book are not many works that say the same. */
+const worksOf = (items: Evidence[]) => new Set(items.map((e) => e.work_id)).size;
+const inWorks = (items: Evidence[]) => items.length > 0 && tr`, em ${times(worksOf(items), tr`obra`, tr`obras`)}`;
+
 function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () => Promise<void> }) {
   const { error, run } = useAction();
   const { focus } = useShared();
@@ -120,7 +170,7 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
   return (
     <details className="card p-4 mt-4">
       <summary className="font-semibold">
-        {h.title} <span className="text-muted font-normal text-xs ml-2">{tr`${HYPOTHESIS_STATUS[h.status]} · ${h.supports.length} a favor · ${h.contradicts.length} contra`}</span>
+        {h.title} <span className="text-muted font-normal text-xs ml-2">{tr`${HYPOTHESIS_STATUS[h.status]} · ${h.supports.length} a favor${inWorks(h.supports)} · ${h.contradicts.length} contra${inWorks(h.contradicts)}`}</span>
       </summary>
       <div className="space-y-4 mt-4">
         <div className="flex gap-2">
@@ -137,7 +187,7 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
         <div className="grid md:grid-cols-2 gap-4">
           {(['supports', 'contradicts'] as Side[]).map((side) => (
             <section key={side}>
-              <h3 className="font-semibold mb-2">{side === 'supports' ? tr`A favor` : tr`Contra`}</h3>
+              <h3 className="font-semibold mb-2">{side === 'supports' ? tr`A favor` : tr`Contra`}{h[side].length > 0 && <span className="text-muted font-normal text-xs ml-2">{tr`${times(h[side].length, tr`trecho`, tr`trechos`)} em ${times(worksOf(h[side]), tr`obra`, tr`obras`)}`}</span>}</h3>
               {!h[side].length && <p className="text-muted text-xs">{tr`Nenhum trecho.`}</p>}
               {h[side].filter((e) => !e.highlight).map((e) => <Item key={e.event_id} e={e} onRemove={() => run(async () => { await api.setEvidence(h.id, e.event_id!, null); await reload(); })} />)}
               {[...new Set(h[side].filter((e) => e.highlight).map((e) => e.origin ?? ''))].map((origin) => (
@@ -148,7 +198,8 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
         </div>
         <div className="flex gap-2">
           <button className="btn btn-primary" disabled={!!search.status} onClick={() => search.ask('hypothesis', `${h.title} ${h.claim}`.trim().slice(0, 4000))}>{tr`Procurar trechos ${focus ? tr`em ${focus.name}` : tr`no acervo`}`}</button>
-          <button className="btn btn-danger ml-auto" onClick={() => confirm(tr`Excluir a hipótese “${h.title}”?`) && run(async () => { await api.deleteHypothesis(h.id); await reload(); })}>{tr`Excluir`}</button>
+          <span className="ml-auto"><MakeGoal of={h.title} start={{ title: '', hypothesis: h.id }} /></span>
+          <button className="btn btn-danger" onClick={() => confirm(tr`Excluir a hipótese “${h.title}”?`) && run(async () => { await api.deleteHypothesis(h.id); await reload(); })}>{tr`Excluir`}</button>
         </div>
         <AskStatus {...search} />
         {search.answer && <AnswerView answer={search.answer} actions={(event) => <SideButtons hypothesis={h} eventId={event} onChange={reload} />} />}

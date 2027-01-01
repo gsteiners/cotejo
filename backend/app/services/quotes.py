@@ -12,7 +12,7 @@ from functools import cached_property
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from app.services.names import strip_accents
-from app.services.pages import Flow, Page, flow
+from app.services.pages import Flow, Page, flow, pages_of
 
 OMISSION_RE = re.compile(r"[\[(]\s*(?:\.\s?\.\s?\.|…)\s*[\])]|\.\s?\.\s?\.|…")
 ADDED_RE = re.compile(r"\[[^\[\]]*\]")
@@ -72,17 +72,6 @@ class Text:
     def printed(self, at: Tuple[int, int]) -> str:
         page = self.pages.get(at[0])
         return page.printed_at(at[1]) if page else ""
-
-
-def pages_of(said: str) -> List[str]:
-    """The pages in `45`, `45-47` or `145-7`."""
-    m = re.search(r"(\d+)(?:\s*[-–—]\s*(\d+))?", said)
-    if not m:
-        return []
-    first, last = m[1], m[2] or m[1]
-    if len(last) < len(first):
-        last = first[:len(first) - len(last)] + last
-    return [str(n) for n in range(int(first), min(int(last), int(first) + 60) + 1)]
 
 
 @dataclass

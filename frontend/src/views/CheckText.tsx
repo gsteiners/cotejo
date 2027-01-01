@@ -1,18 +1,19 @@
-import { KeyboardEvent as Press, ReactNode, useEffect, useRef, useState } from 'react';
+import { KeyboardEvent as Press, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { times, useMap } from '../maps/shared';
 import { Differing } from '../reader/Texts';
+import { Piece, WordForm, near, over } from '../reader/Words';
 import { go, href } from '../route';
 import { Box, CheckedPage, Doubt, DoubtGroup, pageLabel, TextAnswer, TextCheck, TextFix, TextMark, TextWord } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { ExchangeDialog } from './Exchange';
-import { Compared, useRescans } from './Rescan';
+import { AskRescan, Compared, NotDone, canAsk, useRescans } from './Rescan';
 
 type Tab = 'resumo' | 'destaques' | 'duvidas' | 'pagina';
 type Say = (page: number, boxes: Box[], text: string, note?: number) => Promise<void>;
 /** What every part of the screen gets. */
-interface Shared { id: number; check: TextCheck; say: Say; takeBack: (fix: number) => Promise<void>; toPage: (page: number) => string }
+interface Shared { id: number; check: TextCheck; rescans: ReturnType<typeof useRescans>; say: Say; takeBack: (fix: number) => Promise<void>; toPage: (page: number) => string }
 
 const MANY = 20;
 const GROUPS: [group: DoubtGroup, address: string, name: string, hint: string][] = [
@@ -24,23 +25,18 @@ const GROUPS: [group: DoubtGroup, address: string, name: string, hint: string][]
 
 /** What the other readers propose for a doubt, in the order of the keys: the word and the note called after it. */
 const choicesOf = (d: Doubt): [text: string, note?: number][] => [...(d.note ? [d.note] : []), ...d.options.map((o): [string] => [o])];
-const around = (boxes: Box[]): Box => [Math.min(...boxes.map((b) => b[0])), Math.min(...boxes.map((b) => b[1])), Math.max(...boxes.map((b) => b[2])), Math.max(...boxes.map((b) => b[3]))];
-const over = (inside: Box, [x0, y0, x1, y1]: Box) => ({
-  left: `${((inside[0] - x0) / (x1 - x0)) * 100}%`, top: `${((inside[1] - y0) / (y1 - y0)) * 100}%`,
-  width: `${((inside[2] - inside[0]) / (x1 - x0)) * 100}%`, height: `${((inside[3] - inside[1]) / (y1 - y0)) * 100}%`,
-});
 const isWriting = (e: KeyboardEvent) => e.ctrlKey || e.altKey || e.metaKey || !!document.querySelector('dialog[open]') || !!(e.target as Element).closest?.('input, textarea, select, [contenteditable=true]');
 
 /** Checking a copy whose text was done again: what it gained, the highlights with their new text, the doubts, and any word of any page. */
 export function CheckText() {
   const { params } = useMap();
   const id = Number(params.get('obra'));
-  const { data, error, set } = useData(() => api.textCheck(id), [id]);
+  const { data, error, set, reload } = useData(() => api.textCheck(id), [id]);
   if (!data) return <div className="p-4 mx-auto max-w-5xl"><a className="link text-xs" href={href('biblioteca', id)}>{tr`← Biblioteca`}</a><Loading error={error} /></div>;
-  return <Checking key={id} id={id} check={data} onChange={set} />;
+  return <Checking key={id} id={id} check={data} onChange={set} reload={reload} />;
 }
 
-function Checking({ id, check, onChange }: { id: number; check: TextCheck; onChange: (c: TextCheck) => void }) {
+function Checking({ id, check, onChange, reload }: { id: number; check: TextCheck; onChange: (c: TextCheck) => void; reload: () => Promise<void> }) {
   const { params, change } = useMap();
   const tab = (params.get('aba') as Tab | null) ?? 'resumo';
   const writing = useAction();
@@ -51,11 +47,11 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
   const keep = (a: TextAnswer) => {
     const c = now.current;
     onChange(now.current = {
-      ...c, behind: a.behind, fixes: [...c.fixes.filter((f) => f.page_num !== a.page_num), ...a.fixes], doubts: c.doubts.map((d) => (d.id in a.doubts ? { ...d, fix: a.doubts[d.id] } : d)),
+      ...c, behind: a.behind, unsent: a.unsent, fixes: [...c.fixes.filter((f) => f.page_num !== a.page_num), ...a.fixes], doubts: c.doubts.map((d) => (d.id in a.doubts ? { ...d, fix: a.doubts[d.id] } : d)),
     });
   };
   const shared: Shared = {
-    id, check,
+    id, check, rescans,
     say: async (page, boxes, text, note) => keep(await api.sayOfText(id, page, boxes, text, note)),
     takeBack: async (fix) => keep(await api.takeBackOfText(id, fix)),
     toPage: (page) => href('biblioteca', 'texto', { obra: id, aba: 'pagina', p: page }),
@@ -71,11 +67,14 @@ function Checking({ id, check, onChange }: { id: number; check: TextCheck; onCha
             {writing.busy ? tr`Escrevendo…` : tr`Escrever ${times(check.behind, tr`página corrigida`, tr`páginas corrigidas`)} na cópia`}
           </button>
           : <a className="btn" href={api.rescanned(id)} target="_blank" rel="noreferrer">{tr`Abrir a cópia`}</a>}
-        <button className="btn btn-primary" disabled={!rescans.data} onClick={() => setExchanging(true)}>{tr`Trocar no Zotero…`}</button>
+        {check.unsent > 0 && <span className="text-xs text-muted">{times(check.unsent, tr`página com texto novo ainda não está no Zotero`, tr`páginas com texto novo ainda não estão no Zotero`)}</span>}
+        <button className="btn btn-primary" disabled={!rescans.data || check.in_place && !check.unsent} title={check.in_place && !check.unsent ? tr`O PDF do Zotero já tem todas as suas correções` : undefined} onClick={() => setExchanging(true)}>
+          {check.in_place ? tr`Atualizar no Zotero…` : tr`Trocar no Zotero…`}
+        </button>
       </div>
       <p className="text-muted mb-3">{check.title}</p>
       <ErrorNote>{writing.error}</ErrorNote>
-      {exchanging && <ExchangeDialog id={id} back={false} known={rescans} onClose={(done) => { setExchanging(false); if (done) go('biblioteca', id); }} />}
+      {exchanging && <ExchangeDialog id={id} back={false} again={check.in_place} known={rescans} onClose={(done) => { setExchanging(false); if (done) { if (check.in_place) reload(); else go('biblioteca', id); } }} />}
       <Tabs value={tab} onChange={(aba) => change({ aba })} options={{ resumo: tr`Resumo`, destaques: tr`Destaques`, duvidas: left ? tr`Dúvidas (${left.toLocaleString(LOCALE)})` : tr`Dúvidas`, pagina: tr`Página` }} />
       <div className="mt-4">
         {tab === 'destaques' ? <Marks {...shared} /> : tab === 'duvidas' ? <Doubts {...shared} /> : tab === 'pagina' ? <OnePage {...shared} /> : <Summary {...shared} />}
@@ -98,7 +97,8 @@ function Summary({ check, toPage }: Shared) {
   return (
     <div className="space-y-4">
       <section className="card p-4">
-        <p>{tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você corrige aqui muda esse arquivo: isso só acontece em “Trocar no Zotero…”.`}</p>
+        <p>{check.in_place ? tr`O PDF do Zotero já é esta cópia. O que você corrige aqui fica guardado, e só chega ao Zotero, à busca e às citações em “Atualizar no Zotero…”, com tudo de uma vez.`
+          : tr`Só o texto invisível da cópia é outro. A obra ainda usa o arquivo do Zotero, com o texto antigo, e nada do que você corrige aqui muda esse arquivo: isso só acontece em “Trocar no Zotero…”.`}</p>
         <p className="text-muted mt-1">{tr`Não é preciso conferir tudo: comece pelas dúvidas que estão nos seus destaques e nas citações.`}</p>
         <div className="flex flex-wrap gap-x-10 gap-y-4 mt-3">
           <Compared r={r} />
@@ -109,6 +109,7 @@ function Summary({ check, toPage }: Shared) {
             </table>
           )}
         </div>
+        <NotDone r={r} />
         {rows && <p className="text-xs text-muted mt-2">{tr`Contadas ao refazer o texto, sem as suas correções. As da obra só mudam quando ela for lida com o texto novo.`}</p>}
       </section>
       {missing.length > 0 && (
@@ -134,26 +135,7 @@ function Summary({ check, toPage }: Shared) {
   );
 }
 
-// --------------------------------------------------------------------------- a piece of a page
-
-/** A piece of a page as it is printed, with some words marked in it. */
-function Piece({ id, page, area, words = [], scale = 2 }: { id: number; page: number; area: Box; words?: Box[]; scale?: number }) {
-  const wide = area[2] - area[0], high = area[3] - area[1];
-  const [failed, setFailed] = useState(false);
-  if (failed) return <p className="text-xs text-muted">{tr`Não consegui desenhar este pedaço da página.`}</p>;
-  return (
-    <div className="relative max-w-full bg-white rounded-sm overflow-hidden" style={{ width: wide * scale, aspectRatio: `${wide} / ${high}` }}>
-      <img className="block w-full h-full" loading="lazy" draggable={false} alt={tr`Pedaço da página como foi impressa`} src={api.pagePiece(id, page, area, Math.ceil(wide * scale * Math.min(2, devicePixelRatio)))} onError={() => setFailed(true)} />
-      {words.map((b, n) => <span key={n} className="absolute rounded-[2px] outline-2 outline-offset-1 outline-[#e76624]" style={over(b, area)} />)}
-    </div>
-  );
-}
-
-/** The lines where some words are, with a little of what is around. */
-function near(boxes: Box[], [, , width, height]: TextCheck['pages'][number], [across, down] = [110, 14]): Box {
-  const [x0, y0, x1, y1] = around(boxes);
-  return [Math.max(0, x0 - across), Math.max(0, y0 - down), Math.min(width, x1 + across), Math.min(height, y1 + down)].map((v) => Math.round(v * 10) / 10) as Box;
-}
+// --------------------------------------------------------------------------- what was said
 
 const sheetOf = (check: TextCheck, num: number) => check.pages.find((p) => p[0] === num)!;
 const saidOf = (f: TextFix) => {
@@ -315,7 +297,7 @@ function OnePage(shared: Shared) {
   const { id, check } = shared;
   const { params, change } = useMap();
   const nums = check.pages.map((p) => p[0]);
-  const num = nums.includes(Number(params.get('p'))) ? Number(params.get('p')) : check.doubts[0]?.page_num ?? nums[0];
+  const num = nums.includes(Number(params.get('p'))) ? Number(params.get('p')) : check.doubts[0]?.page_num ?? check.redone[0] ?? nums[0];
   const { data, error, reload } = useData(() => api.textPage(id, num), [id, num]);
   const [asText, setAsText] = useState(false);
   const [asked, setAsked] = useState('');
@@ -330,6 +312,12 @@ function OnePage(shared: Shared) {
         <form onSubmit={(e) => { e.preventDefault(); const p = check.pages.find((x) => x[1] === asked.trim())?.[0] ?? Number(asked); setAsked(''); go(p); }}>
           <input className="input w-24" aria-label={tr`Ir para a página`} placeholder={tr`Ir para…`} value={asked} onChange={(e) => setAsked(e.target.value)} />
         </form>
+        {check.redone.length < nums.length && (
+          <select className="input" aria-label={tr`Páginas refeitas`} value={check.redone.includes(num) ? num : ''} onChange={(e) => go(Number(e.target.value))}>
+            <option value="" disabled>{tr`Páginas refeitas (${check.redone.length.toLocaleString(LOCALE)})`}</option>
+            {check.redone.map((n) => <option key={n} value={n}>{labelOf(check, n)}</option>)}
+          </select>
+        )}
         <label className="flex gap-1.5 text-xs ml-auto"><input type="checkbox" checked={asText} onChange={(e) => setAsText(e.target.checked)} />{tr`Ver o texto por cima da imagem`}</label>
       </div>
       {!data || data.page_num !== num ? <Loading error={error} /> : <Sheet key={num} {...shared} data={data} asText={asText} reload={reload} />}
@@ -338,7 +326,8 @@ function OnePage(shared: Shared) {
 }
 
 function Sheet({ data, asText, reload, ...shared }: Shared & { data: CheckedPage; asText: boolean; reload: () => Promise<void> }) {
-  const { check, say, takeBack } = shared;
+  const { id, check, say, takeBack, rescans } = shared;
+  const [asking, setAsking] = useState(false);
   const [, , width, height] = sheetOf(check, data.page_num);
   const page: Box = [0, 0, width, height];
   /** The first and the last of the words chosen, in the order in which they are read. */
@@ -354,14 +343,20 @@ function Sheet({ data, asText, reload, ...shared }: Shared & { data: CheckedPage
       <div className="relative bg-white rounded-sm overflow-hidden select-none" style={{ aspectRatio: `${width} / ${height}` }} onClick={(e) => e.target === e.currentTarget && setChosen(null)}>
         <img className={`block w-full h-full pointer-events-none ${asText ? 'opacity-25' : ''}`} draggable={false} alt={tr`A página como foi impressa`} src={api.pageImage(check.document_id, data.page_num, 1600)} />
         {asText && <Written words={data.words} width={width} height={height} />}
-        {data.words.map((w, n) => (
+        {data.redone && data.words.map((w, n) => (
           <button key={n} className={`absolute rounded-[2px] ${look(w, n)}`} style={over(w.box, page)} title={`${w.text}${w.note ? ` [${w.note}]` : ''}`} aria-label={w.text} onClick={(e) => click(n, e.shiftKey)} />
         ))}
         {gone.flatMap((f) => f.boxes.map((b, n) => <button key={`${f.id}-${n}`} className="absolute outline-1 outline-dashed outline-[#c0392b]" style={over(b, page)} title={tr`${saidOf(f)}. Clique para desfazer`} aria-label={saidOf(f)} disabled={busy} onClick={() => act(() => takeBack(f.id))} />))}
       </div>
       <aside className="card p-3 lg:sticky lg:top-4 space-y-3">
         <ErrorNote>{error}</ErrorNote>
-        {some.length ? <WordForm key={chosen!.join()} words={some} busy={busy} onSave={(text, note) => act(() => say(data.page_num, some.map((w) => w.box), text, note))} onBack={some.length === 1 && some[0].fix ? () => act(() => takeBack(some[0].fix!)) : undefined}>
+        {asking && <AskRescan id={id} page={data.page_num} known={rescans} onClose={(asked) => { setAsking(false); if (asked) go('biblioteca', id); }} />}
+        {!data.redone ? (
+          <div className="text-xs space-y-2">
+            <p>{check.result.worse?.some((p) => p.page_num === data.page_num) ? tr`O texto novo desta página saiu pior, e ela ficou com o de antes.` : tr`O texto desta página não foi refeito: é o de antes.`} {tr`As palavras dela só podem ser corrigidas depois de refeita.`}</p>
+            {rescans.data && canAsk(rescans.data, id) && <button className="btn" onClick={() => setAsking(true)}>{tr`Refazer esta página…`}</button>}
+          </div>
+        ) : some.length ? <WordForm key={chosen!.join()} words={some} busy={busy} onSave={(text, note) => act(() => say(data.page_num, some.map((w) => w.box), text, note))} onBack={some.length === 1 && some[0].fix ? () => act(() => takeBack(some[0].fix!)) : undefined}>
           <Piece id={check.document_id} page={data.page_num} area={near(some.map((w) => w.box), sheetOf(check, data.page_num), [30, 8])} words={some.map((w) => w.box)} scale={2.4} />
         </WordForm> : (
           <div className="text-xs text-muted space-y-2">
@@ -392,27 +387,5 @@ function Written({ words, width, height }: { words: TextWord[]; width: number; h
         return <text key={n} x={w.box[0]} y={foot} fontSize={size} textLength={Math.max(1, wide)} lengthAdjust="spacingAndGlyphs">{w.text}{w.note > 0 && <tspan dy={-size * 0.35} fontSize={size * 0.6}>{w.note}</tspan>}</text>;
       })}
     </svg>
-  );
-}
-
-/** What is written of some words, as the server joins them: one cut at the end of a line is whole. */
-const textOf = (words: TextWord[]) => words.reduce((all, w, n) => (n && w.row !== words[n - 1].row && /[\p{L}\d_]-$/u.test(all) ? all.slice(0, -1) + w.text : `${all}${n ? ' ' : ''}${w.text}`), '');
-
-function WordForm({ words, busy, onSave, onBack, children }: { words: TextWord[]; busy: boolean; onSave: (text: string, note: number) => void; onBack?: () => void; children: ReactNode }) {
-  const was = textOf(words), called = words[words.length - 1].note;
-  const [text, setText] = useState(was);
-  const [note, setNote] = useState(called ? String(called) : '');
-  const same = text.trim() === was && Number(note) === called;
-  return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSave(text, Number(note)); }}>
-      {children}
-      <label className="block"><span className="label">{words.length > 1 ? tr`Estas palavras` : tr`Esta palavra`}</span><input className="field" autoFocus value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.select()} /></label>
-      <label className="block"><span className="label">{tr`Número da nota chamada depois dela, se houver`}</span><input className="field w-20" inputMode="numeric" pattern="\d{0,4}" value={note} onChange={(e) => setNote(e.target.value)} /></label>
-      <div className="flex flex-wrap gap-2">
-        <button className="btn btn-primary" disabled={busy}>{same ? tr`Está certo` : tr`Trocar`}</button>
-        <button type="button" className="btn" disabled={busy} title={tr`Uma mancha, um risco ou parte de uma figura: sai do texto`} onClick={() => onSave('', 0)}>{tr`Não é texto`}</button>
-        {onBack && <button type="button" className="btn" disabled={busy} onClick={onBack}>{tr`Desfazer`}</button>}
-      </div>
-    </form>
   );
 }

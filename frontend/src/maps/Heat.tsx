@@ -11,7 +11,7 @@ import { CodedPassages, CodeTree, yearLabel } from '../types';
 import { Loading, Tabs, useData } from '../ui';
 import { codeParams, Hint, inkOn, times, useCodeLimit, useMap, useShade } from './shared';
 
-// What the tables of codes share: the table, the choice of the rows, and the highlights of a cell.
+// What the tables share: the table itself and, for those of codes, the choice of the rows and the highlights of a cell.
 
 export interface Head {
   key: string;
@@ -23,6 +23,11 @@ export interface Head {
   color?: string;
   /** Goes down one level, when there is one. */
   open?: () => void;
+  /** Said beside the name, for one that needs it to be understood. */
+  detail?: string;
+  /** A row inside another is further to the right. One with rows inside opens and closes there, by `open`, and `opened` says how it is. */
+  depth?: number;
+  opened?: boolean;
 }
 export interface Cell {
   /** What the colour says; null for one that is only written, as the total of a code against itself. */
@@ -38,7 +43,7 @@ export function useChosen() {
   return { cell: kind === 'c' ? { column, row } : null, row: kind === 'l' ? row : null, column: kind === 'o' ? column : null, choose };
 }
 
-export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head[]; columns: Head[]; cells: Map<string, Map<string, Cell>>; hint: ReactNode; total: string; action?: ReactNode }) {
+export function Heat({ rows, columns, cells, hint, total, action, wide }: { rows: Head[]; columns: Head[]; cells: Map<string, Map<string, Cell>>; hint: ReactNode; total: string; action?: ReactNode; /** The cells have more than a number, as `3 → 13`. */ wide?: boolean }) {
   const { chosen, choose } = useMap();
   const [over, setOver] = useState<{ row: string; column: string } | null>(null);
   const pick = useRef(choose);
@@ -50,16 +55,19 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
     const { row, column } = (e.target as HTMLElement).closest<HTMLElement>('[data-column]')?.dataset ?? {};
     setOver((before) => (row === before?.row && column === before?.column ? before : row != null && column != null ? { row, column } : null));
   };
+  const folds = rows.some((r) => r.opened != null);
   const body = useMemo(() => rows.map((r) => (
     <tr key={r.key} className={chosen === `l\n\n${r.key}` ? 'bg-raised' : ''}>
       <th scope="row" className="sticky left-0 z-10 bg-card font-normal text-left min-w-44 max-w-72 px-2 py-1">
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2" style={r.depth ? { paddingLeft: r.depth * 14 } : undefined}>
+          {folds && (r.opened == null ? <span className="w-5 shrink-0" />
+            : <button className="w-5 shrink-0 text-base leading-5 text-muted hover:text-strong" aria-expanded={r.opened} aria-label={r.opened ? tr`Recolher ${r.name}` : tr`Abrir ${r.name}`} onClick={r.open}>{r.opened ? '▾' : '▸'}</button>)}
           {r.color != null && <Dot color={r.color} />}
-          <button className="text-left hover:text-strong break-words min-w-0" title={r.title} aria-pressed={chosen === `l\n\n${r.key}`} onClick={() => pick.current(`l\n\n${r.key}`)}>{r.name}</button>
-          {r.open && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
+          <button className="text-left hover:text-strong break-words min-w-0" title={r.title} aria-pressed={chosen === `l\n\n${r.key}`} onClick={() => pick.current(`l\n\n${r.key}`)}>{r.name}{r.detail && <span className="text-muted"> · {r.detail}</span>}</button>
+          {r.open && r.opened == null && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
         </span>
       </th>
-      <td className="text-right tabular-nums px-1.5 text-muted">{r.total}</td>
+      <td className="text-right tabular-nums px-1.5 text-muted whitespace-nowrap">{r.total}</td>
       {columns.map((c) => {
         const cell = cells.get(r.key)?.get(c.key);
         if (!cell) return <td key={c.key} className="w-10 min-w-10 h-7 bg-page rounded-sm" />;
@@ -67,14 +75,14 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
         const id = `c\n${c.key}\n${r.key}`;
         return (
           <td key={c.key} className="p-0 h-7">
-            <button className="w-10 h-full min-h-7 rounded-sm tabular-nums" data-row={r.key} data-column={c.key} aria-label={cell.says} aria-pressed={chosen === id}
+            <button className={`${wide ? 'min-w-10 w-full px-1 whitespace-nowrap' : 'w-10'} h-full min-h-7 rounded-sm tabular-nums`} data-row={r.key} data-column={c.key} aria-label={cell.says} aria-pressed={chosen === id}
               style={{ background: fill, color: cell.value == null ? 'var(--color-muted)' : inkOn(fill), border: cell.value == null ? '1px dashed var(--color-line)' : undefined, outline: chosen === id ? '2px solid var(--color-strong)' : undefined }}
               onClick={() => pick.current(id)}>{cell.text}</button>
           </td>
         );
       })}
     </tr>
-  )), [rows, columns, cells, chosen, color]);
+  )), [rows, columns, cells, chosen, color, wide]);
   return (
     <div className="card overflow-hidden min-w-0">
       <Hint action={action}>{said ? <span className="text-ink">{said}</span> : hint}</Hint>

@@ -10,15 +10,19 @@ from app.services import crossing, currents
 router = APIRouter(prefix="/api/currents", tags=["currents"])
 
 
+Name = Annotated[str, Field(min_length=1, max_length=300, pattern=r"\w")]
+
+
 class CurrentCreate(BaseModel):
     name: str = Field(min_length=1, pattern=r"\S")
     description: str = ""
     color: str = ""
     parent_id: Optional[int] = None
+    names: List[Name] = Field(default=[], max_length=50, description="Authors to begin with, whether or not they have a work here")
 
 
 class Names(BaseModel):
-    names: List[Annotated[str, Field(min_length=1, max_length=300, pattern=r"\w")]] = Field(min_length=1, max_length=50)
+    names: List[Name] = Field(min_length=1, max_length=50)
 
 
 class CurrentUpdate(BaseModel):
@@ -46,7 +50,10 @@ def create(req: CurrentCreate) -> Dict[str, Any]:
     with db_session() as conn:
         if req.parent_id is not None:
             _detail(conn, req.parent_id)
-        return _detail(conn, currents.create(conn, req.name.strip(), req.description, req.color, req.parent_id))
+        school_id = currents.create(conn, req.name.strip(), req.description, req.color, req.parent_id)
+        for name in req.names:
+            currents.add(conn, school_id, name)
+        return _detail(conn, school_id)
 
 
 @router.get("/people")

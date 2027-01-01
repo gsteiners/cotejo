@@ -11,7 +11,7 @@ here waits, as the highlights do, until `zotero_write.py` can send it: the codes
 
 import json
 import sqlite3
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
@@ -301,6 +301,7 @@ def _rename(keys: Sequence[str], place: Callable[[str], str], keep_parents: bool
             new_keys.append(path.lower())
         _save(conn, book)
         _move_lists(conn, {key_of(a): key_of(b) for a, b in every.items()})
+        done["goals"] = _move_goals(conn, {key_of(a): path_of(b) for a, b in every.items()})
         _record(conn, "join" if joins else "rename", ", ".join(labels), before, book, every, done)
         return new_keys
 
@@ -350,7 +351,11 @@ def undo(edit_id: int) -> None:
             book._put(key, removed=True)  # or the note of Zotero, which may have it, would bring it back
         _save(conn, book)
         conn.execute("UPDATE code_edits SET undone = 1 WHERE id = ?", (edit_id,))
-        _move_lists(conn, {key_of(new): key_of(old) for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"})
+        renames = {new: old for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"}
+        _move_lists(conn, {key_of(new): key_of(old) for new, old in renames.items()})
+        for goal_id, (old, new) in changes.get("goals", {}).items():  # of two codes that were joined, each goal goes back to its own
+            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ? AND code = ?", (old, goal_id, new))
+        _move_goals(conn, {key_of(new): path_of(old) for new, old in renames.items()})
 
     with db_session() as conn:
         row = conn.execute("SELECT * FROM code_edits WHERE id = ? AND undone = 0", (edit_id,)).fetchone()
@@ -369,6 +374,16 @@ def undo(edit_id: int) -> None:
 def _move_lists(conn: sqlite3.Connection, moves: Dict[str, str]) -> None:
     for name in ("codes_recent", "codes_pinned"):
         _set(conn, name, list(dict.fromkeys(moves.get(k, k) for k in _setting(conn, name, []))))
+
+
+def _move_goals(conn: sqlite3.Connection, moves: Dict[str, str]) -> Dict[int, List[str]]:
+    """The goals of the dissertation (`goals.py`) go with their codes. Gives the path each had, and the new one. Of a code that is deleted, the goal keeps the name."""
+    moved = {}
+    for goal_id, code in conn.execute("SELECT id, code FROM revision_goals WHERE code != ''").fetchall():
+        if (new := moves.get(code.lower(), code)) != code:
+            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ?", (new, goal_id))
+            moved[goal_id] = [code, new]
+    return moved
 
 
 def pin(conn: sqlite3.Connection, key: str, pinned: bool) -> None:
@@ -426,22 +441,23 @@ def apply(conn: sqlite3.Connection, highlight_ids: Sequence[int], add: Sequence[
 def tree(conn: sqlite3.Connection) -> Dict[str, Any]:
     """
     Every code in order, each after the one it is under. `own` are the highlights with that very code, `total` those with it
-    or with one under it, and `elsewhere` the ones in works of Zotero that are not here.
+    or with one under it, and `elsewhere` the ones in works of Zotero that are not here. `works` is in how many works the `total`
+    is, and `most` how many of them are in the work that has most, as in the rows of `matrix.across`.
     """
     book, now = load(conn), used(conn)
     own: Dict[str, int] = defaultdict(int)
-    total: Dict[str, int] = defaultdict(int)
+    within: Dict[str, Counter] = defaultdict(Counter)  # of the total, how many in each work
     elsewhere: Dict[str, int] = defaultdict(int)
 
     def branch(tags: Iterable[str]) -> Set[str]:
         return {k for t in codes_in(tags) for k in (key_of(t), *codebook.above(key_of(t)))}
 
-    for (tags,) in conn.execute(f"SELECT tags_json FROM highlights h WHERE {CODED}"):
+    for tags, work in conn.execute(f"SELECT h.tags_json, d.work_id FROM highlights h JOIN documents d ON d.id = h.document_id WHERE {CODED}"):
         tags = json.loads(tags)
         for key in {key_of(t) for t in codes_in(tags)}:
             own[key] += 1
         for key in branch(tags):
-            total[key] += 1
+            within[key][work] += 1
     for (tags,) in conn.execute("SELECT json_group_array(tag) FROM coded_elsewhere WHERE kind = 'highlight' GROUP BY zotero_key"):
         for key in branch(json.loads(tags)):
             elsewhere[key] += 1
@@ -449,7 +465,11 @@ def tree(conn: sqlite3.Connection) -> Dict[str, Any]:
     for tag in book.all(now):
         key = key_of(tag)
         meta = book.live(key) or {"color": "", "memo": ""}
-        codes.append({"key": key, "path": path_of(tag), "color": meta["color"], "memo": meta["memo"], "own": own[key], "total": total[key], "elsewhere": elsewhere[key]})
+        there = within[key]
+        codes.append({
+            "key": key, "path": path_of(tag), "color": meta["color"], "memo": meta["memo"], "own": own[key], "total": sum(there.values()), "elsewhere": elsewhere[key],
+            "works": len(there), "most": max(there.values(), default=0),
+        })
     known = {c["key"] for c in codes}
     return {
         "codes": codes, "undoable": undoable(conn), "synced": bool(_setting(conn, "codes_synced", 0)),

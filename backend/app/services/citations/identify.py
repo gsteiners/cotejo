@@ -9,11 +9,14 @@ import sqlite3
 import time
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from app.services.citations.references import Citation, fold
 from app.services.citations.resolve import fits, title_key, title_words
 from app.services.names import compatible, name_tokens
+
+if TYPE_CHECKING:
+    from app.services.zotero import Library
 
 
 @dataclass
@@ -98,7 +101,7 @@ def library_index(conn: sqlite3.Connection, but: int = 0) -> Index:
     ])
 
 
-_zotero: Tuple[float, Optional[Index]] = (0, None)
+_zotero: Tuple[float, Optional[Index], Optional["Library"]] = (0, None, None)
 KEEP_SECONDS = 900  # the copy of Zotero is only for recognising titles, so it may be a little old
 
 
@@ -112,10 +115,12 @@ def zotero_index(conn: sqlite3.Connection, keep: float = KEEP_SECONDS) -> Option
         return None
     if _zotero[1] is None or time.monotonic() - _zotero[0] > keep:
         try:
-            items = zotero.open_library(get_settings(conn)).items.values()
+            library = zotero.open_library(get_settings(conn))
         except zotero.ZoteroError:
             return None
-        _zotero = (time.monotonic(), Index([Known(i.title, i.year, [n for n, _ in i.creators], None, i.key) for i in items]))
+        # To make the index takes longer than all the rest of a screen of the dissertation, and the library is the same object while the files do not change.
+        same = _zotero[1] if library is _zotero[2] else None
+        _zotero = (time.monotonic(), same or Index([Known(i.title, i.year, [n for n, _ in i.creators], None, i.key) for i in library.items.values()]), library)
     return _zotero[1]
 
 

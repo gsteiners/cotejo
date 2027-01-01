@@ -11,7 +11,7 @@ import sqlite3
 import threading
 from collections import defaultdict
 from pathlib import Path
-from typing import Dict, List, NamedTuple, Sequence, Tuple
+from typing import Dict, Iterable, List, NamedTuple, Sequence, Tuple
 
 from app.services.ocr import vote
 
@@ -51,6 +51,15 @@ def keep_rows(folder: Path, num: int, rows: Sequence[vote.Row], scale: float) ->
 
     kept = [[scaled(r.box), r.slope, r.offset * scale, r.size * scale, r.angle, [[w.text, scaled(w.box), w.note, w.after, w.changed] for w in r.words]] for r in rows]
     _page_file(folder, num).write_text(json.dumps(kept, ensure_ascii=False), "utf-8")
+
+
+def has_rows(folder: Path, num: int) -> bool:
+    return _page_file(folder, num).is_file()
+
+
+def forget_rows(folder: Path, nums: Iterable[int]) -> None:
+    for num in nums:
+        _page_file(folder, num).unlink(missing_ok=True)
 
 
 def rows_of(folder: Path, num: int) -> List[vote.Row]:
@@ -189,8 +198,18 @@ def note_written(folder: Path, signed: Dict[str, str]) -> None:
     _written_file(folder).write_text(json.dumps(signed), "utf-8")
 
 
+def written(folder: Path) -> Dict[str, str]:
+    """What the copy has of the user, as `signs` says it."""
+    file = _written_file(folder)
+    return json.loads(file.read_text("utf-8")) if file.is_file() else {}
+
+
+def lacking(there: Dict[str, str], pages: Dict[int, List[Fix]]) -> List[int]:
+    """The pages in which a copy that has this of the user does not have what they say now."""
+    now = signs(pages)
+    return sorted(int(n) for n in {*there, *now} if n.isdigit() and there.get(n) != now.get(n))
+
+
 def behind(folder: Path, pages: Dict[int, List[Fix]]) -> List[int]:
     """The pages in which the copy does not have yet what the user said."""
-    file = _written_file(folder)
-    there, now = json.loads(file.read_text("utf-8")) if file.is_file() else {}, signs(pages)
-    return sorted(int(n) for n in {*there, *now} if there.get(n) != now.get(n))
+    return lacking(written(folder), pages)

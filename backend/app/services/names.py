@@ -2,21 +2,27 @@
 
 import re
 import unicodedata
-from typing import List
+from functools import lru_cache
+from typing import List, Tuple
 
 
 def strip_accents(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
 
 
-def name_tokens(name: str) -> List[str]:
-    """Lower-case words of a name, given names first, without accents or particles such as `da`."""
+@lru_cache(maxsize=50000)
+def _tokens(name: str) -> Tuple[str, ...]:
     if "," in name:
         last, first = name.split(",", 1)
         name = f"{first} {last}"
     particles = {"de", "da", "do", "das", "dos", "del", "di", "van", "von"}
     words = re.findall(r"[^\W\d_]+", strip_accents(name))
-    return [w.lower() for w in words if w != "e" and w.lower() not in particles]
+    return tuple(w.lower() for w in words if w != "e" and w.lower() not in particles)
+
+
+def name_tokens(name: str) -> List[str]:
+    """Lower-case words of a name, given names first, without accents or particles such as `da`. Kept, as maps ask for the same names many times."""
+    return list(_tokens(name))
 
 
 def same_person(a: str, b: str) -> bool:

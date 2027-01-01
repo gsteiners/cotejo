@@ -2,7 +2,7 @@
 
 - Tesseract, always: the only one that says where each line lies, and what it reads is what is written in the copy, unless the others agree against it.
 - The OCR of Windows, where there is one: words and their places. It comes with the system, and reads in the languages that this has.
-- A model of Ollama that sees pictures, when the user asks for it: only a text. It is the best at reading and the only one that may invent, as one that
+- The model of the pictures, of Ollama or of a service that is paid, when the user asks for it: only a text. It is the best at reading and the only one that may invent, as one that
   completes what it does not see; so it never decides alone.
 """
 
@@ -17,14 +17,14 @@ from typing import Any, Dict, List, Optional, Sequence
 
 from PIL import Image
 
-from app.services.llm_provider import read_picture
+from app.services.llm_provider import Model, read_picture
 from app.services.ocr import tesseract
 from app.services.ocr.tesseract import Seen
 
 log = logging.getLogger(__name__)
 WINDOWS_SECONDS = 60  # a page takes less than one
 MODEL_WIDTH = 1120  # points: with more, a model of 8B takes longer and reads no better
-busy = threading.Event()  # while a model reads pages, `ai_queue` waits: the graphics card seldom has room for two
+busy = threading.Event()  # while a model of this computer reads pages, `ai_queue` waits: the graphics card seldom has room for two
 LONGEST = 4000  # tokens in a page: one that goes on is repeating itself
 PROMPT = (
     "Transcribe all the text of this book page exactly as printed, including the header, the page number and the notes at its foot, keeping the line breaks. "
@@ -133,9 +133,9 @@ def for_model(picture: bytes) -> bytes:
     return out.getvalue()
 
 
-def ask_model(cfg: Dict[str, str], picture: bytes) -> str:
+def ask_model(cfg: Dict[str, str], model: Model, picture: bytes) -> str:
     """The text of a page, or nothing when the model lost itself in it, as in a picture with no text."""
-    return read_picture(cfg, PROMPT, for_model(picture), LONGEST)
+    return read_picture(cfg, model, PROMPT, for_model(picture), LONGEST)
 
 
 def kept(lines: Sequence[tesseract.Line]) -> List[Any]:

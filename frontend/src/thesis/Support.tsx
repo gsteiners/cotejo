@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
+import { useShared } from '../App';
 import { Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
@@ -9,16 +10,17 @@ import { codeKey, codeParams, CodeSelect, cut, ExportCsv, fullWork, LINE, MUTED,
 import { href } from '../route';
 import { Support as Rests, SupportWork, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
-import { ByChapter, many, OfDissertation } from './Folder';
+import { AboutBalance, Balance, BalanceOf, isPart } from './Balance';
+import { ByChapter, many, named, OfDissertation, percent } from './Folder';
+import { MakeGoal } from './Goals';
+import { AboutSources, isSource, SourceOf, Sources } from './Sources';
 
-const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, codigos: tr`Codificado e não usado` };
+const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, equilibrio: tr`Equilíbrio`, fontes: tr`Fontes`, codigos: tr`Codificado e não usado` };
 const PLACES: Partial<Record<SupportWork['place'], string>> = { zotero: tr`só no Zotero`, missing: tr`nem no Cotejo nem no Zotero` };
-const percent = (n: number, of: number) => (!of ? '–' : n && n / of < 0.005 ? '<1%' : `${Math.round((100 * n) / of)}%`);
 /** `Santos 2016`, as a section or a bar has little room. */
 const brief = (w: SupportWork) => (w.place === 'source' ? w.title : `${surname(w.author.split(';')[0]) || cut(w.title, 24)} ${yearLabel(w.year)}`);
-const named = (w: SupportWork, most = 1000) => cut(w.title || w.author, most) + (w.place !== 'source' && w.year ? ` (${w.year})` : '');
 
-/** What each chapter rests on: the weight of each work and of each collection, and what was coded and not cited. */
+/** What each chapter rests on: the weight of each work and of each collection, how it is balanced, which of its sources the library uses too, and what was coded and not cited. */
 export function Support() {
   return <OfDissertation>{(d) => <Loaded version={d.version} />}</OfDissertation>;
 }
@@ -26,13 +28,18 @@ export function Support() {
 function Loaded({ version }: { version: string }) {
   const { params, chosen, choose, change } = useMap();
   const { data, error, reload } = useData(api.dissertationSupport, [version]);
+  const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
+  const weighing = view === 'equilibrio';
+  const balance = useData(() => (weighing ? api.dissertationBalance() : Promise.resolve(null)), [version, weighing, useShared().people]);
+  const comparing = view === 'fontes';
+  const asked = params.get('cap') ?? '';
+  const sources = useData(() => (comparing ? api.dissertationSources(asked) : Promise.resolve(null)), [version, comparing, asked]);
   const { busy, error: refused, run } = useAction();
   useEscape(() => chosen && choose(null));
   if (!data) return <Loading error={error} />;
   if (!data.works.length) return <Empty title={tr`Nenhuma citação nos capítulos`}>{tr`Assim que o texto citar obras, por autor e data ou em nota, elas aparecem aqui.`}</Empty>;
 
   const chapter = data.chapters.find((c) => c.key === params.get('cap'))?.key ?? '';
-  const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
   const [kind, key] = chosen.split('\n');
   // The colours go to the collections, and what has none is grey.
   const own = data.groups.filter((g) => g.key && g.key !== 'fontes' && g.key !== 'fora');
@@ -50,7 +57,8 @@ function Loaded({ version }: { version: string }) {
       </div>
       <ErrorNote>{refused}</ErrorNote>
       <WithPanel panel={work ? <OneWork work={work} data={data} chapter={chapter} /> : group ? <OneGroup id={group.key} label={group.label} data={data} count={count} chapter={chapter} color={colorOf(group.key)} />
-        : marked ? <Coded key={marked} chosen={marked} /> : <About data={data} />}>
+        : marked ? <Coded key={marked} chosen={marked} /> : weighing && balance.data ? (isPart(kind) ? <BalanceOf key={chosen} what={kind} id={key} data={balance.data} rests={data} /> : <AboutBalance data={balance.data} />)
+        : comparing && sources.data ? (isSource(kind) ? <SourceOf data={sources.data} chapter={chapter} /> : <AboutSources data={sources.data} />) : <About data={data} />}>
         <div className="min-w-0">
           <section className="card p-4 mb-4">
             <h2 className="font-semibold mb-3">{tr`De onde vêm as citações`}</h2>
@@ -74,6 +82,8 @@ function Loaded({ version }: { version: string }) {
           <section className="card p-3">
             <div className="mb-2"><Tabs value={view} options={VIEWS} onChange={(v) => change({ ver: v || null, s: null })} /></div>
             {view === '' ? <Works data={data} count={count} colorOf={colorOf} open={work} part={!!chapter} onPick={(k) => choose(`o\n${k}`)} />
+              : weighing ? (balance.data ? <Balance data={balance.data} chapter={chapter} /> : <Loading error={balance.error} />)
+              : comparing ? (sources.data ? <Sources data={sources.data} chapter={chapter} /> : <Loading error={sources.error} />)
               : view === 'secoes' ? <Sections data={data} chapter={chapter} onPick={(k) => choose(`o\n${k}`)} /> : <Codes chapter={chapter} version={version} open={marked} onPick={(k) => choose(`m\n${k}`)} />}
           </section>
         </div>
@@ -148,9 +158,11 @@ function Sections({ data, chapter, onPick }: { data: Rests; chapter: string; onP
             const leans = s.citations >= data.lean && s.most * 2 >= s.citations;
             const bare = !s.citations && s.words >= BARE;
             const top = of.get(s.top);
+            const goal = { chapter: s.chapter, section: s.name, ...(bare ? { title: tr`Dizer em que se apoia a seção “${cut(s.name, 120)}”`, note: tr`${many(s.words)} palavras sem nenhuma citação.` }
+              : { title: tr`Procurar outro apoio para a seção “${cut(s.name, 120)}”`, note: top && tr`${s.most} das ${s.citations} citações são de ${named(top, 200)}.` }) };
             return (
               <tr key={i} className="border-t border-line">
-                <td className="p-1.5">{s.name}{!chapter && names.get(s.chapter) !== s.name && <span className="block text-muted">{cut(names.get(s.chapter)!, 70)}</span>}</td>
+                <td className="p-1.5"><span className="flex items-start gap-2"><span className="flex-1">{s.name}{!chapter && names.get(s.chapter) !== s.name && <span className="block text-muted">{cut(names.get(s.chapter)!, 70)}</span>}</span>{(bare || leans) && <MakeGoal key={`${s.chapter}|${s.name}`} of={s.name} start={goal} />}</span></td>
                 <td className="p-1.5 text-right tabular-nums text-muted">{many(s.words)}</td>
                 <td className="p-1.5 text-right tabular-nums" style={bare ? { color: 'var(--color-orange)' } : undefined}>{s.citations}</td>
                 <td className="p-1.5 text-right tabular-nums">{s.works}</td>
@@ -170,6 +182,10 @@ function Codes({ chapter, version, open, onPick }: { chapter: string; version: s
   const { change } = useMap();
   const limit = useCodeLimit();
   const { data, error } = useData(() => (limit.code ? api.dissertationCodes(limit, chapter) : Promise.resolve(null)), [codeKey(limit), chapter, version]);
+  // A goal has one code: with many chosen, they are only said.
+  const { codes } = useShared();
+  const picked = (limit.code ?? []).map((k) => codes?.codes.find((c) => c.key === k)?.path ?? k);
+  const goal = { chapter, code: picked.length === 1 ? picked[0] : undefined };
   const sheet = (): Row[] => [[tr`Obra`, tr`Destaques ainda não usados`, tr`Destaques usados`, tr`Citações da obra`], ...(data?.works ?? []).map((w) => [fullWork(w), w.left.length, w.used.length, w.cited])];
   return (
     <>
@@ -180,13 +196,13 @@ function Codes({ chapter, version, open, onPick }: { chapter: string; version: s
       {!limit.code ? <p className="text-muted p-2">{tr`Escolha um ou mais códigos para ver o que você já destacou sobre o tema e ${chapter ? tr`este capítulo` : tr`a dissertação`} ainda não usou.`}</p>
         : !data ? <Loading error={error} /> : !data.total ? <p className="text-muted p-2">{tr`Nenhum destaque com estes códigos.`}</p> : (
           <>
-            <p className="text-xs text-muted px-1.5 mb-2">{tr`${data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} já ${data.used === 1 ? tr`usado` : tr`usados`}. Um destaque conta como usado quando o texto cita a página dele ou traz as suas palavras entre aspas.`}</p>
+            <div className="flex items-start gap-3 px-1.5 mb-2"><p className="text-xs text-muted flex-1">{tr`${data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} já ${data.used === 1 ? tr`usado` : tr`usados`}. Um destaque conta como usado quando o texto cita a página dele ou traz as suas palavras entre aspas.`}</p>{data.used < data.total && <MakeGoal key={`${chapter}|${codeKey(limit)}`} of={picked.join(', ')} start={{ ...goal, title: tr`Usar no texto o que codifiquei em “${cut(picked.join(', '), 200)}”`, note: tr`${data.total - data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} ainda sem uso.` }} />}</div>
             <table className="w-full text-xs">
               <thead className="text-muted text-left"><tr><th className="p-1.5 font-normal">{tr`Obra`}</th><th className="p-1.5 font-normal text-right">{tr`Não usados`}</th><th className="p-1.5 font-normal text-right">{tr`Usados`}</th><th className="p-1.5 font-normal text-right">{tr`Citações`}</th></tr></thead>
               <tbody>
                 {data.works.map((w) => {
                   const cell = (what: 'left' | 'used') => (w[what].length ? <button className="link tabular-nums" aria-pressed={open === `${what}|${w.id}|${w[what].join(',')}`} onClick={() => onPick(`${what}|${w.id}|${w[what].join(',')}`)}>{w[what].length}</button> : <span className="text-muted">0</span>);
-                  return <tr key={w.id} className="border-t border-line"><td className="p-1.5"><span className="block">{cut(w.title, 110)} ({yearLabel(w.year)})</span><span className="block text-muted">{w.author || tr`Sem autor`}</span></td><td className="p-1.5 text-right">{cell('left')}</td><td className="p-1.5 text-right">{cell('used')}</td><td className="p-1.5 text-right tabular-nums">{w.cited || <span className="text-muted">{tr`nenhuma`}</span>}</td></tr>;
+                  return <tr key={w.id} className="border-t border-line"><td className="p-1.5"><span className="flex items-start gap-2"><span className="flex-1"><span className="block">{cut(w.title, 110)} ({yearLabel(w.year)})</span><span className="block text-muted">{w.author || tr`Sem autor`}</span></span>{w.left.length > 0 && <MakeGoal key={`${chapter}|${codeKey(limit)}`} of={w.title} start={{ ...goal, title: tr`Usar no texto “${cut(w.title, 200)}”`, note: tr`${times(w.left.length, tr`destaque`, tr`destaques`)} com “${cut(picked.join(', '), 200)}” ainda sem uso.` }} />}</span></td><td className="p-1.5 text-right">{cell('left')}</td><td className="p-1.5 text-right">{cell('used')}</td><td className="p-1.5 text-right tabular-nums">{w.cited || <span className="text-muted">{tr`nenhuma`}</span>}</td></tr>;
                 })}
               </tbody>
             </table>

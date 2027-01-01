@@ -1,9 +1,10 @@
 import json
+import os
 import re
 import sqlite3
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, NamedTuple, Optional
 
 import httpx
 
@@ -308,225 +309,288 @@ def reconstruct_openalex_abstract(inverted_index: Optional[Dict[str, List[int]]]
     return " ".join(pos_map[i] for i in sorted(pos_map.keys()))
 
 
-async def harvest_from_openalex(
-    conn: sqlite3.Connection,
-    query: str,
-    entity_type: str = "author",
-    max_works: int = 15,
-    harvest_citations: bool = True,
-) -> Dict[str, Any]:
+# --------------------------------------------------------------------------- OpenAlex
+
+Row = Dict[str, Any]
+SEEDS = 3  # the most cited works of an author, of which those that cite them may come too
+SOON = 60  # seconds: a shorter wait is for too many requests at once, and not for the limit of the day
+OPENALEX_TIMEOUT = 30.0
+
+
+class OpenAlexError(RuntimeError):
+    """OpenAlex did not give what was asked. The message is for the user, and has nothing of what was sent nor of what came."""
+
+
+class OpenAlexUnavailable(OpenAlexError):
+    """Nor would it give anything else now: the key, the limit of the day, or the internet."""
+
+
+class Found(NamedTuple):
+    """What OpenAlex answered, before any of it is kept."""
+
+    name: str  # of the author, as it is there; or the topic
+    author: Row  # empty for a topic
+    works: List[Row]
+    citing: Dict[str, List[Row]]  # those that cite each work, by its id there: only of the works for which the search was answered
+    problem: str  # why some of `citing` is missing, for the user
+
+
+def openalex_url() -> str:
+    """`COTEJO_OPENALEX_URL` is for trying things out."""
+    return os.environ.get("COTEJO_OPENALEX_URL") or "https://api.openalex.org"
+
+
+def _openalex_id(row: Row) -> str:
+    return str(row["id"]).split("/")[-1]
+
+
+def _back_at(seconds: int, now: datetime) -> str:
+    """When the limit of the day is whole again. Each account has its own time for that, and so has each network without a key."""
+    back = now + timedelta(seconds=seconds + 59)  # never a minute too early
+    return f"Ele volta {'' if back.date() == now.date() else 'amanhã '}às {back:%H:%M}."
+
+
+def _refused(resp: httpx.Response, has_key: bool) -> OpenAlexError:
+    """What to tell the user of an answer that is not one. What OpenAlex says itself is not shown, as it might repeat the key."""
+    if resp.status_code in (401, 403):
+        return OpenAlexUnavailable(
+            "O OpenAlex não aceitou a chave. Confira-a nas configurações, e se o e-mail da sua conta no OpenAlex já foi confirmado." if has_key
+            else "O OpenAlex recusou o pedido sem chave. Cadastre uma chave gratuita nas configurações."
+        )
+    if resp.status_code == 429:
+        try:
+            reason = str(resp.json().get("reason") or "")
+        except (ValueError, AttributeError):
+            reason = ""
+        # Both are in seconds; the first is that of the day, and the second may be of this second.
+        waits = [int(w) for name in ("X-RateLimit-Reset", "Retry-After") if (w := resp.headers.get(name, "").strip()).isdecimal()]
+        if reason != "daily_budget" and (reason or (waits and waits[-1] <= SOON)):
+            return OpenAlexUnavailable("O OpenAlex está ocupado. Tente de novo daqui a pouco.")
+        back = _back_at(waits[0], datetime.now()) if waits and waits[0] <= 86400 else "Tente de novo amanhã."
+        return OpenAlexUnavailable(
+            f"O limite diário do OpenAlex acabou. {back}" if has_key
+            else f"O limite diário do OpenAlex sem chave acabou. {back} Com uma chave gratuita, cadastrada nas configurações, ele é dez vezes maior."
+        )
+    if resp.status_code >= 500:
+        return OpenAlexError(f"O OpenAlex está com problemas (erro {resp.status_code}). Tente de novo mais tarde.")
+    return OpenAlexError(f"O OpenAlex respondeu com o erro {resp.status_code}. Tente de novo mais tarde.")
+
+
+async def _results(client: httpx.AsyncClient, path: str, **params: Any) -> List[Row]:
+    try:
+        resp = await client.get(path, params=params)
+        if resp.status_code != 200:
+            raise _refused(resp, "Authorization" in client.headers)
+        rows = resp.json()["results"]
+        return [r for r in rows if _openalex_id(r)]
+    except httpx.TimeoutException as e:
+        raise OpenAlexUnavailable("O OpenAlex demorou demais para responder. Tente de novo daqui a pouco.") from e
+    except httpx.HTTPError as e:
+        raise OpenAlexUnavailable("Não consegui falar com o OpenAlex. Confira a internet.") from e
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        raise OpenAlexError("Não entendi a resposta do OpenAlex. Tente de novo mais tarde.") from e
+
+
+async def find_in_openalex(key: str, query: str, entity_type: str = "author", max_works: int = 15, harvest_citations: bool = True) -> Found:
+    """An author's or a topic's most cited works, and optionally those that cite the first ones of the author. It writes nothing, so that no
+    database waits for the internet. Without the works there is nothing, and it raises; without those that cite them, `problem` says why.
+
+    The key, which is optional, goes only in a header: an address is written in logs and errors.
     """
-    Adds an author's or a topic's most cited works from OpenAlex, and optionally the works
-    that cite the top three. These are catalogue records only: no file comes with them.
-    """
-    # OpenAlex asks for a contact address; it is sent only if the user wrote one in the settings.
-    email = get_settings(conn)["openalex_email"]
-    contact = {"mailto": email} if email else {}
+    if key and not re.fullmatch(r"[!-~]+", key):  # it does not fit in a header, and what complains of that would show it
+        raise OpenAlexUnavailable("O OpenAlex não aceitou a chave. Confira-a nas configurações, e se o e-mail da sua conta no OpenAlex já foi confirmado.")
+    headers = {"Authorization": f"Bearer {key}"} if key else {}
+    most_cited = {"sort": "cited_by_count:desc", "per-page": min(max_works, 30)}
+    async with httpx.AsyncClient(base_url=openalex_url(), timeout=OPENALEX_TIMEOUT, headers=headers) as client:
+        if entity_type != "author":
+            return Found(query, {}, await _results(client, "/works", search=query, **most_cited), {}, "")
+        authors = await _results(client, "/authors", search=query, **{"per-page": 1})
+        if not authors:
+            raise OpenAlexError(f"Nenhum autor encontrado no OpenAlex para “{query}”.")
+        author = authors[0]
+        works = await _results(client, "/works", filter=f"author.id:{_openalex_id(author)}", **most_cited)
 
-    async with httpx.AsyncClient(timeout=30.0, params=contact) as client:
-        oa_author_id = ""
-        resolved_thinker_id: Optional[int] = None
-        resolved_name = query
+        seeds = [_openalex_id(w) for w in works if (w.get("display_name") or "").strip()][:SEEDS] if harvest_citations else []
+        citing: Dict[str, List[Row]] = {}
+        failure = ""
+        for seed in seeds:
+            try:
+                citing[seed] = await _results(client, "/works", filter=f"cites:{seed}", sort="cited_by_count:desc", **{"per-page": 10})
+            except OpenAlexError as e:
+                failure = str(e)
+                if isinstance(e, OpenAlexUnavailable):
+                    break
+    if failure:
+        what = f"só consegui saber quem cita {len(citing)} das {len(seeds)} mais citadas" if citing else "não consegui saber quem as cita"
+        failure = f"As obras foram importadas, mas {what}. {failure}"
+    return Found(author.get("display_name") or query, author, works, citing, failure)
 
-        if entity_type == "author":
-            r = await client.get("https://api.openalex.org/authors", params={"search": query, "per-page": 1})
-            r.raise_for_status()
-            results = r.json().get("results", [])
-            if not results:
-                raise ValueError(f"nenhum autor encontrado para “{query}”")
-            top = results[0]
-            oa_author_id = top["id"].split("/")[-1]
-            resolved_name = top.get("display_name", query)
-            affiliations = top.get("affiliations") or [{}]
-            affiliation = (affiliations[0].get("institution") or {}).get("display_name", "")
-            resolved_thinker_id = ensure_thinker(conn, resolved_name, affiliation=affiliation, openalex_id=oa_author_id)
 
-            w_resp = await client.get(
-                "https://api.openalex.org/works",
-                params={
-                    "filter": f"author.id:{oa_author_id}",
-                    "sort": "cited_by_count:desc",
-                    "per-page": min(max_works, 30),
-                },
-            )
-            w_resp.raise_for_status()
-            oa_works = w_resp.json().get("results", [])
+def _names(work: Row) -> List[str]:
+    return [name for a in work.get("authorships") or [] if (name := (a.get("author") or {}).get("display_name"))]
+
+
+def _free_bib_key(conn: sqlite3.Connection, names: List[str], year: int, title: str, openalex_id: str) -> str:
+    key = make_bib_key(names[0] if names else "", year, title)
+    tries = (key, f"{key}_{openalex_id[-4:].lower()}", f"{key}_{openalex_id.lower()}")
+    return next((k for k in tries if not conn.execute("SELECT 1 FROM works WHERE bib_key = ?", (k,)).fetchone()), tries[-1])
+
+
+def store_from_openalex(conn: sqlite3.Connection, found: Found) -> Dict[str, Any]:
+    """Keeps what was found. These are catalogue records only: no file comes with them."""
+    oa_author_id = ""
+    resolved_thinker_id: Optional[int] = None
+    if found.author:
+        oa_author_id = _openalex_id(found.author)
+        affiliation = ((found.author.get("affiliations") or [{}])[0].get("institution") or {}).get("display_name") or ""
+        resolved_thinker_id = ensure_thinker(conn, found.name, affiliation=affiliation, openalex_id=oa_author_id)
+
+    added_works = []
+    citing_added = 0
+    oa_id_to_local: Dict[str, int] = {}
+
+    for ow in found.works:
+        title = (ow.get("display_name") or "").strip()
+        if not title:
+            continue
+        oa_wid = _openalex_id(ow)
+        year = int(ow.get("publication_year") or 0)
+        cited_by = int(ow.get("cited_by_count") or 0)
+        venue = (ow.get("primary_location") or {}).get("source", {}) or {}
+        venue_name = venue.get("display_name") or ""
+        abstract = reconstruct_openalex_abstract(ow.get("abstract_inverted_index"))
+        doi = (ow.get("doi") or "").replace("https://doi.org/", "")
+        author_names = _names(ow)
+
+        slug = slugify(f"{title}-{year}")
+        existing = conn.execute("SELECT id FROM works WHERE openalex_id = ? OR slug = ?", (oa_wid, slug)).fetchone()
+        if existing:
+            local_wid = int(existing["id"])
+            conn.execute("UPDATE works SET openalex_id = ?, citation_count = MAX(citation_count, ?) WHERE id = ?", (oa_wid, cited_by, local_wid))
         else:
-            w_resp = await client.get(
-                "https://api.openalex.org/works",
-                params={
-                    "search": query,
-                    "sort": "cited_by_count:desc",
-                    "per-page": min(max_works, 30),
-                },
+            bib_key = _free_bib_key(conn, author_names, year, title, oa_wid)
+            cur = conn.execute(
+                """INSERT INTO works (
+                     bib_key, title, slug, year, venue, venue_tier, work_type, kind, doi, openalex_id, url,
+                     abstract, full_text, held, read_status, citation_count, declared_ref_count, extracted_ref_count,
+                     verification_status, added_at, tags_json, tldr
+                   ) VALUES (?, ?, ?, ?, ?, '', 'other', 'primary', ?, ?, ?, ?, ?, 0, 'unread', ?, ?, ?, 'ok', ?, ?, ?)""",
+                (
+                    bib_key,
+                    title,
+                    slug,
+                    year,
+                    venue_name,
+                    doi,
+                    oa_wid,
+                    ow.get("id", ""),
+                    abstract,
+                    abstract,
+                    cited_by,
+                    len(ow.get("referenced_works") or []),
+                    0,
+                    datetime.now().strftime("%Y-%m-%d"),
+                    "[]",
+                    abstract[:240],
+                ),
             )
-            w_resp.raise_for_status()
-            oa_works = w_resp.json().get("results", [])
+            local_wid = int(cur.lastrowid)
+            for idx, aname in enumerate(author_names[:10]):
+                tid = ensure_thinker(conn, aname)
+                conn.execute(
+                    "INSERT INTO work_authors (work_id, thinker_id, author_name, author_order) VALUES (?, ?, ?, ?)",
+                    (local_wid, tid, aname, idx),
+                )
+            added_works.append({"work_id": local_wid, "title": title, "year": year, "citations": cited_by})
 
-        added_works = []
-        citing_added = 0
-        oa_id_to_local: Dict[str, int] = {}
+        oa_id_to_local[oa_wid] = local_wid
 
-        for ow in oa_works:
-            title = (ow.get("display_name") or "").strip()
-            if not title:
+    for seed_oa_id, rows in found.citing.items():
+        seed_local_id = oa_id_to_local[seed_oa_id]
+        seed_row = conn.execute("SELECT title, year FROM works WHERE id = ?", (seed_local_id,)).fetchone()
+        for cw in rows:
+            ctitle = (cw.get("display_name") or "").strip()
+            if not ctitle:
                 continue
-            oa_wid = ow["id"].split("/")[-1]
-            year = int(ow.get("publication_year") or 0)
-            cited_by = int(ow.get("cited_by_count") or 0)
-            venue = (ow.get("primary_location") or {}).get("source", {}) or {}
-            venue_name = venue.get("display_name") or ""
-            abstract = reconstruct_openalex_abstract(ow.get("abstract_inverted_index"))
-            doi = (ow.get("doi") or "").replace("https://doi.org/", "")
-            authorships = ow.get("authorships", [])
-            author_names = [a.get("author", {}).get("display_name", "") for a in authorships if a.get("author", {}).get("display_name")]
-
-            slug = slugify(f"{title}-{year}")
-            existing = conn.execute("SELECT id FROM works WHERE openalex_id = ? OR slug = ?", (oa_wid, slug)).fetchone()
-            if existing:
-                local_wid = int(existing["id"])
-                conn.execute("UPDATE works SET openalex_id = ?, citation_count = MAX(citation_count, ?) WHERE id = ?", (oa_wid, cited_by, local_wid))
+            coa_id = _openalex_id(cw)
+            cyear = int(cw.get("publication_year") or 0)
+            c_cites = int(cw.get("cited_by_count") or 0)
+            cslug = slugify(f"{ctitle}-{cyear}")
+            c_auths = _names(cw)
+            ex = conn.execute("SELECT id FROM works WHERE openalex_id = ? OR slug = ?", (coa_id, cslug)).fetchone()
+            if ex:
+                c_local_id = int(ex["id"])
             else:
-                bib_key = make_bib_key(author_names[0] if author_names else "", year, title)
-                if conn.execute("SELECT 1 FROM works WHERE bib_key = ?", (bib_key,)).fetchone():
-                    bib_key = f"{bib_key}_{oa_wid[-4:].lower()}"
+                cbib = _free_bib_key(conn, c_auths, cyear, ctitle, coa_id)
+                c_venue = ((cw.get("primary_location") or {}).get("source") or {}).get("display_name") or ""
+                c_abs = reconstruct_openalex_abstract(cw.get("abstract_inverted_index"))
                 cur = conn.execute(
                     """INSERT INTO works (
-                         bib_key, title, slug, year, venue, venue_tier, work_type, kind, doi, openalex_id, url,
-                         abstract, full_text, held, read_status, citation_count, declared_ref_count, extracted_ref_count,
-                         verification_status, added_at, tags_json, tldr
-                       ) VALUES (?, ?, ?, ?, ?, '', 'other', 'primary', ?, ?, ?, ?, ?, 0, 'unread', ?, ?, ?, 'ok', ?, ?, ?)""",
+                         bib_key, title, slug, year, venue, venue_tier, work_type, kind, openalex_id, url,
+                         abstract, full_text, held, read_status, citation_count, added_at, tags_json, tldr
+                       ) VALUES (?, ?, ?, ?, ?, '', 'other', 'primary', ?, ?, ?, ?, 0, 'unread', ?, ?, ?, ?)""",
                     (
-                        bib_key,
-                        title,
-                        slug,
-                        year,
-                        venue_name,
-                        doi,
-                        oa_wid,
-                        ow.get("id", ""),
-                        abstract,
-                        abstract,
-                        cited_by,
-                        len(ow.get("referenced_works") or []),
-                        0,
+                        cbib,
+                        ctitle,
+                        cslug,
+                        cyear,
+                        c_venue,
+                        coa_id,
+                        cw.get("id", ""),
+                        c_abs,
+                        c_abs,
+                        c_cites,
                         datetime.now().strftime("%Y-%m-%d"),
                         "[]",
-                        abstract[:240],
+                        c_abs[:220],
                     ),
                 )
-                local_wid = int(cur.lastrowid)
-                for idx, aname in enumerate(author_names[:10]):
-                    tid = ensure_thinker(conn, aname)
+                c_local_id = int(cur.lastrowid)
+                for idx, an in enumerate(c_auths[:6]):
                     conn.execute(
-                        "INSERT INTO work_authors (work_id, thinker_id, author_name, author_order) VALUES (?, ?, ?, ?)",
-                        (local_wid, tid, aname, idx),
+                        "INSERT INTO work_authors (work_id, thinker_id, author_name, author_order) VALUES (?, NULL, ?, ?)",
+                        (c_local_id, an, idx),
                     )
-                added_works.append({"work_id": local_wid, "title": title, "year": year, "citations": cited_by})
+            # Add citation event if not present
+            if not conn.execute(
+                "SELECT 1 FROM citation_events WHERE citing_work_id = ? AND cited_work_id = ?",
+                (c_local_id, seed_local_id),
+            ).fetchone():
+                conn.execute(
+                    """INSERT INTO citation_events (
+                         citing_work_id, cited_work_id, cited_thinker_id, cited_author_name, cited_title, cited_year,
+                         where_loc, how_cited, stance, engagement_depth, page_num, section_name,
+                         quote_passage, explanation, resolved, verified
+                       ) VALUES (?, ?, ?, ?, ?, ?, 'in_text', 'explicit', 'cites', 'undetermined', 0, '', ?, ?, 1, 1)""",
+                    (
+                        c_local_id,
+                        seed_local_id,
+                        resolved_thinker_id,
+                        found.name,
+                        seed_row["title"],
+                        seed_row["year"],
+                        "",
+                        "OpenAlex",
+                    ),
+                )
+                citing_added += 1
 
-            oa_id_to_local[oa_wid] = local_wid
+    if resolved_thinker_id:
+        w_cnt = conn.execute("SELECT COUNT(DISTINCT work_id) AS c FROM work_authors WHERE thinker_id = ?", (resolved_thinker_id,)).fetchone()["c"]
+        c_cnt = conn.execute("SELECT COUNT(*) AS c FROM citation_events WHERE cited_thinker_id = ?", (resolved_thinker_id,)).fetchone()["c"]
+        conn.execute(
+            "UPDATE thinkers SET works_harvested = MAX(works_harvested, ?), citations_harvested = MAX(citations_harvested, ?), last_audited_at = ? WHERE id = ?",
+            (w_cnt, c_cnt, datetime.now().strftime("%Y-%m-%d"), resolved_thinker_id),
+        )
 
-        # The works that cite the three most cited ones
-        if harvest_citations and oa_id_to_local and resolved_thinker_id:
-            top_seeds = list(oa_id_to_local.items())[:3]
-            for seed_oa_id, seed_local_id in top_seeds:
-                seed_row = conn.execute("SELECT title, year FROM works WHERE id = ?", (seed_local_id,)).fetchone()
-                try:
-                    c_resp = await client.get(
-                        "https://api.openalex.org/works",
-                        params={
-                            "filter": f"cites:{seed_oa_id}",
-                            "sort": "cited_by_count:desc",
-                            "per-page": 10,
-                        },
-                    )
-                    if c_resp.status_code != 200:
-                        continue
-                    for cw in c_resp.json().get("results", []):
-                        ctitle = (cw.get("display_name") or "").strip()
-                        if not ctitle:
-                            continue
-                        coa_id = cw["id"].split("/")[-1]
-                        cyear = int(cw.get("publication_year") or 0)
-                        c_cites = int(cw.get("cited_by_count") or 0)
-                        cslug = slugify(f"{ctitle}-{cyear}")
-                        c_auths = [a.get("author", {}).get("display_name", "") for a in cw.get("authorships", []) if a.get("author", {}).get("display_name")]
-                        ex = conn.execute("SELECT id FROM works WHERE openalex_id = ? OR slug = ?", (coa_id, cslug)).fetchone()
-                        if ex:
-                            c_local_id = int(ex["id"])
-                        else:
-                            cbib = make_bib_key(c_auths[0] if c_auths else "", cyear, ctitle)
-                            if conn.execute("SELECT 1 FROM works WHERE bib_key = ?", (cbib,)).fetchone():
-                                cbib = f"{cbib}_{coa_id[-4:].lower()}"
-                            c_venue = ((cw.get("primary_location") or {}).get("source") or {}).get("display_name") or ""
-                            c_abs = reconstruct_openalex_abstract(cw.get("abstract_inverted_index"))
-                            cur = conn.execute(
-                                """INSERT INTO works (
-                                     bib_key, title, slug, year, venue, venue_tier, work_type, kind, openalex_id, url,
-                                     abstract, full_text, held, read_status, citation_count, added_at, tags_json, tldr
-                                   ) VALUES (?, ?, ?, ?, ?, '', 'other', 'primary', ?, ?, ?, ?, 0, 'unread', ?, ?, ?, ?)""",
-                                (
-                                    cbib,
-                                    ctitle,
-                                    cslug,
-                                    cyear,
-                                    c_venue,
-                                    coa_id,
-                                    cw.get("id", ""),
-                                    c_abs,
-                                    c_abs,
-                                    c_cites,
-                                    datetime.now().strftime("%Y-%m-%d"),
-                                    "[]",
-                                    c_abs[:220],
-                                ),
-                            )
-                            c_local_id = int(cur.lastrowid)
-                            for idx, an in enumerate(c_auths[:6]):
-                                conn.execute(
-                                    "INSERT INTO work_authors (work_id, thinker_id, author_name, author_order) VALUES (?, NULL, ?, ?)",
-                                    (c_local_id, an, idx),
-                                )
-                        # Add citation event if not present
-                        if not conn.execute(
-                            "SELECT 1 FROM citation_events WHERE citing_work_id = ? AND cited_work_id = ?",
-                            (c_local_id, seed_local_id),
-                        ).fetchone():
-                            conn.execute(
-                                """INSERT INTO citation_events (
-                                     citing_work_id, cited_work_id, cited_thinker_id, cited_author_name, cited_title, cited_year,
-                                     where_loc, how_cited, stance, engagement_depth, page_num, section_name,
-                                     quote_passage, explanation, resolved, verified
-                                   ) VALUES (?, ?, ?, ?, ?, ?, 'in_text', 'explicit', 'cites', 'undetermined', 0, '', ?, ?, 1, 1)""",
-                                (
-                                    c_local_id,
-                                    seed_local_id,
-                                    resolved_thinker_id,
-                                    resolved_name,
-                                    seed_row["title"],
-                                    seed_row["year"],
-                                    "",
-                                    "OpenAlex",
-                                ),
-                            )
-                            citing_added += 1
-                except Exception:
-                    continue
-
-        if resolved_thinker_id:
-            w_cnt = conn.execute("SELECT COUNT(DISTINCT work_id) AS c FROM work_authors WHERE thinker_id = ?", (resolved_thinker_id,)).fetchone()["c"]
-            c_cnt = conn.execute("SELECT COUNT(*) AS c FROM citation_events WHERE cited_thinker_id = ?", (resolved_thinker_id,)).fetchone()["c"]
-            conn.execute(
-                "UPDATE thinkers SET works_harvested = MAX(works_harvested, ?), citations_harvested = MAX(citations_harvested, ?), last_audited_at = ? WHERE id = ?",
-                (w_cnt, c_cnt, datetime.now().strftime("%Y-%m-%d"), resolved_thinker_id),
-            )
-
-        rebuild_fts(conn)
-        return {
-            "thinker_id": resolved_thinker_id,
-            "thinker_name": resolved_name,
-            "openalex_author_id": oa_author_id,
-            "works_added": len(added_works),
-            "citing_edges_added": citing_added,
-            "works": added_works,
-        }
+    rebuild_fts(conn)
+    return {
+        "thinker_id": resolved_thinker_id,
+        "thinker_name": found.name,
+        "openalex_author_id": oa_author_id,
+        "works_added": len(added_works),
+        "citing_searched": len(found.citing),  # of how many works those that cite them were looked for, and the answer came
+        "citing_edges_added": citing_added,
+        "problem": found.problem,
+        "works": added_works,
+    }

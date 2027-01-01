@@ -7,11 +7,11 @@ from fastapi.responses import FileResponse, JSONResponse
 from app import language
 from app.db import db_session, init_db
 from app.language import say
-from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, ocr, reader, tablet, thesis, universe, vocabulary, zotero
+from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, ocr, reader, same_people, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
 from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
 from app.services.documents import resume_reading, stop_parsing
-from app.services.ocr import exchange, quality, queue as to_read_again
+from app.services.ocr import exchange, pagewise, quality, queue as to_read_again
 
 FRONTEND_DIST = (Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
 
@@ -33,6 +33,7 @@ async def lifespan(_: FastAPI):
     zotero_write.stop_sending()
     ai_queue.stop()
     quality.stop()
+    pagewise.stop()
     to_read_again.stop()
     embedded.stop()
     ollama.stop()
@@ -46,7 +47,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Cotejo", lifespan=lifespan, docs_url=None, redoc_url=None, default_response_class=language.Answer)
 app.add_middleware(LocalOnlyMiddleware)
 
-for module in (library, reader, codes, ingest, zotero, maps, thesis, dissertation, maxqda, obsidian, ocr, tablet, universe, currents, vocabulary, hypotheses, ask, ai):
+for module in (library, reader, codes, ingest, zotero, maps, thesis, dissertation, maxqda, obsidian, ocr, tablet, universe, currents, same_people, vocabulary, hypotheses, ask, ai):
     app.include_router(module.router)
 
 

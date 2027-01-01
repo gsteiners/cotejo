@@ -6,7 +6,7 @@ import { TextsDialog, redone } from '../reader/Texts';
 import { href } from '../route';
 import { announce } from '../sync';
 import type { Exchange, ExchangeStep } from '../types';
-import { Dialog, ErrorNote, Loading, useAction, useData } from '../ui';
+import { Dialog, ErrorNote, Fold, Loading, useAction, useData } from '../ui';
 import type { useRescans } from './Rescan';
 import { at, mb } from './Tablet';
 
@@ -47,8 +47,10 @@ function Texts({ id }: { id: number }) {
   );
 }
 
+const pages = (n: number) => (n === 1 ? tr`1 página com texto novo` : tr`${n} páginas com texto novo`);
+
 /** What is in the way, what the user has to know, the last click and, after it, how it goes and what is left to do in Zotero. `onClose` says whether it was done. */
-export function ExchangeDialog({ id, back, known, onClose }: { id: number; back: boolean; known: Known; onClose: (done: boolean) => void }) {
+export function ExchangeDialog({ id, back, again, known, onClose }: { id: number; back: boolean; /** The PDF there is already a copy of ours. */ again: boolean; known: Known; onClose: (done: boolean) => void }) {
   const { watchExchange } = useShared();
   const [asked, setAsked] = useState(false);
   const look = useData(() => api.lookAtExchange(id, back), [id, back]);
@@ -62,10 +64,10 @@ export function ExchangeDialog({ id, back, known, onClose }: { id: number; back:
     watchExchange(state);
     setAsked(true);
   });
-  const again = () => { setAsked(false); look.reload(); };
+  const lookAgain = () => { setAsked(false); look.reload(); };
   const l = look.data;
   return (
-    <Dialog title={back ? tr`Desfazer a troca` : tr`Trocar o PDF no Zotero`} onClose={() => onClose(done)}>
+    <Dialog title={back ? tr`Desfazer a troca` : again ? tr`Atualizar o PDF no Zotero` : tr`Trocar o PDF no Zotero`} onClose={() => onClose(done)}>
       <div className="space-y-3 text-sm">
         {going ? (
           <div role="status">
@@ -75,7 +77,7 @@ export function ExchangeDialog({ id, back, known, onClose }: { id: number; back:
           </div>
         ) : done ? (
           <>
-            <p role="status">{back ? tr`Pronto: o original voltou para o Zotero, e a obra foi lida de novo.` : tr`Pronto: o Zotero já usa o PDF com o texto refeito, e a obra foi lida de novo.`}</p>
+            <p role="status">{back ? tr`Pronto: o original voltou para o Zotero, e a obra foi lida de novo.` : again ? tr`Pronto: o PDF do Zotero já tem as suas correções, e a obra foi lida de novo.` : tr`Pronto: o Zotero já usa o PDF com o texto refeito, e a obra foi lida de novo.`}</p>
             <ErrorNote>{now!.problem}</ErrorNote>
             <p>{REINDEX}</p>
             {!back && <Texts id={id} />}
@@ -83,14 +85,16 @@ export function ExchangeDialog({ id, back, known, onClose }: { id: number; back:
         ) : asked && now ? (
           <>
             <ErrorNote>{now.problem || tr`A troca não terminou.`}</ErrorNote>
-            <div className="flex justify-end"><button className="btn" onClick={again}>{tr`Ver de novo`}</button></div>
+            <div className="flex justify-end"><button className="btn" onClick={lookAgain}>{tr`Ver de novo`}</button></div>
           </>
         ) : !l ? <Loading error={look.error} /> : (
           <>
             <p>{back
               ? tr`O original, com ${mb(l.new_size)}, volta para o lugar do PDF “${l.file}”, e a obra é lida de novo. O texto antigo volta também à busca e às citações, e as suas correções são levadas para ele.`
+              : l.again ? tr`A cópia com as suas novas correções, com ${mb(l.new_size)}, toma o lugar do PDF “${l.file}”, na pasta dos anexos do Zotero. O nome e o anexo continuam os mesmos.`
               : tr`A cópia com o texto refeito, com ${mb(l.new_size)}, toma o lugar do PDF “${l.file}”, na pasta dos anexos do Zotero. O nome e o anexo continuam os mesmos.`}</p>
-            {!back && <p>{tr`O original (${mb(l.size)}) fica guardado, e dá para desfazer. Depois da troca a obra é lida de novo, e as suas correções vão para o texto novo.`}</p>}
+            {!back && <p>{l.again ? tr`O primeiro original continua guardado, e é ele que volta se você desfizer. A obra é lida de novo, e as suas correções vão para o texto novo.`
+              : tr`O original (${mb(l.size)}) fica guardado, e dá para desfazer. Depois da troca a obra é lida de novo, e as suas correções vão para o texto novo.`}</p>}
             {l.blocks.length > 0 && (
               <div role="alert" className="error">
                 <p>{tr`Falta resolver antes:`}</p>
@@ -107,7 +111,7 @@ export function ExchangeDialog({ id, back, known, onClose }: { id: number; back:
             <div className="flex justify-end gap-2">
               {l.blocks.length > 0 && <button className="btn mr-auto" onClick={look.reload}>{tr`Ver de novo`}</button>}
               <button className="btn" data-first onClick={() => onClose(false)}>{tr`Cancelar`}</button>
-              <button className="btn btn-primary" disabled={busy || !!l.blocks.length} onClick={begin}>{busy ? tr`Conferindo…` : back ? tr`Devolver o original` : tr`Trocar o PDF`}</button>
+              <button className="btn btn-primary" disabled={busy || !!l.blocks.length} onClick={begin}>{busy ? tr`Conferindo…` : back ? tr`Devolver o original` : l.again ? tr`Atualizar o PDF` : tr`Trocar o PDF`}</button>
             </div>
           </>
         )}
@@ -119,10 +123,10 @@ export function ExchangeDialog({ id, back, known, onClose }: { id: number; back:
 /** Whether there is something to say of the exchange of a work. */
 export const isShown = (x?: Exchange) => !!x && (x.running || x.halfway || !!x.done || !!x.problem);
 
-/** The part of the panel of a work: the button, how it goes, and the way back. `ready`: there is a copy that is not there yet. */
-export function ExchangeOf({ id, known, ready }: { id: number; known: Known; ready: boolean }) {
+/** The part of the panel of a work: the button, how it goes, and the way back. `ready`: there is a copy that is not there yet; `unsent`: one is there, and lacks corrections in that many pages. */
+export function ExchangeOf({ id, known, ready, unsent }: { id: number; known: Known; ready: boolean; unsent: number }) {
   const { exchanged, watchExchange } = useShared();
-  const [open, setOpen] = useState<'go' | 'back' | null>(null);
+  const [open, setOpen] = useState<'go' | 'again' | 'back' | null>(null);
   const { busy, error, run } = useAction();
   const { reload } = known;
   const first = useRef(true);
@@ -135,7 +139,8 @@ export function ExchangeOf({ id, known, ready }: { id: number; known: Known; rea
       {x?.running && <p role="status" className="text-accent">{STEPS[x.state as ExchangeStep]}</p>}
       {x?.done && !x.running && (
         <>
-          <p>{tr`O PDF do Zotero é a cópia com o texto refeito, desde ${at(x.done.at)}.`} {x.done.kept ? tr`O original está guardado.` : tr`O original foi apagado, e não dá mais para desfazer.`}</p>
+          <p>{tr`O PDF do Zotero é a cópia com o texto refeito, desde ${at(x.done.at)}.`} {x.done.kept ? tr`O original está guardado.` : tr`O original foi apagado, e não dá mais para desfazer nem corrigir o texto.`}</p>
+          {unsent > 0 && x.done.kept && <p className="mt-1">{tr`O Zotero ainda não tem ${pages(unsent)} depois disso. A busca e as citações também só mudam quando você o atualizar.`}</p>}
           <p className="text-muted mt-1">{REINDEX}</p>
         </>
       )}
@@ -145,12 +150,13 @@ export function ExchangeOf({ id, known, ready }: { id: number; known: Known; rea
           {x?.halfway ? <button className="btn" disabled={busy} onClick={again}>{tr`Tentar de novo`}</button> : (
             <>
               {ready && <button className="btn btn-primary" onClick={() => setOpen('go')}>{tr`Trocar no Zotero…`}</button>}
+              {unsent > 0 && x?.done?.kept && <button className="btn btn-primary" onClick={() => setOpen('again')}>{tr`Atualizar no Zotero…`}</button>}
               {x?.done?.kept && <button className="btn" onClick={() => setOpen('back')}>{tr`Desfazer a troca…`}</button>}
             </>
           )}
         </div>
       )}
-      {open && <ExchangeDialog id={id} back={open === 'back'} known={known} onClose={() => setOpen(null)} />}
+      {open && <ExchangeDialog id={id} back={open === 'back'} again={open === 'again'} known={known} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -162,9 +168,8 @@ export function Originals({ onLeave }: { onLeave: () => void }) {
   const deleting = useAction();
   if (!data?.items.length) return error ? <ErrorNote>{error}</ErrorNote> : null;
   return (
-    <section className="mt-5 pt-4 border-t border-line">
-      <h3 className="font-semibold">{tr`PDFs originais guardados`} <span className="font-normal text-muted text-xs">{mb(data.size)}</span></h3>
-      <p className="text-muted text-xs mt-1 wrap-anywhere">{tr`Os de antes de cada troca no Zotero. O programa nunca os apaga sozinho. Estão em ${data.folder}.`}</p>
+    <Fold id="config.originais" title={tr`PDFs originais guardados`} says={mb(data.size)}>
+      <p className="text-muted text-xs wrap-anywhere">{tr`Os de antes de cada troca no Zotero. O programa nunca os apaga sozinho. Estão em ${data.folder}.`}</p>
       <ErrorNote>{deleting.error}</ErrorNote>
       <ul className="mt-2 text-xs">
         {data.items.map((o) => (
@@ -174,11 +179,11 @@ export function Originals({ onLeave }: { onLeave: () => void }) {
               <span className="text-muted">{at(o.at)} · {mb(o.size)} · {o.needed ? tr`dá para desfazer a troca` : tr`o Zotero já usa este mesmo arquivo`}</span>
             </span>
             <button type="button" className="btn btn-danger" disabled={deleting.busy || o.busy} aria-label={tr`Apagar o original de “${o.title}”`}
-              onClick={() => confirm(o.needed ? tr`Apagar o original de “${o.title}”? Sem ele, não dá mais para desfazer a troca. O arquivo que está no Zotero não é tocado.` : tr`Apagar esta cópia do original de “${o.title}”? O arquivo que está no Zotero não é tocado.`)
+              onClick={() => confirm(o.needed ? tr`Apagar o original de “${o.title}”? Sem ele, não dá mais para desfazer a troca nem corrigir o texto. O arquivo que está no Zotero não é tocado.` : tr`Apagar esta cópia do original de “${o.title}”? O arquivo que está no Zotero não é tocado.`)
                 && deleting.run(async () => { set(await api.deleteOriginal(o.id)); await refresh(); })}>{tr`Apagar`}</button>
           </li>
         ))}
       </ul>
-    </section>
+    </Fold>
   );
 }

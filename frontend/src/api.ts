@@ -2,9 +2,10 @@ import type { CardWork } from './cards/draw';
 import { tr } from './lang';
 import type { MarkLink } from './reader/links';
 
+import type { PagesByQuality } from './types';
 import type {
-  AgesMap, ApudMap, Area, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, GoalParagraph, GoalSaid, GroupBy, Highlight,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -66,14 +67,24 @@ export const api = {
   starWorks: (works: number[], starred: boolean) => call('/api/works/starred', 'PUT', { works, starred }),
   textQuality: () => call<TextQualities>('/api/text-quality'),
   measureText: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality`, 'POST'),
+  /** The pages of a scanned PDF, from the worst text to the best, and the comparing of all of them with their pictures. */
+  pagesByQuality: (work: number) => call<PagesByQuality>(`/api/works/${work}/text-quality/pages`),
+  checkPages: (work: number) => call<TextQualities>(`/api/works/${work}/text-quality/pages`, 'POST'),
+  pausePages: (work: number, paused: boolean) => call<TextQualities>(`/api/works/${work}/text-quality/pages`, 'PATCH', { paused }),
   rescans: () => call<Rescans>('/api/ocr'),
   rescanOffer: (work: number) => call<RescanOffer>(`/api/works/${work}/ocr`),
-  rescan: (work: number, with_model: boolean) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model }),
+  /** Without `pages`, the whole book. */
+  rescan: (work: number, with_model: boolean, pages: number[] | null) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model, pages }),
+  /** Which pages are those that the user names, as `16-17, 110`. */
+  pagesNamed: (work: number, said: string) => call<{ pages: number[]; unknown: string[] }>(`/api/works/${work}/ocr/chosen?${new URLSearchParams({ said })}`),
   pauseRescan: (work: number, paused: boolean) => call<Rescans>(`/api/works/${work}/ocr/pause`, 'POST', { paused }),
   dropRescan: (work: number) => call<Rescans>(`/api/works/${work}/ocr`, 'DELETE'),
   rescanned: (work: number) => `/api/works/${work}/ocr/copy`,
   /** Checking that copy: the doubts, a page, and the highlights whose text would be another. */
   textCheck: (work: number) => call<TextCheck>(`/api/works/${work}/ocr/check`),
+  /** The words of the copy where a stretch of a page of the work is, and what was corrected and its file does not have yet. */
+  textSelected: (work: number, page: number, start: number, end: number) => call<SelectedWords>(`/api/works/${work}/ocr/words?${query({ page, start, end })}`),
+  textWaiting: (work: number) => call<WaitingTexts>(`/api/works/${work}/ocr/fixes`),
   textPage: (work: number, page: number) => call<CheckedPage>(`/api/works/${work}/ocr/pages/${page}`),
   textMarks: (work: number) => call<TextMarks>(`/api/works/${work}/ocr/marks`),
   /** What the words in a place are; with the text that is there, that they are right. Without `note`, the number of the note after them stays. */
@@ -172,7 +183,10 @@ export const api = {
   opinions: (work: number) => call<AiOpinions>(`/api/works/${work}/opinions`),
   ai: () => call<AiProgress>('/api/ai'),
   startAi: (work_id = 0) => call<AiProgress>('/api/ai/start', 'POST', { work_id }),
-  aiModels: () => call<{ name: string; sees: boolean }[]>('/api/ai/models'),
+  /** Those of Ollama. */
+  aiModels: () => call<AiModel[]>('/api/ai/models'),
+  /** Those that a key of a service may use: the one just typed or, without it, the one that is saved. */
+  modelsOf: (provider: string, key: string) => call<(AiModel & { label: string })[]>('/api/ai/models', 'POST', { provider, key }),
   createFromNote: (note: number, body: Partial<Cited>) => call<Correction>(`/api/notes/${note}/citations`, 'POST', body),
   checking: (work: number) => call<Checking>(`/api/works/${work}/checking`),
   sayComment: (work: number, note: number, is_comment: boolean) => call<Checking>(`/api/works/${work}/notes/${note}/comment`, 'PUT', { is_comment }),
@@ -201,6 +215,7 @@ export const api = {
   applyMaxqda: (id: number, project: string, in_place: boolean) => call<MaxqdaApplied>(`/api/maxqda/${id}/apply`, 'POST', { project, in_place }),
   mostCited: (q: string) => call<{ total: number; sources: CitedSummary[] }>(`/api/cited?${query({ q })}`),
   /** By any of its citations. */
+  citedPlace: (event: number) => call<CitedPlace>(`/api/citations/${event}/place`),
   citedWork: (event: number) => call<CitedDetail>(`/api/cited/${event}`),
   correctEverywhere: (ids: number[], cited: Partial<Cited>) => call<{ edit_id: number; citations: number; works: number; example: number }>('/api/cited', 'POST', { ids, ...cited }),
   undoCorrection: (id: number) => call<Correction>(`/api/corrections/${id}/undo`, 'POST'),
@@ -213,11 +228,13 @@ export const api = {
   exportBundle: (id: number) => call<{ name: string; markdown: string; bibtex: string }>(`/api/bundles/${id}/export`),
 
   /** Those with citations, whom the maps of authors can start from. */
-  citingAuthors: (scope: Scope) => call<{ id: number; name: string; cites: number }[]>(`/api/universe?${query(scope)}`),
+  citingAuthors: (scope: Scope) => call<{ id: number; name: string; cites: number; ids?: number[] }[]>(`/api/universe?${query(scope)}`),
   universe: (id: number, limit: Scope) => call<Universe>(`/api/universe/${id}?${query(limit)}`),
   shared: (a: number, b: number, limit: Scope) => call<SharedUniverse>(`/api/universe/${a}/shared/${b}?${query(limit)}`),
   ledger: (source: number, target: { thinker_id: number | null; name: string }, limit: Scope) =>
     call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: target.thinker_id, target_author_name: target.name, ...limit })}`),
+  /** The same the other way: who was cited, by the `thinker_id` of `CitesBack`, and the author they may cite back. */
+  ledgerBack: (source: number, author: number, limit: Scope) => call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: author, by_name: 'true', ...limit })}`),
   streamMemo: (body: { kind: string; source_thinker_id: number; target_thinker_id?: number | null }, on: (ev: StreamEvent) => void, signal: AbortSignal) =>
     stream('/api/memos/stream', body, on, signal),
 
@@ -234,6 +251,8 @@ export const api = {
   /** With `whole`, here and below, all the rows and not only the first. */
   crossReadings: (scope: Scope, kind: 'work' | 'primary', q: string, whole = false) => call<CrossReadings>(`/api/maps/cross?${query({ ...scope, kind, q, whole })}`),
   sources: (scope: Scope) => call<SourcesMap>(`/api/maps/sources?${query(scope)}`),
+  /** With `single`, also the sources that only one work cites. */
+  sourceMatrix: (scope: Scope, by: MatrixBy, single: boolean, whole = false) => call<SourceMatrix>(`/api/maps/source-matrix?${query({ ...scope, by, single, whole })}`),
   themes: (scope: Scope, by: ThemesBy, whole = false) => call<ThemesMap>(`/api/maps/themes?${query({ ...scope, by, whole })}`),
   bookMap: (work: number, by: BookBy, split: string, limit: CitationLimit) => call<BookMap>(`/api/maps/book/${work}?${query({ by, split, ...limit })}`),
   focus: (event: number) => call<FocusMap>(`/api/maps/focus/${event}`),
@@ -241,14 +260,20 @@ export const api = {
 
   currents: () => call<CurrentNode[]>('/api/currents'),
   current: (id: number) => call<CurrentDetail>(`/api/currents/${id}`),
-  createCurrent: (body: { name: string; parent_id: number | null }) => call<CurrentDetail>('/api/currents', 'POST', body),
+  createCurrent: (body: { name: string; parent_id: number | null; names?: string[] }) => call<CurrentDetail>('/api/currents', 'POST', body),
   updateCurrent: (id: number, body: Partial<CurrentNode>) => call<CurrentDetail>(`/api/currents/${id}`, 'PATCH', body),
   deleteCurrent: (id: number) => call(`/api/currents/${id}`, 'DELETE'),
   addToCurrent: (id: number, names: string[]) => call<CurrentDetail>(`/api/currents/${id}/members`, 'POST', { names }),
   removeFromCurrent: (id: number, name: string) => call<CurrentDetail>(`/api/currents/${id}/members?${query({ name })}`, 'DELETE'),
   /** Cited authors with a name like this, and those with a work here. */
   findPeople: (q: string) => call<CitedPerson[]>(`/api/currents/people?${query({ q })}`),
+  /** The names already joined to this one, and those near it, which may be of somebody else. */
+  samePeople: (name: string) => call<{ name: string; also: string[]; near: CitedPerson[] }>(`/api/same-people?${query({ name })}`),
+  comparePeople: (a: string, b: string) => call<{ a: Signed; b: Signed }>(`/api/same-people/compare?${query({ a, b })}`),
+  joinPeople: (body: { a: string; b: string; shown: string }) => call<{ name: string; also: string[] }>('/api/same-people', 'POST', body),
+  separatePeople: (name: string) => call(`/api/same-people?${query({ name })}`, 'DELETE'),
   suggestedPeople: (id: number) => call<CitedPerson[]>(`/api/currents/${id}/suggestions`),
+  citedTogether: (scope: Scope, by: 'author' | 'work', whole = false) => call<CitedTogether>(`/api/maps/cocitation?${query({ ...scope, by, whole })}`),
   crossCurrents: (a: number, b: number, scope: Scope) => call<CurrentsCrossed>(`/api/maps/currents?${query({ ...scope, a, b })}`),
 
   vocabulary: (scope: Scope, kind: VocabularyKind, by: VocabularyBy, notes: boolean) => call<Vocabulary>(`/api/vocabulary?${query({ ...scope, kind, by, notes: String(notes) })}`),
@@ -283,7 +308,9 @@ export const api = {
   addHighlights: (id: number, ids: number[], side: Side, origin: string) => call<{ hypothesis: Hypothesis; added: string[]; already: number }>(`/api/hypotheses/${id}/highlights`, 'POST', { ids, side, origin }),
   removeHighlights: (id: number, highlights: string[]) => call<Hypothesis>(`/api/hypotheses/${id}/highlights/remove`, 'POST', { highlights }),
 
-  ask: (kind: AskKind, text: string, collection: string, on: (ev: StreamEvent) => void, signal: AbortSignal) => stream('/api/ask/stream', { kind, text, collection }, on, signal),
+  ask: (kind: AskKind, text: string, where: { collection: string } & Partial<ClaimOf>, on: (ev: StreamEvent) => void, signal: AbortSignal) => stream('/api/ask/stream', { kind, text, ...where }, on, signal),
+  /** The authors, and the works of one of them or of all. */
+  claimChoices: (author: string) => call<ClaimChoices>(`/api/ask/choices?${new URLSearchParams({ author })}`),
   askHistory: () => call<(Answer & { id: number; role: string })[]>('/api/ask/history'),
   clearAskHistory: () => call('/api/ask/history', 'DELETE'),
 
@@ -295,12 +322,31 @@ export const api = {
   exportExcerpts: async (title: string, ids: string[], cites: boolean) => (await send('/api/excerpts/export', 'POST', { title, ids, cites })).blob(),
   dissertation: () => call<Dissertation>('/api/dissertation'),
   chooseDissertation: (body: { folder?: string; order?: string[]; off?: string[]; divide?: string }) => call<Dissertation>('/api/dissertation', 'PUT', body),
-  dissertationPeople: () => call<People>('/api/dissertation/people'),
-  personPlaces: (key: string) => call<(ChapterPlace & { told: Told })[]>(`/api/dissertation/people/places?${query({ key })}`),
-  sayOfPerson: (name: string, what: 'hidden' | 'known' | 'added', on: boolean) => call('/api/dissertation/people', 'POST', { name, what, on }),
-  dissertationWords: (kind: VocabularyKind, notes: boolean) => call<ChapterWords>(`/api/dissertation/words?${query({ kind, notes: String(notes) })}`),
+  dissertationPeople: (against = 0) => call<People>(`/api/dissertation/people?${query({ against })}`),
+  /** The snapshots there are, after the program keeps that of the week, if it is time. */
+  snapshots: () => call<Snapshot[]>('/api/dissertation/snapshots/weekly', 'POST'),
+  keepSnapshot: (label: string) => call<Snapshot[]>('/api/dissertation/snapshots', 'POST', { label }),
+  renameSnapshot: (id: number, label: string) => call<Snapshot[]>(`/api/dissertation/snapshots/${id}`, 'PUT', { label }),
+  bringSnapshots: (folder: string, on: boolean) => call<Dissertation>('/api/dissertation/snapshots/bring', 'POST', { folder, on }),
+  deleteSnapshot: (id: number) => call<Snapshot[]>(`/api/dissertation/snapshots/${id}`, 'DELETE'),
+  /** What is to be done in the dissertation, after the program looks for where each is in the text of now. */
+  goals: () => call<Goal[]>('/api/dissertation/goals/follow', 'POST'),
+  createGoal: (said: GoalSaid & { title: string }) => call<Goal[]>('/api/dissertation/goals', 'POST', said),
+  changeGoal: (id: number, said: GoalSaid) => call<Goal[]>(`/api/dissertation/goals/${id}`, 'PATCH', said),
+  deleteGoal: (id: number) => call<Goal[]>(`/api/dissertation/goals/${id}`, 'DELETE'),
+  exportGoals: async (title: string, ids: number[]) => (await send('/api/dissertation/goals/export', 'POST', { title, ids })).blob(),
+  goalParagraphs: (chapter: string, q: string) => call<{ total: number; items: GoalParagraph[] }>(`/api/dissertation/goals/paragraphs?${query({ chapter, q })}`),
+  /** The paragraph that has this text, or the heading of this section. */
+  goalPlace: (of: { chapter: string; text?: string; section?: string }) => call<GoalParagraph>('/api/dissertation/goals/place', 'POST', of),
+  personPlaces: (key: string) => call<PersonPlace[]>(`/api/dissertation/people/places?${query({ key })}`),
+  sayOfPerson: (name: string, what: 'hidden' | 'known' | 'twice' | 'added', on: boolean) => call('/api/dissertation/people', 'POST', { name, what, on }),
+  dissertationWords: (kind: VocabularyKind, notes: boolean, against = 0) => call<ChapterWords>(`/api/dissertation/words?${query({ kind, notes: String(notes), against })}`),
   dissertationWordPlaces: (id: number, chapter: string, notes: boolean) => call<{ chapter: string; places: ChapterPlace[] }[]>(`/api/dissertation/words/${id}?${query({ chapter, notes: String(notes) })}`),
+  dissertationThrough: (id: number, chapter: string, notes: boolean) => call<Through>(`/api/dissertation/words/${id}/through?${query({ chapter, notes: String(notes) })}`),
+  dissertationSharedParagraphs: (id: number, by: string, chapter: string, notes: boolean) => call<SharedParagraph[]>(`/api/dissertation/words/${id}/through/paragraphs?${query({ by, chapter, notes: String(notes) })}`),
   dissertationSupport: () => call<Support>('/api/dissertation/support'),
+  dissertationBalance: () => call<Balance>('/api/dissertation/support/balance'),
+  dissertationSources: (chapter: string, whole = false) => call<SourceSides>(`/api/dissertation/support/sources?${query({ chapter, whole: whole ? 'true' : '' })}`),
   dissertationCodes: (codes: CodeLimit, chapter: string) => call<UnusedCodes>(`/api/dissertation/support/codes?${query({ ...codes, chapter })}`),
   reviews: () => call<{ id: number; name: string; reviewed_at: string }[]>('/api/manuscripts'),
   review: (id: number) => call<Review>(`/api/manuscripts/${id}`),
@@ -322,7 +368,8 @@ export const api = {
     call<{ work_id: number; title: string; citation_extraction: { events_created: number } }>('/api/ingest/pdf', 'POST', form),
   importBibtex: (bibtex: string) => call<{ imported_count: number }>('/api/ingest/bibtex', 'POST', { bibtex }),
   importOpenAlex: (body: { query: string; entity_type: string; max_works: number; harvest_citations: boolean }) =>
-    call<{ works_added: number; citing_edges_added: number; thinker_name: string }>('/api/ingest/openalex', 'POST', body),
+    // `citing_searched`: of how many works it is known who cites them. `problem`: why it is not known of all those asked for.
+    call<{ works_added: number; citing_searched: number; citing_edges_added: number; problem: string; thinker_name: string }>('/api/ingest/openalex', 'POST', body),
   settings: () => call<Settings>('/api/settings'),
   saveSettings: (body: Partial<Settings>) => call<Settings>('/api/settings', 'POST', body),
 };

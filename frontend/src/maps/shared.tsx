@@ -43,7 +43,13 @@ export const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, 
 export const shortWork = (w: MapWork) => `${surname(w.author) || cut(w.title, 18)} ${yearLabel(w.year)}`;
 /** For what is taken away, where there is room for all of it. */
 export const fullWork = (w: MapWork) => `${w.author || tr`Sem autor`}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
+/** Somebody in a list, by any of their records. */
+export const whoIs = <T extends { id: number; ids?: number[] }>(list: T[], id: number) => list.find((x) => x.id === id || x.ids?.includes(id));
+
 export const times = (n: number, one = tr`citação`, many = tr`citações`) => `${n} ${n === 1 ? one : many}`;
+
+/** What the server calls each level of the tree of primary sources, as it is shown. */
+export const LEVELS: Record<string, string> = { tipo: tr`tipo`, arquivo: tr`arquivo`, fundo: tr`fundo`, 'série': tr`série`, caixa: tr`caixa`, 'título': tr`título`, ano: tr`ano` };
 
 /** The state of a map lives in the address, also for the lists of the dissertation. What is chosen in it is not a step for the back button. */
 export function useMap() {
@@ -80,9 +86,10 @@ export function WithPanel({ children, panel }: { children: ReactNode; panel: Rea
   );
 }
 
-/** What the mouse or the keyboard is on, in a fixed place, so that it never covers the map. */
+/** What the mouse or the keyboard is on, in a fixed place, so that it never covers the map. Its height is fixed too, whatever it says:
+ *  if it grew, the map would go down, the mouse would be on nothing, the map would go back up, and so on without end. */
 export const Hint = ({ children, action }: { children: ReactNode; action?: ReactNode }) => (
-  <div className="flex items-start gap-3 text-xs text-muted min-h-8 px-3 py-2 border-b border-line"><p className="flex-1 min-w-0" aria-live="polite">{children}</p>{action}</div>
+  <div className="flex items-start gap-3 text-xs text-muted px-3 py-2 border-b border-line @container"><p className="flex-1 min-w-0 h-[4lh] line-clamp-4 @2xl:h-[2lh] @2xl:line-clamp-2" aria-live="polite">{children}</p>{action}</div>
 );
 
 /** How much of what is on the screen the user has checked, so that a map is not taken for more than it is. */
@@ -151,6 +158,9 @@ export const scopeKey = (s: Scope) => [s.collection, s.current, s.year_from, s.y
 const flat = (nodes: CurrentNode[], level = 0): { node: CurrentNode; level: number }[] => nodes.flatMap((node) => [{ node, level }, ...flat(node.children, level + 1)]);
 const indent = (level: number) => '\u00a0\u00a0\u00a0'.repeat(level);
 
+/** The currents, for a `<select>`. */
+export const currentOptions = (currents: CurrentNode[]) => flat(currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>);
+
 /** The collections, for a `<select>`. */
 export function CollectionOptions() {
   const { collections } = useShared();
@@ -216,7 +226,8 @@ export function CitationFilters() {
 /** `citations` is false where highlights are counted: nothing is asked of the citations, and the codes are chosen in another way. */
 export function Filters({ citations = true }: { citations?: boolean }) {
   const { params, change } = useMap();
-  const { data } = useData(api.mapFilters, []);
+  // A current that was made, here or in another window, is told by `refresh`, which brings the authors again.
+  const { data } = useData(api.mapFilters, [useShared().authors]);
   if (!data) return null;
   const keys = citations ? SCOPED : SCOPED.filter((k) => !CITATION_PARAMS.includes(k));
   const on = keys.some((k) => params.get(k));
@@ -231,7 +242,7 @@ export function Filters({ citations = true }: { citations?: boolean }) {
       {data.currents.length > 0 && (
         <select className="input max-w-64" aria-label={tr`Corrente dos autores`} value={params.get('corrente') ?? ''} onChange={(e) => set('corrente', e.target.value)}>
           <option value="">{tr`Todas as correntes`}</option>
-          {flat(data.currents).map(({ node, level }) => <option key={node.id} value={node.id}>{indent(level)}{node.name}</option>)}
+          {currentOptions(data.currents)}
         </select>
       )}
       {citations && <CitationFilters />}
@@ -323,13 +334,23 @@ function usePassages(ids: number[]) {
 
 /** What is behind a point of a map: its citations, by the work they are in. */
 export function Passages({ title, note, ids, onBack, back }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
-  const { groups, error } = usePassages(ids);
   return (
     <>
       <IconButton picture={back ? 'back' : 'close'} name={back ?? tr`Fechar`} className="float-right ml-2" onClick={onBack} />
       <h2 className="title">{title}</h2>
       <p className="text-muted text-xs mt-1">{times(ids.length)}{note && <> · {note}</>}</p>
-      {!groups ? <Loading error={error} /> : groups.map(({ work, passages }) => (
+      <PassagesOf ids={ids} />
+    </>
+  );
+}
+
+/** The passages themselves, by work, for a panel that has a heading of its own. */
+export function PassagesOf({ ids }: { ids: number[] }) {
+  const { groups, error } = usePassages(ids);
+  if (!groups) return <Loading error={error} />;
+  return (
+    <>
+      {groups.map(({ work, passages }) => (
         <section key={work.id} className="mt-4">
           {groups.length > 1 && <h3 className="font-semibold mb-2">{work.title} <span className="text-muted font-normal">({yearLabel(work.year)})</span></h3>}
           <Some key={ids.join()} passages={passages} first={groups.length > 3 ? 3 : 15} />

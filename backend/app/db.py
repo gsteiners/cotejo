@@ -78,6 +78,8 @@ CREATE TABLE IF NOT EXISTS school_members (
     PRIMARY KEY (school_id, thinker_id)
 );
 
+-- The names that are of one person are in `same_people`, the counts of the dissertation on a day in `dissertation_snapshots`, and what the user
+-- wants to do in it in `revision_goals`, which migrations make.
 -- Members of a current who are only cited: no work here is theirs, so they are not among the `thinkers`. `ingestor.ensure_thinker` moves them there when one arrives.
 CREATE TABLE IF NOT EXISTS school_names (
     school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -299,19 +301,52 @@ CREATE TABLE IF NOT EXISTS text_quality (
     measured_at TEXT DEFAULT ''
 );
 
+-- The pages of a scanned PDF that seem to have been read wrong, by their words alone: see services/ocr/pagewise.py. It is made again after each reading.
+CREATE TABLE IF NOT EXISTS odd_pages (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    readings INTEGER NOT NULL, -- that of the document when they were looked for
+    version INTEGER NOT NULL, -- of the rule
+    pages_json TEXT DEFAULT '{}' -- page_num: how many of its words, from 0 to 1, are in no other page
+);
+
+-- When the user asks, every page is compared with its picture. It goes by the file, as `text_quality`.
+CREATE TABLE IF NOT EXISTS page_checks (
+    sha256 TEXT NOT NULL,
+    page_num INTEGER NOT NULL,
+    version INTEGER NOT NULL, -- of the way of measuring, that of `text_quality`
+    score REAL, -- from 0 to 1, how much the text and the picture agree; NULL when it cannot be told
+    ours INTEGER DEFAULT 0, -- words in the text
+    theirs INTEGER DEFAULT 0, -- and in the picture
+    why TEXT DEFAULT '', -- there is no score: digital (the page is no picture) | few (words) | unsure (nor could Tesseract read it) | failed
+    PRIMARY KEY (sha256, page_num)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS page_jobs (
+    document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+    sha256 TEXT NOT NULL, -- of the file that was asked about: of another, it says nothing
+    state TEXT DEFAULT 'waiting', -- waiting (also while it is being done) | done | failed
+    paused INTEGER DEFAULT 0,
+    problem TEXT DEFAULT '',
+    pages INTEGER DEFAULT 0, -- of the file; 0 until it is opened
+    asked_at TEXT DEFAULT '',
+    ended_at TEXT DEFAULT ''
+);
+
 -- The PDFs whose text is being done again, in a copy, and those that have one: see services/ocr/queue.py. What each reader said, and the copy, are in data/ocr.
 CREATE TABLE IF NOT EXISTS ocr_jobs (
     document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
     sha256 TEXT DEFAULT '', -- of the original
     state TEXT NOT NULL DEFAULT 'waiting', -- waiting | working | ready | refused (it cannot be done, or was not worth it) | failed (it may be tried again)
     paused INTEGER DEFAULT 0,
-    model TEXT DEFAULT '', -- the one of Ollama that reads the pages too, if the user wants it
+    model TEXT DEFAULT '', -- the one that reads the pages too, if the user wants it, as `llm_provider.model_named` takes it
     pages INTEGER DEFAULT 0,
     todo_json TEXT DEFAULT '[]', -- the pages to be done again; the others stay as they are
     problem TEXT DEFAULT '',
     result_json TEXT DEFAULT '{}',
     asked_at TEXT DEFAULT '',
     ended_at TEXT DEFAULT ''
+    -- asked_json: the pages that the user asked for, all since the beginning; empty, the whole book
+    -- done_json: those done again in the copy that is there and was accepted, which stays as it is until another takes its place; [] when there is none
 );
 
 -- What the user said of the words of those copies, by their place in the page: see services/ocr/fixes.py. The same text means that it is right.
@@ -330,7 +365,8 @@ CREATE TABLE IF NOT EXISTS ocr_fixes (
 CREATE INDEX IF NOT EXISTS idx_ocr_fixes_document ON ocr_fixes(document_id);
 
 -- Each time that such a copy took the place of the PDF in the user's library: see services/ocr/exchange.py. It goes by the key of Zotero, and not by our ids, as the
--- original that is kept must still be shown, and can still go back, when the work was deleted here and brought again.
+-- original that is kept must still be shown, and can still go back, when the work was deleted here and brought again. When a copy with more corrections takes the place of
+-- the one that is there, it is another row, with the same original.
 CREATE TABLE IF NOT EXISTS pdf_exchanges (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     attachment_key TEXT NOT NULL,
@@ -339,11 +375,11 @@ CREATE TABLE IF NOT EXISTS pdf_exchanges (
     target TEXT NOT NULL, -- the file in the library
     beside TEXT DEFAULT '', -- the name, in the same folder, of the one that is to take its place
     kept TEXT DEFAULT '', -- the name of the original in `data/originais`; empty when it is not there, or the user deleted it
-    old_sha256 TEXT NOT NULL,
-    new_sha256 TEXT DEFAULT '',
+    old_sha256 TEXT NOT NULL, -- the original, which is what comes back. A migration adds `from_sha256`, the file that was there: the original or, from the second time on, an earlier copy
+    new_sha256 TEXT DEFAULT '', -- and `written_json`, what the new one has of the user, as `fixes.signs` says it, and in `pages` those that were done again
     old_size INTEGER DEFAULT 0,
     new_size INTEGER DEFAULT 0,
-    last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` at the time: the updates of texts that are later are of the new PDF
+    last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` when the original was taken from there: the updates of texts that are later are of our copies
     problem TEXT DEFAULT '',
     at TEXT NOT NULL,
     ended_at TEXT DEFAULT ''
@@ -909,6 +945,75 @@ def _m20_corrections_of_notes(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE citation_edits ADD COLUMN notes_json TEXT DEFAULT ''")
 
 
+def _m21_a_copy_after_another(conn: sqlite3.Connection) -> None:
+    """A PDF may be exchanged many times. Of an exchange in force, what the copy that is there has of the user is what is noted beside it, as nothing could change it since."""
+    conn.execute("ALTER TABLE pdf_exchanges ADD COLUMN from_sha256 TEXT DEFAULT ''")
+    conn.execute("ALTER TABLE pdf_exchanges ADD COLUMN written_json TEXT DEFAULT '{}'")
+    conn.execute("UPDATE pdf_exchanges SET from_sha256 = old_sha256")
+    for exchange_id, document_id in conn.execute("SELECT x.id, d.id FROM pdf_exchanges x JOIN documents d ON d.zotero_key = x.attachment_key AND d.source = 'zotero' WHERE x.state = 'done'").fetchall():
+        noted = DB_PATH.parent / "ocr" / str(document_id) / "escrito.json"
+        if noted.is_file():
+            conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (noted.read_text("utf-8"), exchange_id))
+
+
+def _m22_some_pages_done_again(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE ocr_jobs ADD COLUMN asked_json TEXT DEFAULT ''")
+    conn.execute("ALTER TABLE ocr_jobs ADD COLUMN done_json TEXT DEFAULT '[]'")
+    conn.execute("UPDATE ocr_jobs SET done_json = todo_json WHERE state = 'ready'")
+    for sha256, done in conn.execute("SELECT sha256, done_json FROM ocr_jobs WHERE state = 'ready' AND sha256 != ''").fetchall():  # the copies that are in Zotero have them all
+        for exchange_id, written in conn.execute("SELECT id, written_json FROM pdf_exchanges WHERE old_sha256 = ? AND state = 'done'", (sha256,)).fetchall():
+            conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (json.dumps({**json_loads(written, {}), "pages": json.loads(done)}), exchange_id))
+
+
+def _m23_same_people(conn: sqlite3.Connection) -> None:
+    """The names that the user said are of one person: see services/same_people.py. No other table points to it, nor it to any, as the records of authors are made again."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS same_people (
+               key TEXT PRIMARY KEY, -- the name as `names.name_tokens` reads it: each is of one person only
+               name TEXT NOT NULL, -- as it was written when it was joined
+               shown TEXT NOT NULL -- the key of the one to show, which tells the person: those with the same are one, and it is one of them
+           )"""
+    )
+
+
+def _m24_dissertation_snapshots(conn: sqlite3.Connection) -> None:
+    """How much there was of each thing in each chapter on a day: see services/snapshots.py. Only numbers and names, never the text."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dissertation_snapshots (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               folder TEXT NOT NULL, -- of the dissertation, as `snapshots._folder` writes it
+               at TEXT NOT NULL, -- the day and hour of this computer, which a new name does not change
+               made_by TEXT NOT NULL, -- user | program: one of the user may also have no name
+               label TEXT NOT NULL DEFAULT '',
+               counts_json TEXT NOT NULL -- `snapshots.count`
+           )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_dissertation_snapshots ON dissertation_snapshots (folder, at)")
+
+
+def _m25_revision_goals(conn: sqlite3.Connection) -> None:
+    """What the user wants to do in the dissertation: see services/goals.py. Of the text, only the beginning of the paragraph that a goal is tied to."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS revision_goals (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               folder TEXT NOT NULL, -- of the dissertation, as `snapshots._folder` writes it
+               title TEXT NOT NULL,
+               note TEXT NOT NULL DEFAULT '',
+               state TEXT NOT NULL DEFAULT 'todo', -- todo | done | dropped
+               chapter TEXT NOT NULL DEFAULT '', -- the key it had when it was last seen; empty is the whole dissertation
+               chapter_name TEXT NOT NULL DEFAULT '',
+               paragraph_json TEXT NOT NULL DEFAULT '', -- {opening, excerpt, section, now}: `goals.Kept`
+               code TEXT NOT NULL DEFAULT '', -- the path, as `theme/subtheme`
+               hypothesis_id INTEGER, -- it points to nothing for the database: the goal stays when the hypothesis is deleted
+               hypothesis TEXT NOT NULL DEFAULT '', -- its title, to say which one it was
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL,
+               closed_at TEXT NOT NULL DEFAULT '' -- when it was done or dropped
+           )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_revision_goals ON revision_goals (folder, state)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -930,6 +1035,11 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m18_boards_have_a_key,
     _m19_index_of_where_a_source_was_read,
     _m20_corrections_of_notes,
+    _m21_a_copy_after_another,
+    _m22_some_pages_done_again,
+    _m23_same_people,
+    _m24_dissertation_snapshots,
+    _m25_revision_goals,
 ]
 
 

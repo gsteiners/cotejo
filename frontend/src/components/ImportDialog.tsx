@@ -18,12 +18,14 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const { refresh, focus, watchReading, watchReview } = useShared();
   const [source, setSource] = useState<keyof typeof SOURCES>('pdf');
   const [done, setDone] = useState('');
+  const [missing, setMissing] = useState(''); // what did not come, when the rest did
   const { busy, error, run } = useAction();
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     setDone('');
+    setMissing('');
     run(async () => {
       if (source === 'pdf') {
         if (!form.get('year')) form.delete('year');
@@ -45,7 +47,9 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           max_works: 20,
           harvest_citations: form.has('citing'),
         });
-        setDone(tr`${r.thinker_name}: ${r.works_added} obras novas e ${r.citing_edges_added} ligações de citação.`);
+        // Without a search for who cites them, “0” would say that nobody does.
+        setDone(r.citing_searched ? tr`${r.thinker_name}: ${r.works_added} obras novas e ${r.citing_edges_added} ligações de citação novas.` : tr`${r.thinker_name}: ${r.works_added} obras novas.`);
+        setMissing(r.problem);
         await refresh();
       }
     });
@@ -53,7 +57,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog title={tr`Importar`} onClose={onClose}>
-      <Tabs value={source} options={SOURCES} onChange={(s) => { setSource(s); setDone(''); }} />
+      <Tabs value={source} options={SOURCES} onChange={(s) => { setSource(s); setDone(''); setMissing(''); }} />
       <form key={source} onSubmit={submit} className="space-y-3 mt-4">
         {source === 'pdf' && (
           <>
@@ -76,7 +80,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         )}
         {source === 'openalex' && (
           <>
-            <p className="text-muted text-xs">{tr`Busca um catálogo público na internet. Sai do computador só o que você escrever abaixo. Vêm as referências, não os textos.`}</p>
+            <p className="text-muted text-xs">{tr`Busca um catálogo público na internet. Sai do computador só o que você escrever abaixo, e a chave do OpenAlex, se houver uma nas configurações. Vêm as referências, não os textos.`}</p>
             <select className="field" name="entity_type" aria-label={tr`Buscar por`}>
               <option value="author">{tr`Obras de um autor`}</option>
               <option value="topic">{tr`Obras sobre um assunto`}</option>
@@ -87,6 +91,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         )}
         <ErrorNote>{error}</ErrorNote>
         {done && <p role="status">{done}</p>}
+        {missing && <p role="alert" className="text-warn">{missing}</p>}
         <button className="btn btn-primary" disabled={busy}>
           {busy ? (source === 'pdf' ? tr`Lendo o PDF…` : tr`Importando…`) : tr`Importar`}
         </button>

@@ -74,6 +74,7 @@ class Use:
     raw: str
     sure: bool = True
     primary: bool = False
+    kind: str = ""  # of a primary source: one of `primary_sources.Kind`
     reference: Optional[Reference] = None
     via: Optional["Use"] = None  # apud: where it was read
     is_ibid: bool = False  # `(Ibidem, p. 5)` in the text
@@ -200,17 +201,106 @@ def _letters(text: str) -> str:
 
 # --------------------------------------------------------------------------- the citations
 
-LOCATOR_RE = re.compile(r"\s*[,:;]?\s*((?:pp?|pgs?|p[áa]gs?|fls?|ff?|fols?|locs?|local|posi[çc][ãa]o|pos|caps?|cap[íi]tulo|v|vol|t)\s?\.?\s*[\divxlc]+(?:\s?[-–,]\s?\d+)*|n\. ?p\.|n[ãa]o paginado|online|§+\s?\d+|:?\s*\d+(?:\s?[-–]\s?\d+)?(?=\s*[);,]))", re.I)
-PAGE_IN_NOTE_RE = re.compile(r"(?:\bpp?|\bpgs?|\bp[áa]gs?|\bfls?|\bcaps?)\.?\s*([\divxlc]+(?:\s?[-–]\s?\d+)?)|[,:]\s(\d{1,4}(?:\s?[-–]\s?\d+)?)\.?\s*$", re.I)
+# The number of a page: `45`, `34v`, `103ss`, `59L`, `C7`, `xii`. A Roman one is a whole word, or the `i` of `Pinto` would be one.
+_LETTERS = r"(?:\s?(?:ss|ff|sqq?|seqq?)\b|[a-z]{1,2}\b)?"
+_NUMBER = rf"(?:[A-Z]{{0,2}}\d+{_LETTERS}|[ivxlc]+)(?=e\s?\d|[\W_]|$)"
+_AFTER_WORD = r"(?:\s?\.\s*|\s+|(?=\d))"  # what tells `p. 45`, `p 45` and `p45` from a word that begins with that letter
+_CHAPTER = r"(?:caps?|cap[íi]tulo)"
+# After a year: `, p. 45`, `: 45`, `, v. 2, p. 45`. A volume is no page, and a chapter is what is left when no page is said.
+LOCATOR_RE = re.compile(
+    rf"\s*[,:;]?\s*(?:(?:vol|v|tomo|t|n|{_CHAPTER}){_AFTER_WORD}(?:\d+|[ivxlc]+)\b\s*[,;:]\s*)*"
+    rf"(?P<page>(?P<word>pp?|pgs?|p[áa]gs?|fls?|ff?|fols?|locs?|local|posi[çc][ãa]o|pos){_AFTER_WORD}(?P<number>{_NUMBER}(?:\s?[-–]\s?{_NUMBER}|\s?,\s?(?!{YEAR}(?!\d))\d+(?![^\W_]))*)"
+    rf"|n\. ?p\.|n[ãa]o paginado|online|§+\s?\d+|(?P<alone>\d+(?:\s?[-–]\s?\d+)?)(?=\s*[);,]|\.?\s*$))"
+    rf"|\s*[,:;]?\s*(?P<chapter>{_CHAPTER}{_AFTER_WORD}{_NUMBER}(?:\s?[-–]\s?{_NUMBER})?)", re.I,
+)
+PAGE_IN_NOTE_RE = re.compile(rf"\b(?P<word>pp?|pgs?|p[áa]gs?|fls?){_AFTER_WORD}(?P<number>{_NUMBER}(?:\s?[-–]\s?{_NUMBER})?)", re.I)
+LAST_IN_NOTE_RE = re.compile(r"[,:]\s(\d{1,4}(?:ss|ff?|n)?(?:\s?[-–]\s?\d+)?|[ivxlc]{2,8}(?:\s?[-–]\s?[ivxlc]+)?)\.?\s*$")
+CHAPTER_IN_NOTE_RE = re.compile(rf"\b{_CHAPTER}{_AFTER_WORD}{_NUMBER}(?:\s?[-–]\s?{_NUMBER})?", re.I)
 
 
 IBID_IN_TEXT_RE = re.compile(r"\((ibid(?:em)?\.?|idem|id\.)(?=[\s,;.)])[^()]{0,40}\)", re.I)
 
 
-def _page_after(text: str, at: int) -> str:
+def page_after_year(text: str, at: int) -> str:
     """The page that comes after a year: `2010, p. 45`."""
     m = LOCATOR_RE.match(text, re.compile(r"[a-z]?").match(text, at).end())  # type: ignore[union-attr]
-    return m[1].strip() if m else ""
+    if not m or m["word"] and _is_initial(m, 0):
+        return ""
+    if m["alone"] and _is_year(m["alone"]) and ":" not in m[0]:  # (Lima, 2001, 2003): two works
+        return ""
+    return (m["page"] or m["chapter"]).strip()
+
+
+def _is_year(number: str) -> bool:
+    """Also `1864-1924`."""
+    return bool(re.match(rf"{YEAR}(?!\d)", number))
+
+
+def _is_initial(m: re.Match, year: int) -> bool:
+    """Whether the `P.` is of a name, and not of a page: `ROCHA, P. 2001`, `COSTA, P. C.`"""
+    return m["word"] in ("P", "F") and (m["number"] == str(year) or bool(re.fullmatch(r"[A-Z]", m["number"])))
+
+
+def page_in_note(said: str, year: int = 0) -> str:
+    """The page a citation in a note says, as it is written there: `45`, `45-7`, `34v`, `cap. 3`; `year` is that of what it cites."""
+    for m in PAGE_IN_NOTE_RE.finditer(said):
+        if not _is_initial(m, year):
+            return m["number"]
+    # A number at the end is a page, but not the year of the work nor those of its title.
+    last = LAST_IN_NOTE_RE.search(said)
+    if last and last[1] != str(year) and not _is_year(last[1]):
+        return last[1]
+    chapter = CHAPTER_IN_NOTE_RE.search(said)
+    return chapter[0] if chapter else ""
+
+
+def _stretches(text: str, citations: Sequence[Citation]) -> List[Tuple[int, int]]:
+    """Where each citation that `parse_note` read is in the note; (0, 0) when it cannot be told."""
+    found, at = [], 0
+    for c in citations:
+        m = re.compile(r"\s+".join(map(re.escape, c.raw.split()))).search(text, at)
+        found.append(m.span() if m else (0, 0))
+        at = m.start() if m else at
+    return found
+
+
+def _surnames(authors: Sequence[str]) -> Set[str]:
+    return {fold(a.split()[-1]) for a in authors if a.split()}
+
+
+def _read_twice(text: str, citations: Sequence[Citation]) -> Tuple[List[Mention], List[Tuple[Citation, str]]]:
+    """
+    A note as `LIMA, 2001, p. 45` is read by the rules of the notes and by those of author and year. Gives the mentions that only the
+    second ones saw, and the page of each citation that both did, which takes from them the letter and the authors that the first ones lose.
+    """
+    more: List[Mention] = []
+    both: List[Tuple[Citation, str]] = []
+    where = _stretches(text, citations)
+    mentions = author_date.in_note(text)
+    for m in mentions:
+        cited = m.citation
+        around = [(c, span) for c, span in zip(citations, where) if span[0] <= m.start < span[1]]
+        alike = [c for c in citations if c.year == cited.year and _surnames(c.authors) & _surnames(cited.authors)]
+        same = next(((c, span) for c, span in around if any(c is x for x in alike) and not any(c is x for x, _ in both)), None)
+        if same:
+            c, (start, end) = same
+            if c.kind == "short" and not c.title:
+                c.letter = c.letter or cited.letter
+                c.authors = max(c.authors, cited.authors, key=len)
+            alone = sum(start <= other.start < end for other in mentions) == 1
+            both.append((c, page_after_year(text, m.start + 4) or (page_in_note(c.raw, c.year) if alone else "")))
+        # In a whole reference, `São Paulo: Palco, 2001` is the publisher. In a short one, it is another work: `LIMA, 2001, e MELO, 2004`.
+        elif not alike and all(c.kind == "short" and not c.title for c, _ in around):
+            more.append(m)
+    return more, both
+
+
+def read_note(text: str) -> List[Tuple[Citation, str]]:
+    """What a note cites, each with the page it says."""
+    citations = parse_note(text)
+    more, both = _read_twice(text, citations)
+    pages = {id(c): page for c, page in both}
+    return [(c, pages[id(c)] if id(c) in pages else page_in_note(c.raw, c.year)) for c in citations] + [(m.citation, page_after_year(text, m.start + 4)) for m in more]
 
 
 def _uses(paragraphs: Sequence[Paragraph], skip: Set[int], references: Sequence[Reference]) -> List[Use]:
@@ -240,7 +330,7 @@ def _uses(paragraphs: Sequence[Paragraph], skip: Set[int], references: Sequence[
                     other = re.match(rf"[\s,.]*({YEAR})([a-z]?)\b", p.text[m.end(1):])  # (Idem, 2009, p. 5): another work of the same author
                     end = m.end(1) + (other.end() if other else 0)
                     uses.append(replace(
-                        last, paragraph=i, start=m.start(1), end=end, page=_page_after(p.text, end), how="parenthetical", via=None, is_ibid=True,
+                        last, paragraph=i, start=m.start(1), end=end, page=page_after_year(p.text, end), how="parenthetical", via=None, is_ibid=True,
                         year=int(other[1]) if other else last.year, letter=other[2] if other else last.letter,
                     ))
 
@@ -248,14 +338,16 @@ def _uses(paragraphs: Sequence[Paragraph], skip: Set[int], references: Sequence[
     called = {number: (i, offset) for i, p in enumerate(paragraphs) for offset, number in p.calls}
     read: List[Tuple[SourceNote, List[Citation]]] = []
     where: Dict[int, int] = {}
+    said: Dict[Tuple[int, str], List[Tuple[Citation, str]]] = defaultdict(list)  # the page of those that the rules of author and year read too
     for number, group in sorted(noted.items()):
         for i in group:
             p = paragraphs[i]
             citations = parse_note(p.text)
-            said = " ".join(c.raw for c in citations)
-            for m in author_date.in_note(p.text):
-                if not (str(m.citation.year) in said and m.citation.authors[0].split()[-1] in said):
-                    add(_from_mention(m, i, p), m.citation)
+            more, both = _read_twice(p.text, citations)
+            for c, page in both:
+                said[i, c.raw].append((c, page))
+            for m in more:
+                add(_from_mention(m, i, p), m.citation)
             if citations:
                 at = called.get(number, (i, 0))
                 note = SourceNote(str(number), p.section, p.text, [(at, at)], "footnote", (at, at))
@@ -267,10 +359,10 @@ def _uses(paragraphs: Sequence[Paragraph], skip: Set[int], references: Sequence[
             continue
         i = where[id(f.note)]
         start = max(0, paragraphs[i].text.find(f.raw[:40]))
-        page = PAGE_IN_NOTE_RE.search(f.raw)
         c = f.citation
+        page = next((page for x, page in said[i, f.raw] if _surnames(x.authors) & _surnames(c.authors)), None)
         add(
-            Use(i, start, start + len(f.raw), list(c.authors), c.year, c.letter, c.title, (page[1] or page[2]) if page else "", "note", f.raw, f.level > LOW and c.sure, c.kind == "primary"),
+            Use(i, start, start + len(f.raw), list(c.authors), c.year, c.letter, c.title, page_in_note(f.raw, c.year) if page is None else page, "note", f.raw, f.level > LOW and c.sure, c.kind == "primary", c.primary_type if c.kind == "primary" else ""),
             c,
         )
     for use, via in vias:
@@ -337,7 +429,7 @@ def _from_mention(m: Mention, i: int, p: Paragraph) -> Use:
     if names and (words := names[0].split()) and len(words) > 1 and fold(words[0]) in OPENINGS:
         names[0] = " ".join(words[1:])
     m.citation.authors = names or m.citation.authors
-    return Use(i, m.start, m.end, m.citation.authors, m.citation.year, m.citation.letter, "", _page_after(p.text, m.start + 4), "note" if p.note else m.how, m.citation.raw, m.how == "parenthetical" or m.paged)
+    return Use(i, m.start, m.end, m.citation.authors, m.citation.year, m.citation.letter, "", page_after_year(p.text, m.start + 4), "note" if p.note else m.how, m.citation.raw, m.how == "parenthetical" or m.paged)
 
 
 def _same_head(use: Use, r: Reference) -> bool:
@@ -631,7 +723,7 @@ class _Review:
                     self.add("no_source", q.text, "Trecho entre aspas sem citação" if not q.is_block else "Citação recuada sem fonte", self.place(q.paragraph, q.start, q.end))
                 continue
             row = self._compare(q)
-            if not q.use.page and not q.use.primary:
+            if not (q.use.page or q.use.via and q.use.via.page) and not q.use.primary:  # of an apud, the page is that of the work that was read
                 finding = self.add("no_page", q.text, "Citação direta sem página", self.place(q.paragraph, q.start, q.end), detail=f"Citação: {self._shown(q.use).hit}.")
                 if row and row["page"]:
                     finding.detail += f" No arquivo, o trecho está na {row['page'] if '§' in row['page'] else 'p. ' + row['page']}."

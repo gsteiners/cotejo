@@ -2,7 +2,7 @@ import json
 import sqlite3
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set
 
 from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
@@ -11,12 +11,13 @@ from pydantic import BaseModel, Field
 from app import language
 from app.db import db_session, resolve_upload
 from app.services import ai_review, answers, corrections, documents, finder, highlights, maps, obsidian
-from app.services.citation_engine import get_citation_universe
+from app.services.citation_engine import as_one, get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
 from app.services.llm_provider import ai_enabled, get_settings
-from app.services.ocr import quality
+from app.services.ocr import pagewise, quality
 from app.services.ocr.queue import forget as forget_copies
+from app.services.same_people import People, key_of, stamp
 from app.services.zotero_sync import drop_unused_authors
 
 router = APIRouter(prefix="/api", tags=["library"])
@@ -51,6 +52,32 @@ def _get_work(conn: sqlite3.Connection, work_id: int) -> sqlite3.Row:
     return row
 
 
+def _authors(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    """Those with a record. Somebody with many names is one, and `ids` has all their records."""
+    found = [
+        dict(r)
+        for r in conn.execute(
+            """SELECT t.id, t.name,
+                      (SELECT COUNT(DISTINCT work_id) FROM work_authors WHERE thinker_id = t.id) AS works,
+                      (SELECT COUNT(*) FROM citation_events ce JOIN work_authors wa ON wa.work_id = ce.citing_work_id
+                       WHERE wa.thinker_id = t.id) AS cites,
+                      (SELECT COUNT(*) FROM citation_events WHERE cited_thinker_id = t.id) AS cited_by
+               FROM thinkers t ORDER BY cites DESC, cited_by DESC, t.name"""
+        )
+    ]
+
+    def counts(ids: Set[int]) -> Dict[str, int]:
+        # A work that two of the records sign is one.
+        return dict(conn.execute(
+            """WITH ids AS (SELECT value FROM json_each(?)), theirs AS (SELECT DISTINCT work_id FROM work_authors WHERE thinker_id IN ids)
+               SELECT (SELECT COUNT(*) FROM theirs) AS works, (SELECT COUNT(*) FROM citation_events WHERE citing_work_id IN theirs) AS cites,
+                      (SELECT COUNT(*) FROM citation_events WHERE cited_thinker_id IN ids) AS cited_by""",
+            (json.dumps(sorted(ids)),),
+        ).fetchone())
+
+    return as_one(People(conn), found, counts, lambda a: (-a["cites"], -a["cited_by"], a["name"]))
+
+
 @router.get("/bootstrap")
 def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[str, Any]:
     """What every screen needs: the language, totals, those of the collection in focus, the authors, the collections, the reading sets, whether AI is on, and whether there is a folder for the notes in Obsidian."""
@@ -74,17 +101,8 @@ def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[s
                 "citations": count("citation_events WHERE citing_work_id IN (SELECT value FROM json_each(?))", json.dumps(sorted(inside))),
             },
             "collections": maps.collection_tree(conn),
-            "authors": [
-                dict(r)
-                for r in conn.execute(
-                    """SELECT t.id, t.name,
-                              (SELECT COUNT(DISTINCT work_id) FROM work_authors WHERE thinker_id = t.id) AS works,
-                              (SELECT COUNT(*) FROM citation_events ce JOIN work_authors wa ON wa.work_id = ce.citing_work_id
-                               WHERE wa.thinker_id = t.id) AS cites,
-                              (SELECT COUNT(*) FROM citation_events WHERE cited_thinker_id = t.id) AS cited_by
-                       FROM thinkers t ORDER BY cites DESC, cited_by DESC, t.name"""
-                )
-            ],
+            "authors": _authors(conn),
+            "people": stamp(conn),
             "bundles": _bundles(conn),
             "ai": ai_enabled(get_settings(conn)),
             "obsidian": bool(obsidian.chosen(conn)),
@@ -118,8 +136,6 @@ def search_works(
         where.append(condition)
         params.extend(values)
 
-    if author_id is not None:
-        add("w.id IN (SELECT work_id FROM work_authors WHERE thinker_id = ?)", author_id)
     if bundle_id is not None:
         add("w.id IN (SELECT work_id FROM bundle_items WHERE bundle_id = ?)", bundle_id)
     if work_type:
@@ -134,6 +150,9 @@ def search_works(
         add("w.year <= ?", year_to)
 
     with db_session() as conn:
+        people = People(conn)
+        if author_id is not None:
+            add("w.id IN (SELECT work_id FROM work_authors WHERE thinker_id IN (SELECT value FROM json_each(?)))", json.dumps(sorted(people.ids(author_id))))
         inside = maps.scope(conn, collection=collection)
         works = None if inside is None else json.dumps(sorted(inside))
         if works:
@@ -156,7 +175,7 @@ def search_works(
             items = [{**w, "found": why[w["id"]]} for w in items]
         of_these = "(:works IS NULL OR work_id IN (SELECT value FROM json_each(:works)))"
         types = [r[0] for r in conn.execute(f"SELECT DISTINCT work_type FROM (SELECT id AS work_id, work_type FROM works) WHERE {of_these} ORDER BY 1", {"works": works})]
-        authors = [r[0] for r in conn.execute(f"SELECT DISTINCT thinker_id FROM work_authors WHERE thinker_id IS NOT NULL AND {of_these}", {"works": works})]
+        authors = [*dict.fromkeys(people.main(r[0]) for r in conn.execute(f"SELECT DISTINCT thinker_id FROM work_authors WHERE thinker_id IS NOT NULL AND {of_these}", {"works": works}))]
     return {"items": items, "types": types, "author_ids": authors, "also": found.also if found else [], "suggestion": found.suggestion if found else "", "broader": found.broader if found else ""}
 
 
@@ -265,9 +284,9 @@ def reextract_work(work_id: int, document_id: Optional[int] = None) -> Dict[str,
 
 @router.get("/text-quality")
 def text_quality() -> Dict[str, Any]:
-    """How good the text of each PDF is, and what is still being measured."""
+    """How good the text of each PDF is, which pages seem bad, and what is still being measured."""
     with db_session() as conn:
-        return quality.progress(conn)
+        return pagewise.progress(conn)
 
 
 @router.post("/works/{work_id}/text-quality")
@@ -279,7 +298,45 @@ def measure_text(work_id: int) -> Dict[str, Any]:
             quality.ask_work(conn, work_id)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e))
-        return quality.progress(conn)
+        return pagewise.progress(conn)
+
+
+class PageCheck(BaseModel):
+    paused: bool = False
+
+
+@router.get("/works/{work_id}/text-quality/pages")
+def pages_by_quality(work_id: int) -> Dict[str, Any]:
+    """The pages of a scanned PDF, those with the worst text first."""
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        try:
+            return pagewise.of_work(conn, work_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/works/{work_id}/text-quality/pages")
+def check_pages(work_id: int) -> Dict[str, Any]:
+    """Has every page compared with its picture, in the background, or goes on from where it was."""
+    return _of_pages(work_id, pagewise.ask)
+
+
+@router.patch("/works/{work_id}/text-quality/pages")
+def pause_pages(work_id: int, req: PageCheck) -> Dict[str, Any]:
+    return _of_pages(work_id, lambda conn, work: pagewise.pause(conn, work, req.paused))
+
+
+def _of_pages(work_id: int, change: Callable[[sqlite3.Connection, int], None]) -> Dict[str, Any]:
+    with db_session() as conn:
+        _get_work(conn, work_id)
+        try:
+            change(conn, work_id)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    pagewise.start()  # after it is saved
+    with db_session() as conn:
+        return pagewise.progress(conn)
 
 
 @router.delete("/works/{work_id}")
@@ -366,34 +423,64 @@ def delete_works(req: Works) -> Dict[str, Any]:
 
 @router.get("/authors/{thinker_id}")
 def get_author(thinker_id: int) -> Dict[str, Any]:
+    """
+    An author, with what there is under all their names. `also` are the other names that the user joined to it, and `alike` the ways they are
+    written in the works that came with them.
+    """
     with db_session() as conn:
-        t = conn.execute("SELECT id, name, affiliation FROM thinkers WHERE id = ?", (thinker_id,)).fetchone()
+        people = People(conn)
+        t = conn.execute("SELECT id, name, affiliation FROM thinkers WHERE id = ?", (people.main(thinker_id),)).fetchone()
         if not t:
             raise HTTPException(status_code=404, detail="Autor não encontrado.")
+        who, ids = people.record(thinker_id), json.dumps(sorted(people.ids(thinker_id)))
 
         def rows(sql: str) -> List[Dict[str, Any]]:
-            return [dict(r) for r in conn.execute(sql, {"t": thinker_id})]
+            return [dict(r) for r in conn.execute(sql, {"t": ids, "cited": cited})]
+
+        cited, alike = None, []
+        if who:  # most citations have only the name
+            forms = conn.execute("SELECT cited_thinker_id, cited_author_name, json_group_array(id) FROM citation_events WHERE cited_kind = 'work' GROUP BY 1, 2").fetchall()
+            theirs = [(name, json.loads(found)) for record, name, found in forms if people.of(record, name) is who]
+            cited = json.dumps([i for _, found in theirs for i in found])
+            joined = {key_of(n) for n in who.names}
+            written = [n for n, _ in theirs if people.named(n) is who] + [r["name"] for r in conn.execute("SELECT name FROM thinkers WHERE id IN (SELECT value FROM json_each(?))", (ids,))]
+            alike = sorted({n for n in written if key_of(n) not in joined})
+        coauthors: Dict[Any, Dict[str, Any]] = {}
+        for r in rows(
+            """SELECT author_name AS name, thinker_id AS id, json_group_array(DISTINCT work_id) AS works FROM work_authors
+               WHERE work_id IN (SELECT work_id FROM work_authors WHERE thinker_id IN (SELECT value FROM json_each(:t)))
+                 AND (thinker_id IS NULL OR thinker_id NOT IN (SELECT value FROM json_each(:t)))
+               GROUP BY author_name"""
+        ):
+            other = people.of(r["id"], r["name"])
+            one = coauthors.setdefault(other or r["name"], {"name": other.name if other else r["name"], "id": other.id if other else r["id"], "works": set()})
+            one["works"] |= set(json.loads(r["works"]))
 
         uni = get_citation_universe(conn, thinker_id, top_n=15)
         return {
             **dict(t),
-            "works": rows(f"SELECT {WORK_COLUMNS} FROM works w WHERE w.id IN (SELECT work_id FROM work_authors WHERE thinker_id = :t) ORDER BY w.year DESC"),
-            "coauthors": rows(
-                """SELECT author_name AS name, thinker_id AS id, COUNT(DISTINCT work_id) AS works FROM work_authors
-                   WHERE work_id IN (SELECT work_id FROM work_authors WHERE thinker_id = :t) AND thinker_id IS NOT :t
-                   GROUP BY author_name ORDER BY works DESC, name"""
-            ),
-            "currents": rows(
-                "SELECT s.id, s.name, s.color FROM schools s JOIN school_members sm ON sm.school_id = s.id WHERE sm.thinker_id = :t ORDER BY s.name"
-            ),
+            "name": who.name if who else t["name"],
+            "also": who.others if who else [],
+            "alike": alike,
+            "works": rows(f"SELECT {WORK_COLUMNS} FROM works w WHERE w.id IN (SELECT work_id FROM work_authors WHERE thinker_id IN (SELECT value FROM json_each(:t))) ORDER BY w.year DESC"),
+            "coauthors": sorted(({**c, "works": len(c["works"])} for c in coauthors.values()), key=lambda c: (-c["works"], c["name"])),
+            "currents": [dict(r) for r in conn.execute("SELECT id, name, color FROM schools WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name", (json.dumps(_currents(conn, people, thinker_id)),))],
             "most_cited": uni["nodes"],
             "cited_in": rows(
-                """SELECT w.id AS work_id, w.title, w.year, COUNT(*) AS citations FROM citation_events ce
-                   JOIN works w ON w.id = ce.citing_work_id WHERE ce.cited_thinker_id = :t
-                   GROUP BY w.id ORDER BY citations DESC"""
+                """SELECT w.id AS work_id, w.title, w.year, COUNT(*) AS citations, MIN(ce.cited_author_name) AS named FROM citation_events ce
+                   JOIN works w ON w.id = ce.citing_work_id
+                   WHERE CASE WHEN :cited IS NULL THEN ce.cited_thinker_id IN (SELECT value FROM json_each(:t)) ELSE ce.id IN (SELECT value FROM json_each(:cited)) END
+                   GROUP BY w.id ORDER BY citations DESC, w.id DESC"""
             ),
             "memos": uni["memos"] + ([uni["essay"]] if uni["essay"] else []),
         }
+
+
+def _currents(conn: sqlite3.Connection, people: People, thinker_id: int) -> List[int]:
+    """Where this author is, by any of their records or, of who has many names, of these."""
+    who = people.record(thinker_id)
+    found = {r[0] for r in conn.execute("SELECT school_id FROM school_members WHERE thinker_id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(people.ids(thinker_id))),))}
+    return sorted(found | {r[0] for r in conn.execute("SELECT school_id, name FROM school_names") if who and people.named(r[1]) is who})
 
 
 # --------------------------------------------------------------------------- reading sets

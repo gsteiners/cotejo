@@ -18,7 +18,8 @@ from app.services import maps
 from app.services.bridge import _people, _Source, gather
 from app.services.citations.identify import zotero_index
 from app.services.citations.references import fold
-from app.services.names import name_tokens, same_person
+from app.services.names import name_tokens
+from app.services.same_people import People
 
 # Where a title ends and the volume, the page or the edition begins.
 LOCATOR_RE = re.compile(r"[\s,.;:(]+(?:v(?:ol(?:ume)?s?)?\b\.?|t(?:omo)?\b\.|bk\b\.?|pp?\.|(?:\d+|[IVX]+)\s*[:,]|\d+(?:\W{0,3}(?:[aª]\b)?\s*ed\b|\s*n?\.?\s*$|[-–]\d)|\d+\s*\W{1,3}\s*edi[çc])", re.I)
@@ -102,14 +103,14 @@ def coverage(conn: sqlite3.Connection, only: Optional[Set[int]] = None, events: 
         known = [m.zotero_key for author, title, year in source.names if (m := in_zotero.match([author], title, year))] if in_zotero else []
         return "here" if any(k in ours for k in known) else "zotero" if known or any(k[0] == "z" for k in keys) else "missing"
 
-    authors, nameless = [], 0
-    for person in _people(gather(conn, only, events, unsure=True)):
+    authors, nameless, people = [], 0, People(conn)
+    for person in _people(gather(conn, only, events, unsure=True), people):
         name = person["name"]
         if len(name_tokens(name)) < 2:
             nameless += sum(s.size[1] for s in person["sources"])
             continue
         citing = {w for s in person["sources"] for w in s.ids}
-        others = {w for w in citing if not any(same_person(n, name) for n in wrote[w])}
+        others = {w for w in citing if not any(people.same(n, name) for n in wrote[w])}
         if len(others) < least:
             continue
         titled = [s for s in person["sources"] if any(key[0] != "t" for key, *_ in s.spellings)]

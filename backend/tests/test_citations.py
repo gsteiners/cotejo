@@ -2,6 +2,8 @@
 
 import json
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from app import db, measure
 from app.services import answers
@@ -246,6 +248,22 @@ class TestStore(ReaderCase):
                 """SELECT e.cited_title, s.title FROM citation_events e LEFT JOIN cited_sources s ON s.id = e.via_source_id
                    WHERE citing_work_id = ? AND note_text LIKE '[7]%' ORDER BY e.id""", (self.id,)).fetchall()
         self.assertEqual([tuple(r) for r in rows], [("Livro 7 do som", "Teatro 7"), ("Teatro 7", None)])
+
+
+class TestIndexOfZotero(unittest.TestCase):
+    def test_it_is_made_again_only_when_the_library_changes(self):
+        """Screens that want it as it is now ask with `keep=0`, each time they open."""
+        def library(title):
+            return SimpleNamespace(items={"A": SimpleNamespace(title=title, year=1990, creators=[("David Hale", "author")], key="A")})
+
+        conn = mock.Mock()
+        before = library("Comedy on Stage")
+        with mock.patch.object(identify, "_zotero", (0, None, None)), mock.patch("app.services.llm_provider.get_settings", return_value={}), mock.patch("app.services.zotero.open_library", return_value=before) as opened:
+            first = identify.zotero_index(conn, keep=0)
+            self.assertIs(identify.zotero_index(conn, keep=0), first)
+            opened.return_value = library("More Comedy")
+            again = identify.zotero_index(conn, keep=0)
+            self.assertEqual((first.match(["David Hale"], "More Comedy", 1990), again.match(["David Hale"], "More Comedy", 1990).title), (None, "More Comedy"))
 
 
 if __name__ == "__main__":

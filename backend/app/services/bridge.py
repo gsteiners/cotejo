@@ -13,7 +13,8 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
 from app.services import maps
 from app.services.citations.identify import Index, zotero_index
-from app.services.names import compatible, name_tokens, same_person, strip_accents
+from app.services.names import name_tokens, strip_accents
+from app.services.same_people import People
 
 
 class _Source:
@@ -66,13 +67,14 @@ def gather(conn: sqlite3.Connection, only: Optional[Set[int]], events: Optional[
         source.ids[r["work"]].append(r["id"])
         source.spellings[r["cited"], r["author"], r["title"], r["year"]].append(r["id"])
 
+    people = People(conn)
     by_surname: Dict[str, List[_Source]] = defaultdict(list)
     for source in sorted(found.values(), key=lambda s: s.size, reverse=True):
         author, title, _ = source.name
         tokens = name_tokens(author)
-        same = by_surname[tokens[-1] if tokens else ""]
+        same = by_surname[people.surname(author)]
         # Two works that are here, or in Zotero, are two because the user has them as two.
-        twin = next((s for s in same if not (s.key[0] in "wz" and source.key[0] in "wz") and compatible(author, s.name[0]) and Index.likeness(title, s.name[1]) >= 0.9), None) if tokens else None
+        twin = next((s for s in same if not (s.key[0] in "wz" and source.key[0] in "wz") and people.may_be(author, s.name[0]) and Index.likeness(title, s.name[1]) >= 0.9), None) if tokens else None
         if twin:
             twin.join(source)
             if source.key[0] in "wz":
@@ -82,18 +84,17 @@ def gather(conn: sqlite3.Connection, only: Optional[Set[int]], events: Optional[
     return [s for some in by_surname.values() for s in some]
 
 
-def _people(sources: Iterable[_Source]) -> List[Dict[str, Any]]:
+def _people(sources: Iterable[_Source], known: People) -> List[Dict[str, Any]]:
     """Whose works these are, one entry for each author."""
     people: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
     for source in sorted(sources, key=lambda s: -len(s.name[0])):  # the longest spelling first, as it decides the others
         name = source.name[0]
-        tokens = name_tokens(name)
-        if not tokens:
+        if not name_tokens(name):
             continue
-        same = people[tokens[-1]]
-        person = next((p for p in same if strip_accents(p["name"]).lower() == strip_accents(name).lower() or same_person(p["name"], name)), None)
+        same = people[known.surname(name)]
+        person = next((p for p in same if strip_accents(p["name"]).lower() == strip_accents(name).lower() or known.same(p["name"], name)), None)
         if not person:
-            same.append(person := {"name": name, "sources": []})
+            same.append(person := {"name": known.shown(name), "sources": []})
         person["sources"].append(source)
     return [p for some in people.values() for p in some]
 
@@ -124,7 +125,7 @@ def bridge(conn: sqlite3.Connection, a: Set[int], b: Set[int], events: Optional[
     shared.sort(key=lambda s: (-min(s["a"], s["b"]), -s["works"], -len(s["ids"]), s["title"]))
 
     authors = []
-    for person in _people(sources):
+    for person in _people(sources, People(conn)):
         works = {w for s in person["sources"] for w in s.ids}
         in_a, in_b = sides(works)
         if in_a and in_b:

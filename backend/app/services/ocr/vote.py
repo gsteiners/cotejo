@@ -17,7 +17,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from statistics import median
-from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.services.ocr.tesseract import Line, Seen
 
@@ -455,9 +455,11 @@ def _corners(page: Page) -> List[Word]:
     return list({id(w): w for r in (*level[:1], *level[-1:]) for w in (r.words[0], r.words[-1])}.values())
 
 
-def number_pages(pages: Dict[int, Page]) -> List[Tuple[int, str, str]]:
-    """Corrects the number of a page by those around it, if another reader sees the right one, and says which were changed."""
+def number_pages(pages: Dict[int, Page], known: Mapping[int, str] = {}) -> List[Tuple[int, str, str]]:
+    """Corrects the number of a page by those around it, if another reader sees the right one, and says which were changed. `known` has the numbers of the pages
+    that are not read again, as the program found them."""
     votes: Dict[int, Set[Tuple[str, int]]] = {n: {(kind, n - value) for w in _corners(p) if (found := _numbered(w.text)) for kind, value in [found]} for n, p in pages.items()}
+    votes.update({n: {(found[0], n - found[1])} for n, text in known.items() if n not in pages and (found := _numbered(text))})
     changed = []
     for n, page in pages.items():
         around = [v for m in range(n - 12, n + 13) if m != n for v in votes.get(m, ())]

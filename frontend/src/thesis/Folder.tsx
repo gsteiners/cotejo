@@ -3,16 +3,23 @@ import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { cut, times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
-import { Chapter, ChapterPlace, Dissertation } from '../types';
+import { Chapter, ChapterPlace, Dissertation, Snapshot, SupportWork } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
+import { KeepSnapshot, LeftSnapshots, SnapshotList } from './Snapshots';
 
 export const many = (n: number) => n.toLocaleString(LOCALE);
+export const percent = (n: number, of: number) => (!of ? '–' : n && n / of < 0.005 ? '<1%' : `${Math.round((100 * n) / of)}%`);
+export const named = (w: SupportWork, most = 1000) => cut(w.title || w.author, most) + (w.place !== 'source' && w.year ? ` (${w.year})` : '');
 /** `Capítulo 1. As origens` is `Capítulo 1` where there is little room. */
 export const shortChapter = (c: Chapter) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.name)?.[0] ?? c.name, 22);
 
-/** The chapters in the user's folder, for the screens that read them all. They are read again when the user comes back from Word. */
-export function OfDissertation({ children }: { children: (d: Dissertation) => ReactNode }) {
+/**
+ * The chapters in the user's folder, for the screens that read them all. They are read again when the user comes back from Word, and each time the
+ * snapshots are asked for, which is when the program sees whether it is time to keep one: a window may stay open for weeks.
+ */
+export function OfDissertation({ children, always }: { children: (d: Dissertation, snapshots: Snapshot[] | null) => ReactNode; /** Also when no chapter has a text: there is something to show without them. */ always?: boolean }) {
   const { data, error, set, reload } = useData(api.dissertation, []);
+  const kept = useData(async () => (data?.folder && !data.missing ? api.snapshots() : null), [data]);
   useEffect(() => {
     const again = () => { reload().catch(() => {}); };
     addEventListener('focus', again);
@@ -23,8 +30,9 @@ export function OfDissertation({ children }: { children: (d: Dissertation) => Re
   if (!data.folder || data.missing) return <Start data={data} onChange={set} />;
   return (
     <>
-      <Folder data={data} onChange={set} />
-      {data.chapters.length ? children(data) : <p className="text-muted">{tr`Nenhum capítulo com texto nos arquivos marcados.`}</p>}
+      <Folder data={data} onChange={set} snapshots={kept.data} onSnapshots={kept.set} />
+      <ErrorNote>{kept.error}</ErrorNote>
+      {data.chapters.length || always ? children(data, kept.data) : <p className="text-muted">{tr`Nenhum capítulo com texto nos arquivos marcados.`}</p>}
     </>
   );
 }
@@ -58,8 +66,9 @@ function Start({ data, onChange }: { data: Dissertation; onChange: (d: Dissertat
   );
 }
 
-function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Dissertation) => void }) {
-  const [open, setOpen] = useState(false);
+function Folder({ data, onChange, snapshots, onSnapshots }: { data: Dissertation; onChange: (d: Dissertation) => void; snapshots: Snapshot[] | null; onSnapshots: (all: Snapshot[]) => void }) {
+  const [open, setOpen] = useState<'' | 'folder' | 'snapshots' | 'keep'>('');
+  const button = (part: typeof open, label: string) => <button className="btn" aria-expanded={open === part} onClick={() => setOpen(open === part ? '' : part)}>{open === part ? tr`Fechar` : label}</button>;
   const { busy, error, run } = useAction();
   const put = (body: Parameters<typeof api.chooseDissertation>[0]) => run(async () => onChange(await api.chooseDissertation(body)));
   const names = data.files.map((f) => f.name);
@@ -74,10 +83,15 @@ function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Disserta
           {tr`${times(data.chapters.length, tr`capítulo`, tr`capítulos`)}, ${many(words)} palavras, ${times(data.references, tr`referência`, tr`referências`)}.`}
           <span className="text-muted break-all"> {data.folder}</span>
         </p>
-        <button className="btn" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? tr`Fechar` : data.is_example ? tr`Usar a minha pasta` : tr`Pasta e capítulos`}</button>
+        {data.chapters.length > 0 && open !== 'keep' && button('keep', tr`Guardar retrato`)}
+        {!!snapshots?.length && button('snapshots', tr`Retratos (${snapshots.length})`)}
+        {button('folder', data.is_example ? tr`Usar a minha pasta` : tr`Pasta e capítulos`)}
       </div>
       {wrong.map((f) => <ErrorNote key={f.name}>{`${f.name}: ${f.error}`}</ErrorNote>)}
-      {open && (
+      {data.left && <LeftSnapshots key={data.left.folder} left={data.left} onChange={onChange} />}
+      {open === 'keep' && <KeepSnapshot onChange={(all) => { onSnapshots(all); setOpen('snapshots'); }} onClose={() => setOpen('')} />}
+      {open === 'snapshots' && snapshots && <SnapshotList all={snapshots} onChange={onSnapshots} />}
+      {open === 'folder' && (
         <div className="grid lg:grid-cols-2 gap-6 mt-3 pt-3 border-t border-line">
           <div>
             <h3 className="font-semibold mb-1">{tr`Arquivos da pasta, na ordem da leitura`}</h3>
@@ -92,7 +106,7 @@ function Folder({ data, onChange }: { data: Dissertation; onChange: (d: Disserta
               ))}
             </ul>
           </div>
-          <div><h3 className="font-semibold mb-2">{tr`Outra pasta`}</h3><FolderForm value={data.is_example ? '' : data.folder} onChange={(d) => { onChange(d); setOpen(false); }} label={tr`Usar esta pasta`} /></div>
+          <div><h3 className="font-semibold mb-2">{tr`Outra pasta`}</h3><FolderForm value={data.is_example ? '' : data.folder} onChange={(d) => { onChange(d); setOpen(''); }} label={tr`Usar esta pasta`} /></div>
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}

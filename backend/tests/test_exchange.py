@@ -162,6 +162,16 @@ class ExchangeCase(QueueCase):
         self.call("POST", "/api/highlights/texts", {"ids": [stale[0]["id"]]})
         self.assertNotEqual(self.mark()["text"], self.old_text)
 
+    def received(self) -> None:
+        """Zotero has all that was changed here in the highlights."""
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM highlight_queue")
+
+    def correct(self, word: str, text: str) -> dict:
+        page = self.call("GET", f"/api/works/{self.id}/ocr/pages/1")
+        there = next(w for w in page["words"] if w["text"] == word)
+        return self.call("POST", f"/api/works/{self.id}/ocr/fixes", {"page": 1, "boxes": [there["box"]], "text": text})
+
     def is_exchanged(self) -> None:
         x = self.row()
         self.assertEqual((x["state"], x["problem"], self.file.read_bytes() == self.copy, self.kept() == [self.content], self.litter()), ("done", "", True, True, []))
@@ -202,16 +212,12 @@ class TestExchange(ExchangeCase):
 
         # The copy is what is there: it is not behind, and it is not put there again.
         job = self.now()
-        self.assertEqual((job["in_place"], job["outdated"]), (True, False))
-        self.assertEqual(self.call("GET", f"/api/works/{self.id}/ocr/check", status=400)["detail"], doubts.IN_PLACE)
-        with db.db_session() as conn:
-            conn.execute("DELETE FROM highlight_queue")
-        self.refused("changed")
+        self.assertEqual((job["in_place"], job["outdated"], job["unsent"]), (True, False, 0))
+        self.received()
+        self.refused("same")
 
     def test_what_was_said_of_the_words_goes_too(self):
-        page = self.call("GET", f"/api/works/{self.id}/ocr/pages/1")
-        word = next(w for w in page["words"] if w["text"] == "figurino")
-        self.call("POST", f"/api/works/{self.id}/ocr/fixes", {"page": 1, "boxes": [word["box"]], "text": "FIGURINO"})
+        self.correct("figurino", "FIGURINO")
         self.exchange()
         self.assertTrue(self.text().startswith("O FIGURINO da"), self.text()[:40])
         self.assertEqual(self.row()["new_sha256"], digest(self.file.read_bytes()))
@@ -392,8 +398,8 @@ class TestBack(ExchangeCase):
         self.assertEqual((self.queued(), self.ids(True)), (1, []), "the change that waits in the queue is the one that is taken back")
         self.assertEqual([w["id"] for w in self.look(True)["warnings"]], ["zotero", "texts"])
         done = []
-        undo, read = highlights.undo, documents.read_document
-        with mock.patch.object(highlights, "undo", lambda conn, edit: (done.append("undo"), undo(conn, edit))[1]), \
+        undo, read = highlights.take_back_texts, documents.read_document
+        with mock.patch.object(highlights, "take_back_texts", lambda *args: (done.append("undo"), undo(*args))[1]), \
                 mock.patch.object(documents, "read_document", lambda *args, **more: (done.append("read"), read(*args, **more))[1]):
             self.exchange(back=True)
         self.assertEqual(done, ["undo", "read"])
@@ -409,15 +415,36 @@ class TestBack(ExchangeCase):
         with db.db_session() as conn:
             self.assertEqual(json.loads(conn.execute("SELECT mine_json FROM highlight_queue").fetchone()[0])["text"], self.old_text)
 
-    def test_a_later_change_keeps_it(self):
+    def undo_last(self) -> None:
+        last = self.call("GET", f"/api/works/{self.id}/highlights")["undoable"]
+        self.call("POST", f"/api/highlight-edits/{last['id']}/undo")
+
+    def test_what_came_after_the_texts_stays(self):
         self.update_texts()
-        with db.db_session() as conn:
-            conn.execute("DELETE FROM highlight_queue")
         self.call("PATCH", f"/api/highlights/{self.mark()['id']}", {"color": "#ff6666"})
+        self.refused("queue", back=True)  # the colour is no text
+        self.received()
+        self.call("POST", f"/api/documents/{self.doc}/highlights", {"start": [1, 2], "end": [1, 10], "kind": "highlight", "color": "#ffd400"})
+        self.received()
+        self.assertEqual(self.ids(True), [])
+        self.exchange(back=True)
+        self.assertEqual((self.row()["state"], self.file.read_bytes() == self.content), ("undone", True))
+        self.assertEqual((self.mark()["text"], self.mark()["color"]), (self.old_text, "#ff6666"))
         with db.db_session() as conn:
-            conn.execute("DELETE FROM highlight_queue")
-        self.refused("later", back=True)
-        self.is_exchanged()
+            made = [r[0] for r in conn.execute("SELECT text FROM highlights WHERE document_id = ? AND embedded = 0 AND zotero_key != ?", (self.doc, MARK))]
+        self.assertIn("figurino", made, "a highlight made over the new text stays with it")
+        # To undo what came later does not bring the new text again.
+        self.undo_last()
+        self.undo_last()
+        self.assertEqual((self.mark()["text"], self.mark()["color"] == "#ff6666"), (self.old_text, False))
+
+    def test_a_highlight_deleted_after_its_text_was_updated(self):
+        self.update_texts()
+        self.call("DELETE", f"/api/highlights/{self.mark()['id']}")
+        self.received()
+        self.exchange(back=True)
+        self.undo_last()
+        self.assertEqual(self.mark()["text"], self.old_text)
 
     def test_what_waits_for_zotero_keeps_it(self):
         self.call("PATCH", f"/api/highlights/{self.mark()['id']}", {"color": "#ff6666"})
@@ -484,6 +511,131 @@ class TestBack(ExchangeCase):
         self.look(True, status=400)
 
 
+class TestAgain(ExchangeCase):
+    """The user goes on correcting, and puts there a copy with more."""
+
+    def setUp(self):
+        super().setUp()
+        self.exchange()
+        self.is_exchanged()
+
+    def rows(self) -> list:
+        with db.db_session() as conn:
+            return [dict(r) for r in conn.execute("SELECT * FROM pdf_exchanges ORDER BY id")]
+
+    def test_three_times_and_back(self):
+        with db.db_session() as conn:
+            line = conn.execute("SELECT text FROM pages WHERE document_id = ? AND page_num = 1", (self.doc,)).fetchone()[0].split("\n")
+        start = len(line[0]) + 1
+        self.call("POST", f"/api/works/{self.id}/citations", {"document_id": self.doc, "start": [1, start], "end": [1, start + len(line[1])], "cited_author_name": "Ana Prado", "cited_title": "O palco"})
+        self.update_texts()
+        self.received()
+        there = [self.file.read_bytes()]
+        for n, (word, text) in enumerate((("figurino", "FIGURINO"), ("noite", "NOITE"), ("FIGURINO", "Figurino"))):
+            answer = self.correct(word, text)
+            self.assertEqual((answer["behind"], answer["unsent"], self.now()["unsent"], self.now()["in_place"]), (1, 1, 1, True))
+            self.assertEqual(self.file.read_bytes(), there[-1], "nothing goes there by itself")
+            look = self.look()
+            self.assertEqual((look["blocks"], look["again"]), ([], True))
+            self.exchange()
+            there.append(self.file.read_bytes())
+            x = self.row()
+            self.assertEqual((x["state"], x["from_sha256"], x["old_sha256"], x["new_sha256"]), ("done", digest(there[-2]), digest(self.content), digest(there[-1])))
+            self.assertIn(text, self.text())
+            self.assertEqual((self.kept(), self.litter(), self.now()["unsent"]), ([self.content], [], 0), "only the first original is kept")
+            if n == 0:  # the texts of the highlights follow the file, and something else is done to them
+                self.update_texts()
+                self.received()
+                self.call("PATCH", f"/api/highlights/{self.mark()['id']}", {"comment": "rever"})
+                self.call("POST", "/api/highlight-codes", {"ids": [self.mark()["id"]], "add": ["palco/luz"]})
+                self.received()
+        self.assertEqual(len(set(there)), 4)
+        self.assertEqual([(c["cited_author_name"], c["page_num"]) for c in self.call("GET", f"/api/works/{self.id}")["citations"] if c["review"]], [("Ana Prado", 1)])
+        self.assertEqual((self.standing()["done"]["size"], len(self.call("GET", "/api/originals")["items"])), (len(self.content), 1))
+
+        self.exchange(back=True)
+        self.is_as_before("undone")
+        self.assertEqual(self.mark()["comment"], "rever")
+        with db.db_session() as conn:
+            self.assertIn("cod: palco/luz", conn.execute("SELECT tags_json FROM highlights WHERE zotero_key = ?", (MARK,)).fetchone()[0])
+        self.assertEqual({x["state"] for x in self.rows()}, {"undone"})
+        self.look(True, status=400)
+        self.assertEqual([(c["cited_author_name"], c["page_num"]) for c in self.call("GET", f"/api/works/{self.id}")["citations"] if c["review"]], [("Ana Prado", 1)])
+        self.assertFalse(self.call("GET", "/api/originals")["items"][0]["needed"])
+        self.received()
+        self.exchange()  # and there again, with all the corrections
+        self.assertTrue(self.text().startswith("O Figurino da 1ª NOITE"), self.text()[:40])
+
+    def test_nothing_new(self):
+        self.refused("same")
+        fix = self.correct("figurino", "FIGURINO")["fix"]
+        self.assertEqual(self.ids(), [])
+        self.assertEqual(self.call("DELETE", f"/api/works/{self.id}/ocr/fixes/{fix}")["unsent"], 0)
+        self.refused("same")
+
+    def test_a_correction_that_is_taken_back(self):
+        fix = self.correct("figurino", "FIGURINO")["fix"]
+        self.exchange()
+        self.assertEqual(self.call("DELETE", f"/api/works/{self.id}/ocr/fixes/{fix}")["unsent"], 1)
+        self.exchange()
+        self.assertTrue(self.text().startswith("O figurino da"), self.text()[:40])
+
+    def test_a_copy_already_written_still_waits(self):
+        self.correct("figurino", "FIGURINO")
+        self.call("POST", f"/api/works/{self.id}/ocr/write")
+        found = self.call("GET", f"/api/works/{self.id}/ocr/check")
+        self.assertEqual((found["behind"], found["unsent"], found["in_place"]), (0, 1, True))
+        self.exchange()
+        self.assertIn("FIGURINO", self.text())
+
+    def test_without_the_original_no_word_is_corrected(self):
+        self.correct("figurino", "FIGURINO")
+        one = next(exchange.ORIGINALS.iterdir())
+        one.write_bytes(b"%PDF")
+        self.refused("original")
+        with self.assertRaisesRegex(ValueError, "não está mais guardado"):
+            doubts.up_to_date(self.id)
+        self.assertNotIn(self.file.read_bytes(), [b"%PDF"])
+        one.write_bytes(self.content)
+        self.call("DELETE", f"/api/originals/{self.row()['id']}")
+        self.refused("original")
+        self.assertEqual(self.call("GET", f"/api/works/{self.id}/ocr/check", status=400)["detail"], doubts.NO_ORIGINAL)
+        self.assertEqual(self.file.read_bytes(), self.copy)
+
+    def test_the_original_goes_between_the_click_and_the_copy(self):
+        self.correct("figurino", "FIGURINO")
+        write = doubts.up_to_date
+
+        def then_it_goes(work_id):
+            done = write(work_id)
+            next(exchange.ORIGINALS.iterdir()).unlink()
+            return done
+
+        with mock.patch.object(doubts, "up_to_date", then_it_goes):
+            self.assertEqual(self.exchange()["problem"], doubts.NO_ORIGINAL)
+        self.assertEqual((self.file.read_bytes(), self.kept(), self.litter()), (self.copy, [], []), "our copy is never kept as if it was the original")
+
+    def test_the_copy_is_no_original(self):
+        self.assertIn("desfaça a troca", self.call("POST", f"/api/works/{self.id}/ocr", {"with_model": False}, status=400)["detail"])
+        self.call("DELETE", f"/api/works/{self.id}/ocr")
+        self.assertIn("desfaça a troca", self.call("POST", f"/api/works/{self.id}/ocr", {"with_model": False}, status=400)["detail"])
+        self.exchange(back=True)
+        self.is_as_before("undone")
+
+    def test_only_the_new_copy_needs_room(self):
+        self.correct("figurino", "FIGURINO")
+        with mock.patch.object(exchange, "_free", lambda folder: queue.ROOM + int(1.5 * len(self.copy))):
+            self.assertEqual(self.ids(), [])
+
+    def test_the_reading_may_fail_and_the_way_back_stays(self):
+        self.correct("figurino", "FIGURINO")
+        with mock.patch.object(exchange, "parse_document", side_effect=ValueError("Está danificado.")):
+            self.assertEqual(self.exchange()["problem"], "Está danificado.")
+        self.assertNotEqual(self.file.read_bytes(), self.copy)
+        self.exchange(back=True)
+        self.is_as_before("undone")
+
+
 class TestStopped(ExchangeCase):
     """The program ends at each step, and opens again."""
 
@@ -533,9 +685,46 @@ class TestStopped(ExchangeCase):
                     self.assertEqual(self.standing()["problem"], exchange.INTERRUPTED)
                 self.assertEqual(self.kept(), [] if state in ("preparing", "keeping") else [self.content], "the original is only there whole")
 
+    def test_going_again(self):
+        steps = [
+            ("preparing", False, (doubts, "up_to_date")), ("placing", False, (exchange, "_copy", 1, False, True)), ("placing", False, (exchange, "_copy", 1, True)),
+            ("replacing", False, (exchange, "_swap")), ("replacing", True, (exchange, "_swap", 1, True)), ("reading", True, (documents, "read_document")),
+            ("reading", True, (documents, "read_document", 1, True)), ("reading", True, (exchange, "_tidy", 1, True)),
+        ]
+        self.exchange()
+        words = ["figurino", "FIGURINO"]
+        for state, ends, how in steps:
+            with self.subTest(state=state, how=how[1:]):
+                before, old = self.file.read_bytes(), self.standing()["done"]
+                if not self.now()["unsent"]:
+                    self.correct(*words)
+                    words.reverse()
+                self.stop(False, *how)
+                self.assertEqual(self.row()["state"], state)
+                self.open_again()
+                self.assertEqual((self.kept(), self.litter(), self.document()["status"]), ([self.content], [], "read"))
+                self.assertEqual(self.document()["sha256"], digest(self.file.read_bytes()))
+                if ends:
+                    self.assertNotEqual(self.file.read_bytes(), before)
+                    self.assertEqual((self.row()["state"], self.now()["unsent"], self.now()["in_place"]), ("done", 0, True))
+                    self.assertTrue(self.text().startswith(f"O {words[0]} da"), self.text()[:40])
+                else:  # the copy that was there goes on in force
+                    self.assertEqual((self.file.read_bytes(), self.row()["state"], self.standing()["done"], self.standing()["problem"]), (before, "cancelled", old, exchange.INTERRUPTED))
+                    self.assertEqual((self.now()["unsent"], self.now()["in_place"], self.ids(), self.ids(True)), (1, True, [], []))
+        self.exchange(back=True)
+        self.is_as_before("undone")
+
+    def test_a_file_that_nobody_knows_after_the_second(self):
+        self.exchange()
+        self.correct("figurino", "FIGURINO")
+        self.stop(False, exchange, "_swap", 1, True)
+        self.file.write_bytes(self.copy + b"\n%")
+        self.open_again()
+        self.assertEqual((self.row()["state"], self.file.read_bytes(), self.kept()), ("stuck", self.copy + b"\n%", [self.content]))
+
     def test_coming_back(self):
         steps = [
-            ("back_placing", False, (exchange, "_copy", 1, False, True)), ("back_placing", False, (exchange, "_copy", 1, True)), ("back_replacing", False, (exchange, "_undo_texts", 1, True)),
+            ("back_placing", False, (exchange, "_copy", 1, False, True)), ("back_placing", False, (exchange, "_copy", 1, True)), ("back_replacing", False, (highlights, "take_back_texts", 1, True)),
             ("back_replacing", False, (exchange, "_swap")), ("back_replacing", True, (exchange, "_swap", 1, True)), ("back_reading", True, (documents, "read_document")),
             ("back_reading", True, (documents, "read_document", 1, True)), ("back_reading", True, (exchange, "_tidy", 1, True)),
         ]

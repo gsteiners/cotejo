@@ -85,6 +85,8 @@ export const zoteroLink = (file: { zotero_key: string }, at: { page?: number; an
 export interface Author {
   id: number;
   name: string;
+  /** All the records of who has many names: an address may have any of them. */
+  ids?: number[];
   works: number;
   cites: number;
   cited_by: number;
@@ -546,6 +548,9 @@ export interface Code {
   own: number;
   total: number;
   elsewhere: number;
+  /** In how many works the `total` is, and how many of them are in the work that has most. */
+  works: number;
+  most: number;
 }
 export interface CodeTree {
   /** In order, each after the one it is under. */
@@ -561,6 +566,8 @@ export interface CodeQuestion extends Scope { every: string[]; some: string[]; n
 export interface CodedPassages {
   total: number;
   groups: { work: MapWork; total: number; items: (Omit<Excerpt, 'tags'> & { codes: string[] })[] }[];
+  /** In how many currents of the first level the works are, and how many are in none. Null without currents, or with one chosen in the filter; it only comes in the search by codes. */
+  currents?: { count: number; without: number } | null;
 }
 
 interface HighlightVersion { text: string; area: Area | null; comment: string; color: string; kind: string; tags: string[] }
@@ -648,6 +655,8 @@ export interface Bootstrap {
   /** Those with works, each after the one it is in. */
   collections: Collection[];
   authors: Author[];
+  /** Another whenever two names are joined or separated, and empty with none joined (`components/SamePerson.tsx`). */
+  people: string;
   bundles: Bundle[];
   ai: boolean;
   /** Whether there is a folder for the notes in Obsidian. */
@@ -662,6 +671,12 @@ export interface Memo {
   updated_at: string;
 }
 
+/**
+ * Whether who an author cites has cited the author back, in `works` of theirs that were read. `earlier` of these are older than all of the
+ * author's; `listed` are only in the final bibliography; `outside`, they do cite, but nothing passes the filters. None: it is not known.
+ */
+export interface CitesBack { thinker_id: number; events: number; listed: number; works: number; earlier: number; outside: boolean }
+
 export interface UniverseNode {
   key: string;
   thinker_id: number | null;
@@ -674,11 +689,16 @@ export interface UniverseNode {
   stances: Record<string, number>;
   dominant_stance: string;
   top_work_title: string;
+  /** The other names of who has many. */
+  also?: string[];
+  /** Only in the list of who an author cites. */
+  back?: CitesBack | null;
 }
 
 export interface Universe {
   thinker: { id: number; name: string };
-  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; texts_held: number };
+  /** `shown_persons` are the first ones of `nodes`. After them come, of the others, only those of whom `back` is known. */
+  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; shown_persons: number; texts_held: number };
   nodes: UniverseNode[];
   essay: Memo | null;
 }
@@ -713,25 +733,35 @@ export interface Ledger {
   source: { id: number; name: string };
   target_name: string;
   total_events: number;
+  /** How many of these are only in the final bibliography. */
+  listed: number;
   texts: {
     work_id: number;
     title: string;
     year: number;
     events: { id: number; cited_title: string; cited_year: number; stance: string; page_num: number; printed_page: string; quote_passage: string; explanation: string }[];
   }[];
-  cited_back: { events: number };
+  /** Of the other way. */
+  cited_back: CitesBack | null;
+  /** Of this one, when it is the way back, with the works that were read. */
+  answer: CitesBack | null;
+  read: { id: number; title: string; year: number }[];
   memo: Memo | null;
 }
 
 export interface AuthorDetail {
   id: number;
   name: string;
+  /** The names that the user joined to this one, and the ways of writing them that came along, as with initials. */
+  also: string[];
+  alike: string[];
   affiliation: string;
   works: Work[];
   coauthors: { id: number | null; name: string; works: number }[];
   currents: { id: number; name: string; color: string }[];
   most_cited: UniverseNode[];
-  cited_in: { work_id: number; title: string; year: number; citations: number }[];
+  /** `named` is how the work writes the name, to look for it there. */
+  cited_in: { work_id: number; title: string; year: number; citations: number; named: string }[];
   memos: Memo[];
 }
 
@@ -752,6 +782,16 @@ export interface CurrentDetail extends Omit<CurrentNode, 'authors' | 'children'>
 }
 
 /** An author there is to put in a current, and how many works cite them; in a suggestion, `with_it` of these also cite the current. */
+/** What there is under a name: the works here, the first of those that are cited, and how many citations, in how many works. */
+export interface Signed {
+  name: string;
+  names: string[];
+  here: MapWork[];
+  cited: { title: string; year: number; works: number; citations: number }[];
+  all_cited: number;
+  works: number;
+  citations: number;
+}
 export interface CitedPerson { name: string; works: number; citations: number; with_it?: number }
 
 /** Which works cite two currents: `sides` has whom each cites of the first and of the second. */
@@ -764,8 +804,8 @@ export interface CurrentsCrossed {
     sides: { name: string; sources: { key: string; title: string; year: number; ids: number[] }[] }[][];
     /** Whether the author of the work is in each of them. */
     wrote: boolean[];
-    /** The pages, or the notes, that cite both. */
-    near: { places: number; ids: number[] };
+    /** The pages, or the notes, that cite both, and in how many of them one note does. */
+    near: { places: number; same_note: number; ids: number[] };
   })[];
   reviewed: Reviewed;
 }
@@ -806,6 +846,25 @@ export interface Passage extends Omit<Evidence, 'event_id'> {
   event_id: number | null;
   section_name: string;
   cited: { author: string; title: string }[];
+  /** The page the user named, whole. These come first. */
+  indicated?: boolean;
+}
+
+/** Whose a claim is. An author or a work wins over the collection in focus. */
+export interface ClaimOf { author: string; work_id: number | null; page: string }
+export interface ClaimChoices { authors: string[]; works: { id: number; title: string; year: number; author: string }[]; problem: string }
+
+/** Where a citation leads in the work it cites. */
+export interface CitedPlace {
+  work_id: number;
+  /** The file `page_num` is of. */
+  document_id: number | null;
+  /** As the citation says it. */
+  page: string;
+  /** 0 when the Reader cannot go to it. */
+  page_num: number;
+  /** Why it cannot, or that it did, and whether the edition is another. */
+  remarks: string[];
 }
 
 export interface Answer {
@@ -814,6 +873,10 @@ export interface Answer {
   passages: Passage[];
   /** The name of the collection it was looked for in; empty for all the library. */
   collection?: string;
+  /** The author or the work it was looked for in, when one was chosen. */
+  only?: string;
+  /** Why a page that was named is not among the passages. */
+  remarks?: string[];
   /** Only in the answers of before, which also listed works without a passage. */
   works?: { work_id: number; title: string; year: number; excerpt: string }[];
 }
@@ -873,11 +936,25 @@ export interface Reading {
   missing: (Named & { id: number; path: string })[];
 }
 
+export interface AiModel {
+  name: string;
+  /** Whether it reads pictures. */
+  sees: boolean;
+}
+
 export interface Settings {
   /** Empty until the program is first opened. */
   language: Language | '';
+  /** The model of the texts: `none`, `ollama`, `claude`, `gemini` or `openai`. */
   llm_provider: string;
   llm_model: string;
+  /** That of the pictures: as above, or `same`. */
+  vision_provider: string;
+  vision_model: string;
+  /** Of these, of `deepl_key` and of `openalex_key`: sent when it is typed; what comes is only `1`, when there is one. */
+  claude_key: string;
+  gemini_key: string;
+  openai_key: string;
   ollama_base_url: string;
   /** `1` when Ollama is opened with the program. */
   ollama_start: string;
@@ -888,9 +965,8 @@ export interface Settings {
   translator_model: string;
   /** What it translates into; empty, the language of the interface. */
   translator_target: string;
-  /** Sent when it is typed; what comes is only `1`, when there is one. */
   deepl_key: string;
-  openalex_email: string;
+  openalex_key: string;
   zotero_dir: string;
   zotero_attachments: string;
   /** Where the notes of the works go, in a vault of Obsidian; empty when there is none. */
@@ -930,12 +1006,49 @@ export interface TextQualities {
   works: Record<number, TextQuality>;
   /** By their keys in Zotero, those the user asked about. */
   items: Record<string, TextQuality>;
+  by_page: Record<number, PagesOfWork>;
 }
+
+/** The comparing of all the pages of a work with their pictures. */
+export interface PageCheck {
+  state: 'waiting' | 'working' | 'done' | 'failed';
+  paused: boolean;
+  problem: string;
+  ended_at: string;
+  /** 0 until the file is opened. */
+  pages: number;
+  done: number;
+  seconds_left: number | null;
+  /** It waits for a text that is being done again. */
+  held: boolean;
+  bad: number;
+  fair: number;
+  /** Those that could not be compared. */
+  left_out: number;
+}
+
+/** `seem_bad`: by their words alone or, once compared, by their pictures. */
+export interface PagesOfWork { seem_bad: { page_num: number; printed_page: string }[]; check: PageCheck | null }
+
+export interface PageQuality {
+  page_num: number;
+  printed_page: string;
+  /** How much its text agrees with its picture, from 0 to 1. */
+  score: number | null;
+  /** There is no score. */
+  why: '' | 'digital' | 'few' | 'unsure' | 'failed';
+  checked: boolean;
+  seems_bad: boolean;
+}
+
+export interface PagesByQuality { title: string; document_id: number; pages: PageQuality[]; check: PageCheck | null }
 
 /** Parts of the words that match the pictures: in the pages measured, in those of notes among them, and in all, as the reader that writes nothing reads them. */
 interface Agreement { score: number | null; notes: number | null; all: number | null }
 
 interface TextCites { citations: number; sure: number; notes: number; called: number }
+
+export interface PageName { page_num: number; printed_page: string }
 
 /** The copy of a PDF with its text done again. */
 export interface RescanResult {
@@ -949,6 +1062,9 @@ export interface RescanResult {
   before: Agreement;
   after: Agreement;
   judge: 'model' | 'windows' | '';
+  /** Those whose new text came out worse, and that stayed as they were, and those that could not be done; not in a result of before this was looked at. */
+  worse?: PageName[];
+  left?: PageName[];
   marks: number;
   marks_placed: number;
   /** What the citation engine finds in the original and in the copy; none in a work that is only read. `missing` are the notes called nowhere, and the pages between which their numbers should be. */
@@ -994,18 +1110,28 @@ export interface TextCheck {
   document_id: number;
   result: RescanResult;
   pages: [num: number, printed: string, width: number, height: number][];
+  /** The pages whose text is new; the others have that of before. */
+  redone: number[];
   doubts: Doubt[];
   fixes: TextFix[];
   /** The pages in which the copy does not have yet what the user said. */
   behind: number;
+  /** Whether the PDF in Zotero is already one of these copies, and the pages in which it does not have yet what the user said. */
+  in_place: boolean;
+  unsent: number;
   marks: number;
 }
 
 /** After saying something of a page, or taking it back: all that was said of it, and of each of its doubts. */
-export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; doubts: Record<string, number | null> }
+export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; unsent: number; doubts: Record<string, number | null> }
 
 export interface TextWord { row: number; box: Box; text: string; note: number; changed: boolean; doubt: boolean; fix: number | null }
-export interface CheckedPage { page_num: number; words: TextWord[]; fixes: TextFix[] }
+export interface CheckedPage { page_num: number; /** Without this, its words are those of before, and are only seen. */ redone: boolean; words: TextWord[]; fixes: TextFix[] }
+
+/** What the Reader selects, in the copy. */
+export interface SelectedWords { redone: boolean; words: TextWord[] }
+/** `offered`: the text of the PDF can be corrected, or done again, as it was not born with it. `in_place`: the file is already a copy of ours. */
+export interface WaitingTexts { offered: boolean; in_place: boolean; waiting: TextFix[] }
 
 export interface TextMark {
   id: number;
@@ -1027,6 +1153,10 @@ export interface Rescan {
   state: 'waiting' | 'working' | 'ready' | 'refused' | 'failed';
   paused: boolean;
   problem: string;
+  /** Only some pages were asked for. */
+  chosen: boolean;
+  /** How many are done again in the copy that was accepted, which stays while others are asked for. */
+  copied: number;
   doing: '' | 'looking' | 'reading' | 'building' | 'checking' | 'counting';
   pages: number;
   done: number;
@@ -1035,6 +1165,8 @@ export interface Rescan {
   measured: boolean;
   /** How many things the user said of its words. */
   fixes: number;
+  /** The pages in which the copy that is in Zotero does not have them yet. */
+  unsent: number;
   /** The file is another one since the copy was made. */
   outdated: boolean;
   /** The file in the library is this copy. */
@@ -1057,11 +1189,11 @@ export interface Exchange {
   done: { at: string; size: number; kept: boolean } | null;
 }
 /** What there is to know before the last click. With `blocks`, it cannot be done. */
-export interface ExchangeLook { back: boolean; title: string; file: string; size: number; new_size: number; blocks: { id: string; message: string }[]; warnings: { id: string; message: string }[] }
+export interface ExchangeLook { back: boolean; /** The PDF in Zotero is already a copy of ours. */ again: boolean; title: string; file: string; size: number; new_size: number; blocks: { id: string; message: string }[]; warnings: { id: string; message: string }[] }
 export interface Originals {
   folder: string;
   size: number;
-  /** `needed`: without it, the exchange cannot be undone. `work_id` is null when the work is not here any more. */
+  /** `needed`: without it, the exchange cannot be undone, nor the text corrected. `work_id` is null when the work is not here any more. */
   items: { id: number; title: string; work_id: number | null; at: string; size: number; needed: boolean; busy: boolean }[];
 }
 
@@ -1077,10 +1209,20 @@ export interface RescanOffer {
   windows: boolean;
   /** Empty when there is none that reads pictures. */
   model: string;
+  /** Who gets the pictures of the pages; empty when the model is on this computer. */
+  service: string;
   pages: number;
   size: number;
-  seconds: number;
-  seconds_with_model: number;
+  /** How long each page takes. */
+  page_seconds: number;
+  page_seconds_with_model: number;
+  /** And, whatever is read, the comparing of the whole copy with the original. */
+  rest_seconds: number;
+  /** The pages that seem bad, those that the copy has already, and those that were asked for and could not be done yet. */
+  bad: number[];
+  done: number[];
+  asked: number[];
+  printed: Record<number, string>;
 }
 
 export interface ObsidianMark {
@@ -1316,6 +1458,22 @@ export interface CrossReadings {
   reviewed: Reviewed;
 }
 
+/** Who, or what, is cited in the same notes. `cited` has only those of the pairs that came. */
+export interface CitedTogether {
+  /** How many works have citations, how many of them have a pair, how many pairs there are, and how many are in two works or more. */
+  read: number;
+  joining: number;
+  total: number;
+  shared: number;
+  /** An author has no title. `works` are those of other authors that cite it, alone or not. */
+  cited: { key: string; author: string; title: string; year: number; works: number }[];
+  /** `a` and `b` are positions in `cited`; `citing`, the ids of the works; `places`, in how many notes or pages. */
+  pairs: { a: number; b: number; citing: number[]; places: number; ids: number[] }[];
+  /** `person` is the name to show of an author who signed it with another. */
+  works: (MapWork & { person?: string })[];
+  reviewed: Reviewed;
+}
+
 export type ThemesBy = 'author' | 'work' | 'primary';
 
 /** Whom each code cites. */
@@ -1353,6 +1511,35 @@ export interface SourcesMap {
   tree: SourceNode[];
   works: MapWork[];
   total: number;
+}
+
+/** A row counts also what is in those inside it, which come after it with more `depth`; its key is that of the tree. */
+export interface SourceRow {
+  key: string;
+  label: string;
+  kind: string;
+  level: string;
+  depth: number;
+  works: number;
+  count: number;
+  /** `share` is of all the citations of primary sources of the column. */
+  cells: { column: number; ids: number[]; share: number }[];
+}
+export interface SourceMatrix {
+  reviewed: Reviewed;
+  works: MapWork[];
+  /** Of how many works with citations these are. */
+  read: number;
+  citations: number;
+  /** The citations in no row, as nothing in their references has a name. */
+  vague: number;
+  /** The collection whose parts are the columns; empty for the first ones. */
+  level: string;
+  columns: (WorkGroup & { count: number })[];
+  /** How many sources there are, without those inside others, and how many at least two works cite. */
+  total: number;
+  shared: number;
+  rows: SourceRow[];
 }
 
 /** A work that others cite, whether or not it is in the library. */
@@ -1435,7 +1622,36 @@ export interface Dissertation {
   is_example: boolean;
   /** Where the example is, or empty. */
   example: string;
+  /** A folder that is gone, whose snapshots (`count`) and goals may be of this dissertation. */
+  left: { folder: string; count: number; goals: number } | null;
 }
+export type GoalState = 'todo' | 'done' | 'dropped';
+/** A paragraph of the text, or a heading, by its beginning. */
+export interface GoalParagraph { chapter: string; at: number; section: string; heading: boolean; excerpt: string }
+/**
+ * Where a goal is now. `like`: its beginning was written again, and this is the one that has most of it. `lost`: there is none, and `excerpt` is what there
+ * was. `unread` and `off`: its file cannot be read now, or is not among the chapters. `before` is the beginning when the user tied it.
+ */
+export interface GoalPlace extends GoalParagraph { how: 'here' | 'like' | 'lost' | 'unread' | 'off'; before: string; maybe: GoalParagraph[] }
+/** Something to do in the dissertation. Without a chapter it is of all of it or, if `missing` says why, of one that is not seen. */
+export interface Goal {
+  id: number;
+  title: string;
+  note: string;
+  state: GoalState;
+  chapter: string;
+  chapter_name: string;
+  missing: '' | 'lost' | 'unread' | 'off';
+  place: GoalPlace | null;
+  code: { key: string; path: string; gone: boolean } | null;
+  hypothesis: { id: number; title: string; gone: boolean } | null;
+  created_at: string;
+  updated_at: string;
+  /** When it was done or set aside. */
+  closed_at: string;
+}
+/** What the user says of a goal: only what is here changes. */
+export interface GoalSaid { title?: string; note?: string; state?: GoalState; chapter?: string; place?: { chapter: string; at: number; text: string } | null; code?: string; hypothesis_id?: number | null }
 export type Told = '' | 'role' | 'after' | 'dates';
 export interface NamedPerson {
   key: string;
@@ -1453,10 +1669,74 @@ export interface NamedPerson {
   told_at: number;
   told: Told;
   returns: { at: number; words: number }[];
+  /** How many times they are in the notes and citations of each chapter: `counts` and `total` are only of the text. */
+  apart: Record<string, number>;
+  /** Where the text says another time who they are, and where it had said it before, `words` ago. */
+  again: { at: number; first: number; words: number }[];
+  /** That this is no problem, as the user said it, or empty. */
+  twice: string;
+  /** Only when a snapshot was asked for; null for who nobody looked for then. */
+  before?: Before | null;
 }
-export interface People { chapters: Chapter[]; people: NamedPerson[]; added: string[]; far: number }
+/** `cited` are the authors who are only in notes and citations: with no count, no first time and no introduction. */
+export interface People { chapters: Chapter[]; people: NamedPerson[]; cited: NamedPerson[]; added: string[]; far: number; against?: Against }
+/** How much there was of each thing on a day: see services/snapshots.py. */
+export interface Snapshot { id: number; at: string; made_by: 'user' | 'program'; label: string; words: number }
+/** What a snapshot had of a row: by the chapters of now, and in all those of then. */
+export interface Before { counts: Record<string, number>; total: number }
+export interface Against {
+  id: number;
+  /** The words each chapter had; null when it is new. */
+  chapters: Record<string, number | null>;
+  words: number;
+  /** The chapters of then that are not here. */
+  gone: { name: string; words: number }[];
+  /** Those whose file cannot be read now, left out of both sides. */
+  unread: string[];
+  /** People who were in the text, and are not. */
+  lost: { key: string; name: string; before: Before }[];
+}
+/** `apart` is empty in the text, which comes first: the places that `told_at`, `returns` and `again` speak of. */
+export interface PersonPlace extends ChapterPlace { told: Told; apart: '' | 'note' | 'citation' }
 export interface ChapterPlace { chapter: string; section: string; note: number; before: string; hit: string; after: string }
-export interface ChapterWords { chapters: Chapter[]; rows: { id: number; name: string; variants: string[]; counts: Record<string, number> }[] }
+export interface ChapterWords {
+  chapters: Chapter[];
+  /** `sought`: how it was looked for in the snapshot, when that was in other ways. */
+  rows: { id: number; name: string; variants: string[]; counts: Record<string, number>; before?: Before | null; sought?: string[] }[];
+  against?: Against;
+}
+/** Somebody, a work or a source in the same paragraphs as a word: how many they share, in `counts` by chapter and in `shared`, and in how many they are, with it or not. */
+export interface Bearer {
+  key: string;
+  kind: 'person' | 'work' | 'source';
+  name: string;
+  author: string;
+  year: number;
+  /** The kind of a source, when its name does not say it. */
+  detail: string;
+  counts: Record<string, number>;
+  shared: number;
+  all: Record<string, number>;
+  total: number;
+}
+export interface Through {
+  /** With the word, and by chapter. `of` are all those of the dissertation. */
+  paragraphs: number;
+  counts: Record<string, number>;
+  of: number;
+  /** Times the word is in a heading, which is no paragraph. */
+  outside: number;
+  /** Paragraphs with nobody, and those with a source that has no name. */
+  alone: number;
+  nameless: number;
+  /** Paragraphs there must be for somebody to be the main one. */
+  least: number;
+  /** `without` are the chapters that have the word and not them with it; `neither`, those that have none of the two. */
+  main: { key: string; tied: string[]; without: string[]; neither: string[] } | null;
+  rows: Bearer[];
+}
+export interface MarkedText { text: string; mark: '' | 'word' | 'who' }
+export interface SharedParagraph { chapter: string; section: string; pieces: MarkedText[]; notes: { note: number; pieces: MarkedText[] }[] }
 export interface SupportWork {
   key: string;
   author: string;
@@ -1483,6 +1763,68 @@ export interface Support {
   options: { key: string; name: string }[];
   zotero: boolean;
   lean: number;
+}
+/** Where something is in a chapter, with the page cited in the file of the work: 0 when it is not known. */
+export interface BalancePlace extends ChapterPlace { work_id: number | null; page_num: number }
+/** Of a chapter, or of a section of it. `cited` has the keys of `SupportWork`. */
+export interface BalanceRow {
+  name: string;
+  /** Of the text, without headings and notes, as `quoted`. */
+  words: number;
+  citations: number;
+  /** How many of the citations are of sources. */
+  sources: number;
+  cited: { key: string; citations: number; source: boolean }[];
+  /** Each work once, in the year of the edition cited. */
+  decades: { decade: number; works: { key: string; year: number }[] }[];
+  /** 0 when no work has a year. */
+  median: number;
+  dated: number;
+  undated: string[];
+  quoted: number;
+  passages: number;
+  blocks: number;
+}
+export interface BalanceSection extends BalanceRow {
+  /** More of it than the limit is direct quotation. */
+  much: boolean;
+  quotes: (BalancePlace & { words: number; is_block: boolean })[];
+  runs: { author: string; places: BalancePlace[] }[];
+}
+export interface BalanceChapter extends BalanceRow { key: string; sections: BalanceSection[] }
+/** With the limits: `lean` citations to have a percentage, `much` per cent, `row` citations of an author, and the words of a passage and of a block. */
+export interface Balance { chapters: BalanceChapter[]; lean: number; much: number; row: number; short: number; short_block: number }
+/** The citations of a source in a work of the library. */
+export interface CitedBy { id: number; ids: number[] }
+interface NamedSource { key: string; label: string; kind: string; level: string }
+/** A name of the library that may be the same source: `inside` what it is, when not at the top, and whether it was cited as a book is. */
+export interface AlikeSource extends NamedSource { inside: string; as_book: boolean; cited_by: CitedBy[] }
+export interface OwnSource extends NamedSource { count: number; counts: Record<string, number>; places: ChapterPlace[]; alike: AlikeSource[] }
+export interface SharedSource extends OwnSource {
+  /** Its key in the tree of the library. */
+  tree: string;
+  cited_by: CitedBy[];
+  /** The funds, series, boxes and years that the dissertation cites in it; `at` are the `places` of each. */
+  inside: { label: string; level: string; depth: number; at: number[]; cited_by: CitedBy[] }[];
+  /** The deepest level that some work has too. With no labels, they only have the name in common. */
+  meets: { labels: string[]; level: string; works: number };
+}
+/** `may_be` are the names in the dissertation that are like this one. */
+export interface OtherSource extends NamedSource { count: number; cited_by: CitedBy[]; may_be: string[] }
+export interface SourceSides {
+  chapters: Chapter[];
+  /** Those that cite sources, of the `read` that have citations. */
+  works: MapWork[];
+  read: number;
+  /** Of sources, in the dissertation, also the `nameless`, which are in no part. */
+  citations: number;
+  nameless: ChapterPlace[];
+  own: OwnSource[];
+  both: SharedSource[];
+  others: OtherSource[];
+  /** Of `others`, also those that did not come. */
+  total: number;
+  reviewed: Reviewed;
 }
 export interface UnusedCodes { total: number; used: number; works: (MapWork & { used: number[]; left: number[]; cited: number })[] }
 

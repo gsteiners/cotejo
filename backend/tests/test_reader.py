@@ -18,7 +18,7 @@ from tests.test_api import client
 
 
 def saved(content: bytes, suffix: str) -> Path:
-    file = Path(tempfile.mkdtemp()) / f"livro{suffix}"
+    file = Path(tempfile.mkdtemp(dir=db.DATA_DIR)) / f"livro{suffix}"
     file.write_bytes(content)
     return file
 

@@ -32,6 +32,7 @@ INVISIBLE = {"\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"}
 MAX_WIDTH = 3200  # pixels
 LARGE = 4_000_000  # points of an image: a smaller one takes no time to read
 SCANNED = 0.6  # of a page covered by images
+BLANK = 40  # of 255, between the paper and the darkest of what is on it: in empty pages of real scans it is up to 13, and in one with a few lines over 100
 LOOK_SECONDS = 240  # for a whole book: some have pictures of 100 megapixels
 DIGIT_FONTS = ("times.ttf", "georgia.ttf", "GARA.TTF", "cambria.ttc", "pala.ttf", "CENTURY.TTF", "CENSCBK.TTF", "BASKVILL.TTF", "sylfaen.ttf")
 
@@ -177,6 +178,18 @@ def is_scanned(file: Path, num: int) -> bool:
     """Whether a page is a picture: its images, together, cover most of it."""
     with _open(file) as doc, _lock:
         return covered_by_images(doc[num - 1]) > SCANNED
+
+
+def is_blank(file: Path, num: int) -> bool:
+    """Whether nothing is printed in a page: its darkest points are almost as light as the paper, as the other side seen through it. The edges, often dark, do not count."""
+    with _open(file) as doc, _lock:
+        page = doc[num - 1]
+        zoom = 800 / page.rect.width
+        _lighten(doc, page, zoom)
+        picture = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), alpha=False, annots=False)
+        points = np.frombuffer(picture.samples, np.uint8).reshape(picture.h, picture.stride)[:, :picture.w * 3].reshape(picture.h, picture.w, 3).max(axis=2)
+        inside = points[picture.h // 16:-(picture.h // 16), picture.w // 12:-(picture.w // 12)]
+        return float(np.median(inside) - np.percentile(inside, 0.5)) < BLANK
 
 
 def picture_to_read(file: Path, num: int, width: int = 2000) -> Tuple[bytes, int]:

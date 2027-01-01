@@ -8,7 +8,7 @@ A finding is **Important** when the change can do one of these:
 
 - **Lose or corrupt what is in `data/`**: the database, `pdfs/`, `backups/`, or what the user corrected.
 - **Write where it must not**: in Zotero, but through `zotero_write.py` on the user's action; in the Obsidian vault, outside the marks, crops and boards that are ours; in Koofr, without the user's click; in the chapters of the dissertation, ever.
-- **Let something out**: the key of DeepL in an answer, a log or an address; a new request to the outside; something loaded from another site, against the CSP `'self'`; a way around the guard of `security.py`.
+- **Let something out**: a key (of DeepL or of a paid model) in an answer, a log or an address; a new request to the outside; something loaded from another site, against the CSP `'self'`; a way around the guard of `security.py`.
 - **Break a rule that the code does not enforce**:
   - `MIGRATIONS` edited or reordered, and not only appended to;
   - `works` or `citation_events` changed without `rebuild_fts` or the FTS rows;

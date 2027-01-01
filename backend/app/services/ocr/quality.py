@@ -13,7 +13,7 @@ said by `state_of` when it is asked for, and not stored. The limits come from th
 mistakes in every page 88%, one with good text and bad notes 93% and 79%, and all the others over 94%, with notes over 92%.
 
 Everything is done by one thread, in the background: first the files the user asked for (`_ask`), then, if the setting `text_quality` is on, the main PDF of each work,
-after the reading queue is empty. Without Tesseract nothing happens, and `progress` says why.
+after the reading queue is empty. Without Tesseract nothing happens, and `progress` says why. When it ends, `pagewise.py` looks for the bad pages of each book.
 """
 
 import json
@@ -115,16 +115,28 @@ def reading_in(texts: Sequence[str], language: str, tool: tesseract.Tool) -> Tup
     return language, sorted(wanted & tool.languages, key=lambda c: c != tesseract.CODES.get(language)) or sorted(tool.languages)[:1]
 
 
-def _look(file: Path, tool: tesseract.Tool, codes: Sequence[str], text: str, num: int, for_notes: bool, apart: Apart) -> Optional[Tuple[int, float, bool, int, int]]:
-    """A page read again from its picture, and compared. None when it says nothing."""
+class Compared(NamedTuple):
+    score: Optional[float] = None  # None when it says nothing, and `why`: `digital` (it is no picture), `few` (words), `unsure` (nor could Tesseract read it) or `failed`
+    ours: int = 0  # words
+    theirs: int = 0
+    why: str = ""
+
+
+def compare(file: Path, tool: tesseract.Tool, codes: Sequence[str], text: str, num: int, apart: Apart) -> Compared:
+    """A page read again from its picture, and compared."""
     if not apart(pdf.is_scanned, file, num):
-        return None
+        return Compared(why="digital")
     picture, dpi = apart(pdf.picture_to_read, file, num)
     seen = tesseract.read(tool, picture, codes, dpi)
     ours, theirs = words_of(text), words_of(_written(seen))
-    if len(theirs) < FEW or median(w.sure for w in seen) < UNSURE:
-        return None
-    return (num, round(agreement(ours, theirs), 3), for_notes, len(ours), len(theirs))
+    why = "few" if len(theirs) < FEW else "unsure" if median(w.sure for w in seen) < UNSURE else ""
+    return Compared(None if why else round(agreement(ours, theirs), 3), len(ours), len(theirs), why)
+
+
+def _look(file: Path, tool: tesseract.Tool, codes: Sequence[str], text: str, num: int, for_notes: bool, apart: Apart) -> Optional[Tuple[int, float, bool, int, int]]:
+    """The same, as it is kept. None when it says nothing."""
+    c = compare(file, tool, codes, text, num, apart)
+    return None if c.score is None else (num, c.score, for_notes, c.ours, c.theirs)
 
 
 def measure(file: Path, tool: tesseract.Tool, language: str = "", apart: Apart = _here) -> Measured:
@@ -299,6 +311,10 @@ def _next() -> Optional[Tuple[Job, tesseract.Tool]]:
         if _measuring:
             return _measuring, tool
         _close_pool()
+        from app.services.ocr import pagewise  # which imports this module
+
+        if not _stopping.is_set():
+            pagewise.start()  # before this one ends, or the page would see that nothing is running and stop asking
         _thread = None
         return None
 

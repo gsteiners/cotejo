@@ -4,10 +4,13 @@ It is the only place where the program writes among the files of Zotero, and onl
 went through all the checks (`doubts.up_to_date`), with the original kept in `data/originais`. The name of the file and its attachment stay the same. What is
 inside the folder of Zotero (`storage:`) is left alone, as Zotero synchronises those files itself.
 
+The user may go on correcting the copy and put it there again, as many times as they want. Each time is an exchange of its own, a row that begins with the copy of
+before in its place (`from_sha256`), but the original is always the first (`old_sha256`): it is kept once, no copy of between is, and it is what comes back.
+
 Each step is noted in `pdf_exchanges` before it begins, and the note is in the disk by then (`_noting`):
 
   preparing       the copy gets what the user said of its words
-  keeping         the original is copied to `data/originais`, and that copy is compared with it
+  keeping         the original is copied to `data/originais`, and that copy is compared with it; if it is there since an earlier exchange, it is only compared
   placing         the new PDF is copied to the folder of the original, with another name, and compared
   replacing       it takes the place of the original, in one operation
   reading         the work is read again; what the user did goes to the new text (`carry.py`)
@@ -38,14 +41,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, List, Optional, Sequence, Set
 
-from app.db import DATA_DIR, db_session, insert_row
+from app.db import db_session, insert_row
 from app.services import documents, highlights, tablet, tablet_requests, zotero, zotero_write
 from app.services.ingestor import parse_document
 from app.services.llm_provider import get_settings
-from app.services.ocr import doubts, queue
+from app.services.ocr import doubts, fixes, originals as kept_ones, queue
+from app.services.ocr.originals import ORIGINALS
 
 log = logging.getLogger(__name__)
-ORIGINALS = DATA_DIR / "originais"
 REPLACE_SECONDS = 5  # a file is often open for a moment, by this program or by an antivirus
 
 BEFORE = ("preparing", "keeping", "placing", "back_placing")  # nothing changed in the file yet
@@ -57,8 +60,7 @@ CHANGED_BACK = "O arquivo no Zotero mudou depois da troca e não é mais o que o
 INTERRUPTED = "O programa foi fechado no meio, antes de mudar o arquivo do Zotero. Nada mudou."
 AWAY = "O programa parou no meio e agora não encontra o arquivo do Zotero. Se ele fica em outro disco, ligue-o e tente de novo."
 STRANGE = "O programa parou no meio, e o arquivo que está no Zotero não é nem o original nem o novo. Não mexi nele. O original continua guardado, nas Configurações."
-LATER = "Depois de atualizar o texto dos destaques, você mudou outra coisa neles. Desfaça essa mudança no Leitor antes de desfazer a troca."
-TEXTS_LEFT = "O original voltou, mas o texto dos destaques não pôde voltar junto. Atualize-o no Leitor."
+NOTHING_NEW = "O PDF do Zotero já tem todas as suas correções."
 CLOSE_TAB = "Se este PDF estiver aberto no Zotero, feche a aba antes. Uma aba antiga continuaria a criar destaques com o texto antigo."
 
 Row = Dict[str, Any]
@@ -152,12 +154,18 @@ def _lacking(needs: Sequence[tuple[Path, int]]) -> int:
     return next((size + queue.ROOM for folder, size in disks.values() if _free(folder) < size + queue.ROOM), 0)
 
 
+def _is_only_text(q: sqlite3.Row) -> bool:
+    """Whether what waits for Zotero in a highlight is a new text and nothing else."""
+    base, mine = json.loads(q["base_json"]), json.loads(q["mine_json"])
+    return bool(base and mine) and highlights.same({**mine, "text": base["text"], "sort_index": base["sort_index"]}, base)
+
+
 def _waiting(conn: sqlite3.Connection, doc: sqlite3.Row, sparing: Set[str] = frozenset()) -> List[Said]:
-    """What is not finished with the work. `sparing` are highlights whose change in the queue is one that the return takes back."""
+    """What is not finished with the work. `sparing` are highlights whose text the return takes back: if that is all that waits in one, it does not count."""
     found: List[Said] = []
     queued = [
-        q for q in conn.execute("SELECT zotero_key, theirs_json FROM highlight_queue WHERE attachment_key IN (SELECT zotero_key FROM documents WHERE work_id = ? AND zotero_key != '')", (doc["work_id"],))
-        if q["theirs_json"] or q["zotero_key"] not in sparing
+        q for q in conn.execute("SELECT * FROM highlight_queue WHERE attachment_key IN (SELECT zotero_key FROM documents WHERE work_id = ? AND zotero_key != '')", (doc["work_id"],))
+        if q["theirs_json"] or q["zotero_key"] not in sparing or not _is_only_text(q)
     ]
     if any(q["theirs_json"] for q in queued):
         found.append({"id": "clash", "message": "Há destaques desta obra que mudaram aqui e no Zotero. Escolha antes qual versão fica."})
@@ -178,11 +186,6 @@ def _texts(conn: sqlite3.Connection, work_id: int, last_edit: int) -> List[sqlit
     return conn.execute("SELECT id, changes_json FROM highlight_edits WHERE work_id = ? AND action = 'text' AND undone = 0 AND id > ? ORDER BY id DESC", (work_id, last_edit)).fetchall()
 
 
-def _changed_since(conn: sqlite3.Connection, work_id: int, texts: Sequence[sqlite3.Row]) -> bool:
-    """Whether a change of another kind came after one of them, so that it cannot be undone alone."""
-    return bool(texts) and bool(conn.execute("SELECT 1 FROM highlight_edits WHERE work_id = ? AND action != 'text' AND undone = 0 AND id > ?", (work_id, texts[-1]["id"])).fetchone())
-
-
 def _keys(texts: Sequence[sqlite3.Row]) -> Set[str]:
     return {key for t in texts for key in json.loads(t["changes_json"])}
 
@@ -196,9 +199,9 @@ def _warnings(conn: sqlite3.Connection, doc: sqlite3.Row) -> List[Said]:
     return found
 
 
-def _last_done(conn: sqlite3.Connection, doc: sqlite3.Row) -> Optional[sqlite3.Row]:
-    """The exchange in force: that of the file which was read, or the latest."""
-    return conn.execute("SELECT * FROM pdf_exchanges WHERE attachment_key = ? AND state = 'done' ORDER BY new_sha256 = ? DESC, id DESC LIMIT 1", (doc["zotero_key"], doc["sha256"])).fetchone()
+def _last_done(conn: sqlite3.Connection, doc: sqlite3.Row, digest: str) -> Optional[sqlite3.Row]:
+    """The exchange in force: the one that put there the file that is there, or the latest."""
+    return conn.execute("SELECT * FROM pdf_exchanges WHERE attachment_key = ? AND state = 'done' ORDER BY new_sha256 = ? DESC, id DESC LIMIT 1", (doc["zotero_key"], digest)).fetchone()
 
 
 def _find(conn: sqlite3.Connection, work_id: int) -> sqlite3.Row:
@@ -223,7 +226,7 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
     where = zotero.folders(get_settings(conn))
     file = documents.resolve_document(conn, doc)
     file = file and file.resolve()
-    old_size, new_size, needs, done = file.stat().st_size if file else 0, 0, [], None
+    old_size, new_size, needs = file.stat().st_size if file else 0, 0, []
     if doc["source"] != "zotero":
         block("scope", "Este PDF não veio do Zotero. A troca é só para arquivos vinculados do Zotero.")
     elif _is_stored(where, doc, file):
@@ -231,8 +234,9 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
     elif not file:
         block("missing", "O arquivo não está no caminho indicado.")
     texts: List[sqlite3.Row] = []
+    digest = _digest(file) if file else ""
+    done = _last_done(conn, doc, digest)
     if back:
-        done = _last_done(conn, doc)
         if not done:
             raise ValueError("Não há troca para desfazer nesta obra.")
         kept, new_size = ORIGINALS / done["kept"], done["old_size"]
@@ -241,19 +245,23 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
             block("original", "O original desta troca foi apagado.")
         elif _digest(kept) != done["old_sha256"]:
             block("original", "O original guardado não está mais na pasta dos originais, ou mudou.")
-        if file and _digest(file) not in ("", done["new_sha256"]):
+        if digest not in ("", done["new_sha256"]):
             block("changed", CHANGED_BACK)
-        if _changed_since(conn, work_id, texts):
-            block("later", LATER)
         needs = [(file.parent, new_size)] if file else []
     elif not blocks:
         try:
             job, folder = queue.ready(conn, work_id)
             new_size = (folder / "copia.pdf").stat().st_size
-            needs = [(ORIGINALS.parent, old_size), (file.parent, new_size)]
-            if (digest := _digest(file)) not in ("", job["sha256"]):
-                last = _last_done(conn, doc)
-                block("changed", doubts.IN_PLACE if last and (last["old_sha256"], last["new_sha256"]) == (job["sha256"], digest) else doubts.OUTDATED)
+            done = done if done and digest and (done["old_sha256"], done["new_sha256"]) == (job["sha256"], digest) else None
+            needs = [(file.parent, new_size)] if done else [(ORIGINALS.parent, old_size), (file.parent, new_size)]
+            if done:
+                kept = kept_ones.kept(conn, doc["zotero_key"], job["sha256"])
+                if not kept or _digest(kept) != job["sha256"]:
+                    block("original", doubts.NO_ORIGINAL)
+                elif not queue.unsent(conn, doc["zotero_key"], job, fixes.of_document(conn, doc["id"])):
+                    block("same", NOTHING_NEW)
+            elif digest not in ("", job["sha256"]):
+                block("changed", doubts.OUTDATED)
         except ValueError as e:
             block("copy", str(e))
     if doc["source"] == "zotero":
@@ -261,7 +269,7 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
     if file and not any(b["id"] in ("scope", "storage") for b in blocks):
         if not os.access(file, os.W_OK):
             block("in_use", "O arquivo está marcado como só de leitura. Tire essa marca nas propriedades dele.")
-        elif _in_use(file) or not _digest(file):
+        elif _in_use(file) or not digest:
             block("in_use", IN_USE)
         if lacking := _lacking(needs):
             block("room", f"Falta espaço no disco: a troca precisa de {lacking // 1024**2} MB livres.")
@@ -272,12 +280,12 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
 
 
 def check(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
-    """What the user sees before the last click."""
+    """What the user sees before the last click. `again`: the file that is there is already a copy of ours."""
     if _unfinished(conn, _find(conn, work_id)["zotero_key"]):
         raise ValueError("A troca desta obra ainda não terminou.")
     look = _look(conn, work_id, back)
     return {
-        "back": back, "title": look["doc"]["title"], "file": look["file"].name if look["file"] else Path(look["doc"]["path"]).name, "size": look["size"], "new_size": look["new_size"],
+        "back": back, "again": bool(look["done"]) and not back, "title": look["doc"]["title"], "file": look["file"].name if look["file"] else Path(look["doc"]["path"]).name, "size": look["size"], "new_size": look["new_size"],
         "blocks": look["blocks"], "warnings": look["warnings"],
     }
 
@@ -329,13 +337,16 @@ def _go(x: sqlite3.Row) -> None:
         job, _ = queue.ready(conn, doc["work_id"])
         if (job["document_id"], job["sha256"]) != (doc["id"], x["old_sha256"]):
             raise ValueError(doubts.OUTDATED)
-    copy, target = doubts.up_to_date(doc["work_id"]), Path(x["target"])
-    new, size = documents.sha256(copy), copy.stat().st_size
+    copy, target, again = doubts.up_to_date(doc["work_id"]), Path(x["target"]), x["from_sha256"] != x["old_sha256"]
+    with fixes.writing:  # what is noted of the copy is of this one
+        new, size, written = documents.sha256(copy), copy.stat().st_size, queue.sent(copy.parent, job)
 
-    kept = f"{x['attachment_key']}-{x['old_sha256'][:16]} {target.stem[:60].strip()}.pdf"
-    _note(x["id"], state="keeping", new_sha256=new, new_size=size, kept=kept)
+    kept = x["kept"] or f"{x['attachment_key']}-{x['old_sha256'][:16]} {target.stem[:60].strip()}.pdf"
+    _note(x["id"], state="keeping", new_sha256=new, new_size=size, written_json=written, kept=kept)
     ORIGINALS.mkdir(parents=True, exist_ok=True)
     if not (ORIGINALS / kept).is_file() or documents.sha256(ORIGINALS / kept) != x["old_sha256"]:  # it may be there since another exchange
+        if again:  # what is in the library is a copy, and never to be taken for the original
+            raise ValueError(doubts.NO_ORIGINAL)
         part = _part(kept)
         _copy(target, part, x["old_sha256"], target.stat().st_mtime_ns)
         os.replace(part, ORIGINALS / kept)
@@ -345,12 +356,12 @@ def _go(x: sqlite3.Row) -> None:
     _copy(copy, beside, new)
 
     with highlights.mirror_lock:  # no synchronising in the middle
-        if documents.sha256(target) != x["old_sha256"]:  # here, as the lock may take long to come
+        if documents.sha256(target) != x["from_sha256"]:  # here, as the lock may take long to come
             raise ValueError(doubts.OUTDATED)
         with _noting() as conn:
             conn.execute("BEGIN IMMEDIATE")
             _ready_for_it(conn, x)
-            _set(conn, x["id"], state="replacing", last_edit=conn.execute("SELECT COALESCE(MAX(id), 0) FROM highlight_edits").fetchone()[0])
+            _set(conn, x["id"], state="replacing", last_edit=x["last_edit"] if again else conn.execute("SELECT COALESCE(MAX(id), 0) FROM highlight_edits").fetchone()[0])
         _swap(beside, target)
         _note(x["id"], state="reading")
     _read(x["id"])
@@ -384,20 +395,10 @@ def _go_back(x: sqlite3.Row) -> None:
             _ready_for_it(conn, x, _keys(_texts(conn, work_id, x["last_edit"])))
             _set(conn, x["id"], state="back_replacing")
         with _noting() as conn:  # if the file cannot be replaced, the texts stay as they are too
-            _undo_texts(conn, work_id, x["last_edit"])
+            highlights.take_back_texts(conn, work_id, x["last_edit"])
             _swap(beside, target)
             _set(conn, x["id"], state="back_reading")
     _read(x["id"])
-
-
-def _undo_texts(conn: sqlite3.Connection, work_id: int, last_edit: int) -> None:
-    if not conn.in_transaction:
-        conn.execute("BEGIN IMMEDIATE")
-    texts = _texts(conn, work_id, last_edit)
-    if _changed_since(conn, work_id, texts):
-        raise ValueError(LATER)
-    for t in texts:
-        highlights.undo(conn, t["id"])
 
 
 def _read(exchange_id: int) -> None:
@@ -419,7 +420,10 @@ def _read(exchange_id: int) -> None:
             with db_session() as conn:
                 conn.execute("UPDATE documents SET status = 'error', error = ? WHERE id = ?", (problem, doc["id"]))
     _tidy(x)
-    _note(exchange_id, state="undone" if x["state"].startswith("back") else "done", problem=problem, ended_at=_moment())
+    with _noting() as conn:
+        _set(conn, exchange_id, state="undone" if x["state"].startswith("back") else "done", problem=problem, ended_at=_moment())
+        if x["state"].startswith("back"):  # with the original, none of the copies that were there is in force
+            conn.execute("UPDATE pdf_exchanges SET state = 'undone' WHERE attachment_key = ? AND old_sha256 = ? AND state = 'done'", (x["attachment_key"], x["old_sha256"]))
     zotero_write.start_sending()
 
 
@@ -462,20 +466,12 @@ def _decide(exchange_id: int, problem: str) -> bool:
     if there == (x["old_sha256"] if back else x["new_sha256"]):
         with highlights.mirror_lock, _noting() as conn:
             doc = _doc(conn, x["attachment_key"])
-            left = ""
             if x["state"] == "back_replacing" and doc:
-                conn.execute("BEGIN IMMEDIATE")
-                conn.execute("SAVEPOINT texts")
-                try:
-                    _undo_texts(conn, doc["work_id"], x["last_edit"])
-                except ValueError:  # only if the user did something else meanwhile
-                    conn.execute("ROLLBACK TO texts")
-                    left = TEXTS_LEFT
-                conn.execute("RELEASE texts")
+                highlights.take_back_texts(conn, doc["work_id"], x["last_edit"])
             _marks_status(conn, x["attachment_key"], "reading", ["read", "pending", "error"])
-            _set(conn, x["id"], state="back_reading" if back else "reading", problem=left)
+            _set(conn, x["id"], state="back_reading" if back else "reading", problem="")
         return True
-    if there == (x["new_sha256"] if back else x["old_sha256"]):
+    if there == (x["new_sha256"] if back else x["from_sha256"]):
         _withdraw(x, problem)
         return False
     _tidy(x)
@@ -559,8 +555,12 @@ def start(work_id: int, back: bool) -> None:
             else:
                 conn.execute("DELETE FROM pdf_exchanges WHERE attachment_key = ? AND state = 'cancelled' AND kept = ''", (doc["zotero_key"],))
                 job, _ = queue.ready(conn, work_id)
+                last = look["done"]
+                if last:  # those that were not made only say what this one is to say
+                    conn.execute("DELETE FROM pdf_exchanges WHERE attachment_key = ? AND state = 'cancelled' AND kept = ?", (doc["zotero_key"], last["kept"]))
                 exchange_id = insert_row(conn, "pdf_exchanges", {
-                    "attachment_key": doc["zotero_key"], "title": doc["title"], "state": "preparing", "target": target, "old_sha256": job["sha256"], "old_size": look["size"], "at": _moment(),
+                    "attachment_key": doc["zotero_key"], "title": doc["title"], "state": "preparing", "target": target, "old_sha256": job["sha256"], "at": _moment(),
+                    **({"from_sha256": last["new_sha256"], **{k: last[k] for k in ("old_size", "kept", "last_edit")}} if last else {"from_sha256": job["sha256"], "old_size": look["size"]}),
                 })
         _launch([exchange_id])
 
@@ -586,7 +586,7 @@ def of_works(conn: sqlite3.Connection) -> Dict[int, Row]:
 
 
 def originals(conn: sqlite3.Connection) -> Row:
-    """Those that are kept, the newest first. `needed`: without it, the exchange cannot be undone."""
+    """Those that are kept, the newest first. `needed`: without it, the exchange cannot be undone, nor the text corrected any more."""
     rows: Dict[str, sqlite3.Row] = {}
     for x in conn.execute(
         """SELECT x.*, d.work_id FROM pdf_exchanges x LEFT JOIN documents d ON d.zotero_key = x.attachment_key AND d.source = 'zotero' WHERE x.kept != '' ORDER BY x.state IN ('undone', 'cancelled') DESC, x.id"""

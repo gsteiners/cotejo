@@ -9,7 +9,7 @@ description: Check a change to Cotejo by running the real program on isolated da
 
 ## 1. Isolated data
 
-A variable left out means the user's real data, Zotero, Koofr, DeepL or vault. So all of them go in the same command that starts the server, every time.
+A variable left out means the user's real data, Zotero, Koofr, DeepL, paid models, OpenAlex or vault. So all of them go in the same command that starts the server, every time.
 
 - **Clean clone (cloud):** there is no `data/`. An empty folder is enough: the program makes the database. Put in it what the change needs, through the API or as the tests do (`backend/tests/files.py` makes PDFs and EPUBs).
 - **On the user's computer:** the same empty folder, if it serves. If the change needs real works, copy `data/` to a temporary folder, without `backups/` and `ocr/`, which are large, and with `pdfs/` only if files are to be opened. Only read `data/`. The files that come from Zotero are not in it, and are read where they are.
@@ -30,11 +30,12 @@ Run it in the background, with the folder of step 1 in the place of `$try`:
 ```bash
 cd backend && COTEJO_DATA_DIR="$try/data" COTEJO_DB_PATH="$try/data/meu_acervo.db" \
   COTEJO_ZOTERO_URL=http://127.0.0.1:9 COTEJO_KOOFR_URL=http://127.0.0.1:9 COTEJO_DEEPL_URL=http://127.0.0.1:9 \
+  COTEJO_AI_URL=http://127.0.0.1:9 COTEJO_OPENALEX_URL=http://127.0.0.1:9 \
   COTEJO_OBSIDIAN_DIR="$try/vault" COTEJO_TESSERACT=none \
   uv run python -m uvicorn app.main:app --host 127.0.0.1 --port 8123
 ```
 
-Nothing listens at port 9, so whatever asks Zotero, Koofr or DeepL fails, as it should. To try one of them, start a small server of your own on this computer that answers in its place, as the tests do; never the port 23119. In a copied database the settings are the user's: turn off there what is not being tried, as the AI (`ai_review`, `ollama_start`).
+Nothing listens at port 9, so whatever asks Zotero, Koofr, DeepL, a paid model or OpenAlex fails, as it should. To try one of them, start a small server of your own on this computer that answers in its place, as the tests do; never the port 23119. In a copied database the settings are the user's: turn off there what is not being tried, as the AI (`ai_review`, `ollama_start`).
 
 ```bash
 curl -sS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8123/api/bootstrap | head -c 600

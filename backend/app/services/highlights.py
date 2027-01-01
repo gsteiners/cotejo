@@ -620,6 +620,43 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
     return _result(conn, edit["work_id"], list(changes))
 
 
+def take_back_texts(conn: sqlite3.Connection, work_id: int, since: int) -> None:
+    """
+    Undoes every update of texts made after that change, as the file they came from is going away. Unlike `undo`, it asks for no order: only the text
+    goes back, and what the user did later to the same highlights stays. One that has another passage by now, or was joined, keeps its text. The changes
+    that came later and are still in force are told of the old text too, or undoing one of them would bring the new one again.
+    """
+    from app.services import checking  # which imports this module
+
+    _begin(conn)
+    passage = UNITS["passage"]
+    told: Dict[str, Tuple[State, State]] = {}
+    for edit in conn.execute("SELECT id, changes_json FROM highlight_edits WHERE work_id = ? AND action = 'text' AND undone = 0 AND id > ? ORDER BY id DESC", (work_id, since)).fetchall():
+        changes = json.loads(edit["changes_json"])
+        for later in conn.execute("SELECT id, changes_json FROM highlight_edits WHERE work_id = ? AND action != 'review' AND undone = 0 AND id > ?", (work_id, edit["id"])).fetchall():
+            known, moved = json.loads(later["changes_json"]), False
+            for key in changes.keys() & known.keys():
+                for side in ("before", "after"):
+                    if known[key][side] and _equal(known[key][side], changes[key]["after"], passage):
+                        known[key][side].update({c: changes[key]["before"][c] for c in passage})
+                        moved = True
+            if moved:
+                conn.execute("UPDATE highlight_edits SET changes_json = ? WHERE id = ?", (json.dumps(known, ensure_ascii=False), later["id"]))
+        for key, c in changes.items():
+            row = conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (key,)).fetchone()
+            if not row or not _equal(state_of(row), c["after"], passage):
+                continue
+            now = state_of(row)
+            back = {**now, **{column: c["before"][column] for column in passage}}
+            _put(conn, key, c["attachment"], back)
+            told[key] = (told[key][0] if key in told else now), back
+            conn.execute("DELETE FROM highlight_texts WHERE zotero_key = ?", (key,))
+            if (noted := c.get("noted")) and noted["said"] == back["text"]:
+                insert_row(conn, "highlight_texts", {"zotero_key": key, **{k: noted[k] for k in ("said", "file_text", "edited")}})
+        conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit["id"],))
+    checking.follow_texts(conn, work_id, told)
+
+
 def of_work(conn: sqlite3.Connection, work_id: int, keys: Optional[Sequence[str]] = None) -> List[Dict[str, Any]]:
     """The highlights in every file of a work, or some of them, in reading order. `review` says where each stands for who goes over the old ones."""
     before = reviewing.limit(conn)

@@ -44,7 +44,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
   noteTools: NoteTools;
   /** Shows the note in the second view, and the page being read stays. */
   onNoteBeside: (n: Note) => void;
-  /** The same with the cited work, when there is a file of it to read. */
+  /** The same with the cited work, at the page this citation says, when there is a file of it to read. */
   onWorkBeside?: () => void;
   /** Absent when its file is not of Zotero, as the links of a card go by it. */
   onCopyCard?: () => void;
@@ -130,7 +130,7 @@ export function CitationPanel({ work, citation: c, note, citations, position, mo
           {onCopyCard && <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Para colar no Excalidraw, com links para voltar ao trecho (tecla Q)`} disabled={busy} onClick={onCopyCard} />}
           <IconLink picture="map" name={tr`Ver no mapa`} hint={tr`Quem mais cita esta obra`} href={href('mapas', 'foco', { c: c.id })} />
           {c.cited_work_id && <IconLink picture="book" name={tr`Ver a obra citada`} hint={tr`Na Biblioteca`} href={href('biblioteca', c.cited_work_id)} />}
-          {onWorkBeside && <IconButton picture="beside" name={tr`Abrir obra na divisão`} hint={tr`Abre a obra citada em uma segunda vista, sem sair desta página`} disabled={busy} onClick={onWorkBeside} />}
+          {onWorkBeside && <IconButton picture="beside" name={tr`Abrir obra na divisão`} hint={tr`Abre a obra citada em uma segunda vista, na página que esta citação indica`} disabled={busy} onClick={onWorkBeside} />}
           {file?.zotero_key && <IconLink picture="zotero" name={tr`Abrir no Zotero`} href={zoteroLink(file, file.format === 'pdf' ? { page: c.page_num } : {})} />}
         </div>
         {(c.section_name || c.explanation) && <p className="text-xs text-muted">{(c.explanation.includes(c.section_name) ? [c.explanation] : [c.section_name, c.explanation]).filter(Boolean).join(' · ')}</p>}

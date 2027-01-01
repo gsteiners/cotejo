@@ -1,13 +1,14 @@
 """Historiographical currents ("schools" in the database): a tree of named groups of authors.
 
-An author with a work here is a member by id (`school_members`), and one who is only cited, by name (`school_names`). Who cites
-them is in `crossing.py`.
+An author with a work here is a member by id (`school_members`), and one who is only cited, by name (`school_names`). Somebody with
+many names (`same_people.py`) is one member, whichever of them is there. Who cites them is in `crossing.py`.
 """
 
 import sqlite3
 from collections import defaultdict
 from typing import Any, Dict, List, Optional, Set
 
+from app.services import same_people
 from app.services.ingestor import slugify
 from app.services.names import name_tokens, same_person, strip_accents
 
@@ -46,7 +47,29 @@ def members(conn: sqlite3.Connection, school_id: int) -> List[Dict[str, Any]]:
             SELECT NULL, sn.name, s.id, s.name FROM school_names sn JOIN schools s ON s.id = sn.school_id WHERE sn.school_id IN ({_marks(ids)})""",
         ids + ids,
     )
-    return sorted((dict(r) for r in rows), key=lambda m: strip_accents(m["name"]).lower())
+    people = same_people.People(conn)
+    found: Dict[Any, Dict[str, Any]] = {}
+    for r in rows:
+        who = people.of(r["id"], r["name"])
+        member = dict(r) if who is None else {**dict(r), "id": who.id, "name": who.name}
+        found.setdefault((r["school_id"], who or (r["id"], r["name"])), member)
+    return sorted(found.values(), key=lambda m: strip_accents(m["name"]).lower())
+
+
+def works(conn: sqlite3.Connection) -> Dict[int, Set[int]]:
+    """The works here of the members of each current, without those of the currents inside it."""
+    found: Dict[int, Set[int]] = defaultdict(set)
+    for school_id, work in conn.execute("SELECT sm.school_id, wa.work_id FROM school_members sm JOIN work_authors wa ON wa.thinker_id = sm.thinker_id"):
+        found[school_id].add(work)
+    people = same_people.People(conn)
+    if people.persons:  # the works under the other names, also of who is there only by name
+        wrote: Dict[int, Set[int]] = defaultdict(set)
+        for thinker_id, work in conn.execute("SELECT thinker_id, work_id FROM work_authors WHERE thinker_id IS NOT NULL"):
+            wrote[thinker_id].add(work)
+        for school_id, thinker_id, name in conn.execute("SELECT school_id, thinker_id, '' FROM school_members UNION ALL SELECT school_id, NULL, name FROM school_names"):
+            if who := people.of(thinker_id, name):
+                found[school_id].update(*(wrote[i] for i in who.ids))
+    return found
 
 
 def key_of(member: Dict[str, Any]) -> str:
@@ -95,6 +118,9 @@ def update(conn: sqlite3.Connection, school_id: int, changes: Dict[str, Any]) ->
 def add(conn: sqlite3.Connection, school_id: int, name: str) -> None:
     """Puts an author in a current: the one here with this name or, when there is none, the name."""
     name = name.strip()
+    who = same_people.People(conn).named(name)
+    if who and any(m["school_id"] == school_id and m["name"] == who.name for m in members(conn, school_id)):
+        return  # under another name
     here = [r["id"] for r in conn.execute("SELECT id, name FROM thinkers") if r["name"].lower() == name.lower() or same_person(r["name"], name)]
     if len(here) == 1:
         conn.execute("INSERT OR IGNORE INTO school_members (school_id, thinker_id) VALUES (?, ?)", (school_id, here[0]))
@@ -103,5 +129,12 @@ def add(conn: sqlite3.Connection, school_id: int, name: str) -> None:
 
 
 def remove(conn: sqlite3.Connection, school_id: int, name: str) -> None:
+    """Takes an author off a current, under every name of theirs."""
+    people = same_people.People(conn)
+    if who := people.named(name):
+        conn.executemany("DELETE FROM school_members WHERE school_id = ? AND thinker_id = ?", [(school_id, i) for i in who.ids])
+        there = [r["name"] for r in conn.execute("SELECT name FROM school_names WHERE school_id = ?", (school_id,))]
+        conn.executemany("DELETE FROM school_names WHERE school_id = ? AND name = ?", [(school_id, n) for n in there if people.named(n) is who])
+        return
     conn.execute("DELETE FROM school_members WHERE school_id = ? AND thinker_id IN (SELECT id FROM thinkers WHERE name = ?)", (school_id, name))
     conn.execute("DELETE FROM school_names WHERE school_id = ? AND name = ?", (school_id, name))

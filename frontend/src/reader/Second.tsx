@@ -21,6 +21,8 @@ export interface Opened {
   target: Target | null;
   /** The note it was opened for, marked in the text. */
   note: Note | null;
+  /** What to tell of the place it was opened at. */
+  remarks?: string[];
 }
 
 /** What is selected in the Reader, for the second view of the same file: it shows it too, and a click there chooses as in the first. */
@@ -48,7 +50,8 @@ export function Second({ opened, version, look, showHighlights, chosen, onClose 
   /** A note only looked at here, over the one that is selected. */
   const [note, setNote] = useState(opened.note);
   const [page, setPage] = useState(1);
-  useEffect(() => { setTarget(opened.target); setNote(opened.note); }, [opened]);
+  const [told, setTold] = useState(false);
+  useEffect(() => { setTarget(opened.target); setNote(opened.note); setTold(false); }, [opened]);
   useEffect(() => { if (chosen?.note) setNote(null); }, [chosen?.note]);
   const zoom = useZoom(doc?.format === 'pdf', '.divisao');
 
@@ -95,6 +98,12 @@ export function Second({ opened, version, look, showHighlights, chosen, onClose 
         </span>
         <CloseButton name={tr`Fechar a divisão`} onClick={onClose} />
       </div>
+      {!told && !!opened.remarks?.length && (
+        <div className="flex items-start gap-1.5 px-2 py-1 border-b border-line text-xs">
+          <p role="status" className="flex-1">{opened.remarks.join(' ')}</p>
+          <CloseButton name={tr`Fechar o aviso`} onClick={() => setTold(true)} />
+        </div>
+      )}
       {doc ? (
         <DocumentView key={doc.id} quiet={chosen ? 'choosing' : 'looking'} doc={doc} version={version} look={look} citations={chosen?.citations ?? []} isDoubtful={chosen?.isDoubtful ?? never} selected={chosen?.selected ?? null}
           note={looked ?? chosen?.note ?? null} passage={looked && chosen?.noteHeld ? null : chosen?.passage ?? null} noteHeld={!looked && chosen?.noteHeld} marked={chosen?.marked ?? null} pale={chosen?.pale} crop={chosen?.crop} onReshape={chosen?.onReshape}

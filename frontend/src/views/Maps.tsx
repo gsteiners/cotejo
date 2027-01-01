@@ -1,23 +1,25 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { AreaNav, Groups } from '../components/AreaNav';
 import { Currents } from '../components/Currents';
-import { Ledger } from '../components/Ledger';
+import { Ledger, saysBack } from '../components/Ledger';
 import { MemoBox } from '../components/MemoBox';
 import { PolarUniverseChart } from '../components/PolarUniverseChart';
+import { isWhole, SamePersonButton } from '../components/SamePerson';
 import { SharedUniverseChart } from '../components/SharedUniverseChart';
 import { tr, trn } from '../lang';
 import { Ages } from '../maps/Ages';
 import { Apud } from '../maps/Apud';
 import { BookMap } from '../maps/BookMap';
+import { CitedTogether } from '../maps/CitedTogether';
 import { CodeMatrix } from '../maps/CodeMatrix';
 import { CodesTogether } from '../maps/CodesTogether';
 import { CrossReadings } from '../maps/CrossReadings';
 import { CurrentsCrossed } from '../maps/CurrentsCrossed';
 import { Focus } from '../maps/Focus';
 import { Network } from '../maps/Network';
-import { Checked, CITATION_PARAMS, CitationFilters, citationParams, CODE_PARAMS, CollectionFilter, Filters, isLimited, nothingWith, scopeKey, useCitationLimit, useCollection } from '../maps/shared';
+import { Checked, CITATION_PARAMS, CitationFilters, citationParams, CODE_PARAMS, CollectionFilter, Filters, isLimited, nothingWith, scopeKey, useCitationLimit, useCollection, useEscape, whoIs } from '../maps/shared';
 import { Sources } from '../maps/Sources';
 import { Themes } from '../maps/Themes';
 import { Vocabulary } from '../maps/Vocabulary';
@@ -27,7 +29,7 @@ import { SaveHtml } from '../saved/SaveHtml';
 import { DEPTHS, Scope, UniverseNode } from '../types';
 import { Empty, Loading, Stance, useData } from '../ui';
 
-const LIBRARY = { rede: tr`Rede do acervo`, tempo: tr`Linha do tempo`, leituras: tr`Leituras cruzadas`, fontes: tr`Fontes primárias`, apud: tr`Citações apud`, vocabulario: tr`Vocabulário e lugares` };
+const LIBRARY = { rede: tr`Rede do acervo`, tempo: tr`Linha do tempo`, leituras: tr`Leituras cruzadas`, fontes: tr`Fontes primárias`, cocitados: tr`Citados juntos`, apud: tr`Citações apud`, vocabulario: tr`Vocabulário e lugares` };
 const CODES = { temas: tr`Temas e citações`, matriz: tr`Códigos por obra`, juntos: tr`Códigos juntos` };
 const BOOK = { livro: tr`Mapa do livro`, foco: tr`Citação em foco` };
 const AUTHORS = { citados: tr`Quem cita quem`, comparar: tr`Comparar dois`, correntes: tr`Correntes`, cruzar: tr`Cruzar correntes` };
@@ -43,6 +45,8 @@ const CODED = [...FILTERED.filter((m) => m !== WORDS), 'livro', 'citados', 'comp
 /** Those with a filter by collection, which also goes along. */
 const COLLECTED = [...FILTERED, 'citados', 'comparar'];
 type Person = { thinker_id: number | null; name: string };
+/** A panel with the passages of an author about somebody. There are two, one on each side, for who is cited by both of those compared. */
+type Panel = { source: number; target: Person; back: number | null; side?: 'left' | 'right' };
 
 /** The filters that only those over many works have. */
 const LIMITS = ['corrente', 'de', 'ate'];
@@ -52,7 +56,7 @@ const LIMITS_KEY = 'cotejo.mapas.filtros';
 const KEPT: Record<string, string[]> = { citados: ['a'], comparar: ['a'], livro: ['obra'], foco: ['obra'] };
 
 export function Maps() {
-  const { counts } = useShared();
+  const { counts, people } = useShared();
   const { id, params } = useRoute();
   const map = GROUPS.some(([, maps]) => id in maps) ? id : 'rede';
   // What is stored is always what the last map with these filters showed: taking one off there forgets it, and an address wins.
@@ -69,7 +73,7 @@ export function Maps() {
     <div className="p-4 max-w-[1800px] mx-auto">
       <AreaNav area="mapas" label={tr`Mapas`} groups={GROUPS} current={map} params={kept} action={(counts.citations > 0 || TABLES.includes(map) || map === WORDS) && map !== 'correntes' && <SaveHtml map={map} title={Object.assign({}, ...GROUPS.map(([, maps]) => maps))[map]} />} />
       {(TABLES.includes(map) || map === WORDS || (FILTERED.includes(map) && counts.citations > 0)) && <div className="mb-4"><Filters citations={!TABLES.includes(map) && map !== WORDS} /></div>}
-      {map === 'correntes' ? <Currents /> : TABLES.includes(map) || map === WORDS || counts.citations ? <OneMap map={map} />
+      {map === 'correntes' ? <Currents /> : TABLES.includes(map) || map === WORDS || counts.citations ? <OneMap key={map in AUTHORS ? '' : people} map={map} />
         : <Empty title={tr`Ainda não há citações para mapear`}>{tr`Importe o PDF de uma obra com notas ou referências e os mapas aparecem aqui.`}</Empty>}
     </div>
   );
@@ -78,30 +82,33 @@ export function Maps() {
 /** A map without what is around it, which is also what a page taken away has (`saved/`). */
 export const OneMap = ({ map }: { map: string }) => (
   map === 'matriz' ? <CodeMatrix /> : map === 'juntos' ? <CodesTogether /> : map === WORDS ? <Vocabulary />
-    : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
+    : map === 'rede' ? <Network /> : map === 'tempo' ? <Ages /> : map === 'leituras' ? <CrossReadings /> : map === 'fontes' ? <Sources /> : map === 'cocitados' ? <CitedTogether /> : map === 'apud' ? <Apud /> : map === 'temas' ? <Themes /> : map === 'cruzar' ? <CurrentsCrossed />
       : map === 'livro' ? <BookMap /> : map === 'foco' ? <Focus /> : <OfAuthors map={map} />
 );
 
 /** The two authors of the address or, for one that it does not say, who cites most. */
-export function authorsOf(citing: { id: number }[], params: URLSearchParams): [a?: number, b?: number] {
-  const a = Number(params.get('a')) || citing[0]?.id;
-  return [a, Number(params.get('b')) || citing.find((x) => x.id !== a)?.id];
+export function authorsOf(citing: { id: number; ids?: number[] }[], params: URLSearchParams): [a?: number, b?: number] {
+  const asked = (key: string) => { const id = Number(params.get(key)); return whoIs(citing, id)?.id ?? id; };
+  const a = asked('a') || citing[0]?.id;
+  return [a, asked('b') || citing.find((x) => x.id !== a)?.id];
 }
 
 /** The maps that start from an author, whatever the work. */
 function OfAuthors({ map }: { map: string }) {
-  const { authors, counts } = useShared();
+  const { authors, counts, people } = useShared();
   const { params } = useRoute();
   const collection = useCollection();
-  const { data: citing, error } = useData(() => api.citingAuthors({ collection }), [collection, counts.citations]);
+  const { data: citing, error } = useData(() => api.citingAuthors({ collection }), [collection, counts.citations, people]);
   const limit: Scope = { ...useCitationLimit(), collection };
-  const [ledger, setLedger] = useState<{ source: number; target: Person } | null>(null);
+  const [panels, setPanels] = useState<Panel[]>([]);
+  useEscape(() => setPanels([]));
+  useEffect(() => setPanels([]), [people]); // whose it is may have another name now, or be another
 
   if (!citing) return <Loading error={error} />;
   const [a, b] = authorsOf(citing, params);
   const picker = (label: string, value: number, key: 'a' | 'b') => (
     <select className="input" aria-label={label} value={value} onChange={(e) => go('mapas', map, { a, b, colecao: params.get('colecao'), ...citationParams(limit), [key]: e.target.value })}>
-      {!citing.some((x) => x.id === value) && <option value={value}>{authors.find((x) => x.id === value)?.name ?? tr`Autor`} (0)</option>}
+      {!citing.some((x) => x.id === value) && <option value={value}>{whoIs(authors, value)?.name ?? tr`Autor`} (0)</option>}
       {citing.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.cites})</option>)}
     </select>
   );
@@ -122,16 +129,21 @@ function OfAuthors({ map }: { map: string }) {
         <CitationFilters />
       </div>
       {map === 'comparar' ? (
-        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setLedger({ source: side === 'a' ? a : b, target })} />
+        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setPanels(side === 'both'
+          ? [{ source: a, target, back: null, side: 'left' }, { source: b, target, back: null, side: 'right' }]
+          : [{ source: side === 'a' ? a : b, target, back: null }])} />
           : <Empty title={tr`É preciso um segundo autor`}>{collection ? tr`Só um autor desta coleção tem citações lidas.` : tr`Importe outra obra com citações para comparar.`}</Empty>
-      ) : <One key={a} id={a} limit={limit} selected={ledger?.target ?? null} onSelect={(target) => setLedger({ source: a, target })} />}
-      {ledger && <Ledger sourceId={ledger.source} target={ledger.target} limit={limit} onClose={() => setLedger(null)} />}
+      ) : <One key={a} id={a} limit={limit} selected={panels[0]?.target ?? null} onSelect={(target, back) => setPanels([{ source: a, target, back: back ?? null }])} />}
+      {panels.map((panel) => (
+        <Ledger key={`${panel.side}|${panel.target.name}|${panel.back}`} sourceId={panel.source} target={panel.target} back={panel.back} side={panel.side} limit={limit}
+          onTurn={(back) => setPanels(panels.map((p) => (p === panel ? { ...p, back } : p)))} onClose={() => setPanels(panels.filter((p) => p !== panel))} />
+      ))}
     </>
   );
 }
 
-function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; selected: Person | null; onSelect: (p: Person) => void }) {
-  const { data, error, reload } = useData(() => api.universe(id, limit), [id, scopeKey(limit)]);
+function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; selected: Person | null; onSelect: (p: Person, back?: number) => void }) {
+  const { data, error, reload } = useData(() => api.universe(id, limit), [id, scopeKey(limit), useShared().people]);
   if (!data) return <Loading error={error} />;
   if (!data.summary.texts_held && limit.collection) return <Empty title={tr`Nenhuma obra nesta coleção`}>{tr`${data.thinker.name} não tem obras na coleção escolhida acima. Escolha outro autor ou outra coleção.`}</Empty>;
   if (!data.nodes.length && isLimited(limit)) return <Empty title={nothingWith(limit)}>{tr`Nas obras deste autor, nenhuma citação de outro autor passa pelos filtros escolhidos acima.`}{limit.code && <> {tr`Mude a escolha, ou veja`} <a className="link" href={href('mapas', 'temas', { ...citationParams(limit), colecao: WHOLE })}>{tr`quem é citado com ${limit.code.length > 1 ? tr`estes códigos` : tr`este código`} em todo o acervo`}</a>.</>}</Empty>;
@@ -139,32 +151,41 @@ function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; sele
     <div className="with-panel grid xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
       <div>
         <PolarUniverseChart author={data.thinker.name} texts={data.summary.texts_held} total={data.summary.total_persons} nodes={data.nodes}
-          selectedKey={data.nodes.find((n) => n.name === selected?.name)?.key} onSelect={onSelect} />
+          selectedKey={data.nodes.find((n) => n.name === selected?.name)?.key} onSelect={(n) => onSelect(n)} />
         <Checked of={{ citations: data.summary.total_events, checked: data.summary.checked_events }} />
         {/* What the model writes is about the whole map. */}
         {!isLimited(limit) && <MemoBox memo={data.essay} request={{ kind: 'universe_essay', source_thinker_id: id }} onSaved={reload} />}
       </div>
-      <NodeTable nodes={data.nodes} onSelect={onSelect} />
+      <NodeTable author={data.thinker.name} nodes={data.nodes} first={data.summary.shown_persons} onSelect={onSelect} />
     </div>
   );
 }
 
-function NodeTable({ nodes, onSelect }: { nodes: UniverseNode[]; onSelect: (n: UniverseNode) => void }) {
+function NodeTable({ author, nodes, first, onSelect }: { author: string; nodes: UniverseNode[]; first: number; onSelect: (n: UniverseNode, back?: number) => void }) {
   return (
     <div className="card max-h-[80vh] overflow-y-auto">
       <table className="w-full text-xs">
-        <thead className="sticky top-0 bg-card text-muted text-left">
+        <thead className="sticky top-0 z-10 bg-card text-muted text-left">
 <tr><th className="p-2 font-normal">{tr`Autor`}</th><th className="p-2 font-normal text-right">{tr`Citações`}</th></tr>
         </thead>
         <tbody>
-          {nodes.map((n) => (
-            <tr key={n.key} className="border-t border-line hover:bg-raised">
+          {nodes.map((n, i) => (
+            <Fragment key={n.key}>
+            {i === first && <tr className="border-t border-line"><td colSpan={2} className="p-2 text-muted">{tr`Depois dos ${first} principais, só quem tem obra lida no acervo:`}</td></tr>}
+            <tr className="group border-t border-line hover:bg-raised">
               <td className="p-2">
-                <button className="link" onClick={() => onSelect(n)}>{n.name}</button>
+                <span className="flex items-start gap-1">
+                  <button className="link text-left flex-1" onClick={() => onSelect(n)}>{n.name}</button>
+                  {isWhole(n.name) && <SamePersonButton name={n.name} className="saved:hidden -my-1 border-transparent bg-transparent opacity-40 group-hover:opacity-100 focus-visible:opacity-100" />}
+                </span>
+                {n.also && <div className="text-muted">{tr`também como ${n.also.join(', ')}`}</div>}
                 <div className="flex gap-3 text-muted mt-0.5">{DEPTHS[n.deepest_engagement]?.label}<Stance value={n.dominant_stance} /></div>
+                {/* Nothing for who has no work read: whether they cite back is not known. */}
+                {n.back && <button className="link text-left mt-0.5" onClick={() => onSelect(n, n.back!.thinker_id)}>{saysBack(n.back, author)}</button>}
               </td>
               <td className="p-2 text-right tabular-nums">{n.events}</td>
             </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -172,8 +193,8 @@ function NodeTable({ nodes, onSelect }: { nodes: UniverseNode[]; onSelect: (n: U
   );
 }
 
-function Compare({ a, b, limit, onSelect }: { a: number; b: number; limit: Scope; onSelect: (side: 'a' | 'b', p: Person) => void }) {
-  const { data, error, reload } = useData(() => api.shared(a, b, limit), [a, b, scopeKey(limit)]);
+function Compare({ a, b, limit, onSelect }: { a: number; b: number; limit: Scope; onSelect: (side: 'a' | 'b' | 'both', p: Person) => void }) {
+  const { data, error, reload } = useData(() => api.shared(a, b, limit), [a, b, scopeKey(limit), useShared().people]);
   if (a === b) return <Empty title={tr`Escolha dois autores diferentes`} />;
   if (!data) return <Loading error={error} />;
   const absent = limit.collection ? [[data.thinker_a, data.summary_a] as const, [data.thinker_b, data.summary_b] as const].filter(([, s]) => !s.texts_held).map(([t]) => t.name) : [];
