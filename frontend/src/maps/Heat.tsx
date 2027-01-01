@@ -43,7 +43,7 @@ export function useChosen() {
   return { cell: kind === 'c' ? { column, row } : null, row: kind === 'l' ? row : null, column: kind === 'o' ? column : null, choose };
 }
 
-export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head[]; columns: Head[]; cells: Map<string, Map<string, Cell>>; hint: ReactNode; total: string; action?: ReactNode }) {
+export function Heat({ rows, columns, cells, hint, total, action, wide }: { rows: Head[]; columns: Head[]; cells: Map<string, Map<string, Cell>>; hint: ReactNode; total: string; action?: ReactNode; /** The cells have more than a number, as `3 → 13`. */ wide?: boolean }) {
   const { chosen, choose } = useMap();
   const [over, setOver] = useState<{ row: string; column: string } | null>(null);
   const pick = useRef(choose);
@@ -67,7 +67,7 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
           {r.open && r.opened == null && <button className="text-muted hover:text-strong px-1" aria-label={tr`Abrir ${r.name}`} title={tr`Ver os códigos que estão dentro dele`} onClick={r.open}>▾</button>}
         </span>
       </th>
-      <td className="text-right tabular-nums px-1.5 text-muted">{r.total}</td>
+      <td className="text-right tabular-nums px-1.5 text-muted whitespace-nowrap">{r.total}</td>
       {columns.map((c) => {
         const cell = cells.get(r.key)?.get(c.key);
         if (!cell) return <td key={c.key} className="w-10 min-w-10 h-7 bg-page rounded-sm" />;
@@ -75,14 +75,14 @@ export function Heat({ rows, columns, cells, hint, total, action }: { rows: Head
         const id = `c\n${c.key}\n${r.key}`;
         return (
           <td key={c.key} className="p-0 h-7">
-            <button className="w-10 h-full min-h-7 rounded-sm tabular-nums" data-row={r.key} data-column={c.key} aria-label={cell.says} aria-pressed={chosen === id}
+            <button className={`${wide ? 'min-w-10 w-full px-1 whitespace-nowrap' : 'w-10'} h-full min-h-7 rounded-sm tabular-nums`} data-row={r.key} data-column={c.key} aria-label={cell.says} aria-pressed={chosen === id}
               style={{ background: fill, color: cell.value == null ? 'var(--color-muted)' : inkOn(fill), border: cell.value == null ? '1px dashed var(--color-line)' : undefined, outline: chosen === id ? '2px solid var(--color-strong)' : undefined }}
               onClick={() => pick.current(id)}>{cell.text}</button>
           </td>
         );
       })}
     </tr>
-  )), [rows, columns, cells, chosen, color]);
+  )), [rows, columns, cells, chosen, color, wide]);
   return (
     <div className="card overflow-hidden min-w-0">
       <Hint action={action}>{said ? <span className="text-ink">{said}</span> : hint}</Hint>

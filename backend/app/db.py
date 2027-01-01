@@ -78,7 +78,7 @@ CREATE TABLE IF NOT EXISTS school_members (
     PRIMARY KEY (school_id, thinker_id)
 );
 
--- The names that are of one person are in `same_people`, which a migration makes.
+-- The names that are of one person are in `same_people`, and the counts of the dissertation on a day in `dissertation_snapshots`, which migrations make.
 -- Members of a current who are only cited: no work here is theirs, so they are not among the `thinkers`. `ingestor.ensure_thinker` moves them there when one arrives.
 CREATE TABLE IF NOT EXISTS school_names (
     school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -975,6 +975,21 @@ def _m23_same_people(conn: sqlite3.Connection) -> None:
     )
 
 
+def _m24_dissertation_snapshots(conn: sqlite3.Connection) -> None:
+    """How much there was of each thing in each chapter on a day: see services/snapshots.py. Only numbers and names, never the text."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS dissertation_snapshots (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               folder TEXT NOT NULL, -- of the dissertation, as `snapshots._folder` writes it
+               at TEXT NOT NULL, -- the day and hour of this computer, which a new name does not change
+               made_by TEXT NOT NULL, -- user | program: one of the user may also have no name
+               label TEXT NOT NULL DEFAULT '',
+               counts_json TEXT NOT NULL -- `snapshots.count`
+           )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_dissertation_snapshots ON dissertation_snapshots (folder, at)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -999,6 +1014,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m21_a_copy_after_another,
     _m22_some_pages_done_again,
     _m23_same_people,
+    _m24_dissertation_snapshots,
 ]
 
 

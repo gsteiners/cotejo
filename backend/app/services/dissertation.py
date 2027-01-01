@@ -7,6 +7,7 @@ of the people (`KEY` in `app_settings`). A file is read again only when it chang
   people.py  who is named in each chapter, and whether they were introduced
   support.py what each chapter rests on
   words      the user's words and places (`vocabulary.py`) in each chapter
+  snapshots.py  how much there was of each of these on a day, to compare
 
 The list of references may be in each chapter or in a file of its own: the entries of all the files are taken together.
 """
@@ -59,9 +60,9 @@ class Whole:
 
 
 def choices(conn: sqlite3.Connection) -> Dict[str, Any]:
-    """`off` are the files that are not chapters; `order`, how they were put. Of the people: `hidden`, `known` and `added`."""
+    """`off` are the files that are not chapters; `order`, how they were put. Of the people: `hidden`, `known` and `added`. `left` are the folders that were gone when another was chosen."""
     row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (KEY,)).fetchone()
-    return {"folder": "", "order": [], "off": [], "hidden": [], "known": [], "added": [], "divide": "", **(json.loads(row[0]) if row else {})}
+    return {"folder": "", "order": [], "off": [], "hidden": [], "known": [], "added": [], "divide": "", "left": [], **(json.loads(row[0]) if row else {})}
 
 
 def choose(conn: sqlite3.Connection, **change: Any) -> None:
@@ -77,6 +78,8 @@ def choose(conn: sqlite3.Connection, **change: Any) -> None:
         if now and Path(now) == EXAMPLE and folder != now:  # what was said of the people of the example is not about the dissertation
             change = {**change, "hidden": [], "known": [], "added": []}
         change = {**change, "folder": folder}
+        if now and folder != now and Path(now) != EXAMPLE and not Path(now).is_dir():  # it may be the same one in another place: see `snapshots.left`
+            change["left"] = [*(f for f in choices(conn)["left"] if f != now), now]
     conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES (?, ?)", (KEY, json.dumps({**choices(conn), **change}, ensure_ascii=False)))
 
 
@@ -241,16 +244,26 @@ def _hits(chapter: Chapter, patterns: Sequence[vocabulary.Pattern], notes: bool)
     return found
 
 
-def words(conn: sqlite3.Connection, kind: vocabulary.Kind, notes: bool = False) -> Dict[str, Any]:
-    """Each entry of the vocabulary against the chapters."""
-    whole, _ = read(conn)
+def noted(chapter: Chapter) -> int:
+    """The words of the notes of a chapter."""
+    return sum(len(WORD_RE.findall(chapter.paragraphs[i].text)) for i in chapter.at if chapter.paragraphs[i].note)
+
+
+def entries(conn: sqlite3.Connection, whole: Whole, kind: vocabulary.Kind, notes: bool) -> List[Dict[str, Any]]:
+    """Each entry of the vocabulary, with how many times it is in each chapter that has it."""
     rows = []
     for entry in conn.execute("SELECT * FROM vocabulary WHERE kind = ? ORDER BY name COLLATE NOCASE", (kind,)).fetchall():
         patterns = [vocabulary._pattern(w) for w in vocabulary.ways_of(entry)]
         counts = {c.key: n for c in whole.chapters if (n := len(_hits(c, patterns, notes)))}
         rows.append({"id": entry["id"], "name": entry["name"], "variants": vocabulary.ways_of(entry), "counts": counts})
-    noted = {c.key: sum(len(WORD_RE.findall(c.paragraphs[i].text)) for i in c.at if c.paragraphs[i].note) if notes else 0 for c in whole.chapters}
-    return {"chapters": [{**c, "words": c["words"] + noted[c["key"]]} for c in of_chapters(whole)], "rows": rows}
+    return rows
+
+
+def words(conn: sqlite3.Connection, kind: vocabulary.Kind, notes: bool = False) -> Dict[str, Any]:
+    """The vocabulary against the chapters."""
+    whole, _ = read(conn)
+    more = {c.key: noted(c) if notes else 0 for c in whole.chapters}
+    return {"chapters": [{**c, "words": c["words"] + more[c["key"]]} for c in of_chapters(whole)], "rows": entries(conn, whole, kind, notes)}
 
 
 def word_places(conn: sqlite3.Connection, entry_id: int, chapter: str = "", notes: bool = False) -> List[Dict[str, Any]]:

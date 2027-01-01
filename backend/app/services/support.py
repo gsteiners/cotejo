@@ -6,11 +6,12 @@ nothing more than an author and a year (`n…`). Sources of archives and newspap
 what counts is the work that was read.
 """
 
+import hashlib
 import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Sequence, Set
+from typing import Any, Dict, List, Sequence, Set, Tuple
 
 from app.language import exact, say
 from app.services import coded, maps, primary_sources
@@ -25,28 +26,35 @@ from app.services.quotes import WORD_RE
 LEAN = 5  # citations a section must have for its weight on one work to say something
 ARCHIVES = "fontes"  # the group of what is cited straight from an archive or a newspaper
 OFFICIAL_RE = re.compile(r"(?:brasil|imperio do brasil|united states|estados unidos|u s|ministerio|secretaria|department|congresso|congress|camara|senado|senate)\b")
-NO_ARCHIVE = "Fonte sem arquivo"
+NO_ARCHIVE, OFFICIAL = "Fonte sem arquivo", "Documentos oficiais"
 OUTSIDE = "fora"  # and of the works that are not here, whose collection nobody knows
 
 
 def _of(shelf: _Shelf, use: Use, references: Sequence[Reference]) -> Dict[str, Any]:
-    """The work a citation is of."""
-    row = {"author": _named(use), "title": use.title, "year": use.year, "place": "missing", "work_id": None, "zotero_key": ""}
+    """The work a citation is of. That of a source is as it is stored, with the `kind` by which `_told` says it in the language of the user."""
+    row = {"author": _named(use), "title": use.title, "year": use.year, "place": "missing", "work_id": None, "zotero_key": "", "kind": ""}
     if use.primary:
         path = primary_sources.path_of("archive", _named(use), use.raw, use.year)
         name = primary_sources.institution(path) or _named(use) or NO_ARCHIVE
-        return {**row, "key": f"p{_plain(name)}", "title": exact(name) if name == NO_ARCHIVE else primary_sources.shown(path[0].label, name), "author": "", "year": 0, "place": "source"}
+        return {**row, "key": f"p{_plain(name)}", "title": name, "author": "", "year": 0, "place": "source", "kind": path[0].label}
     if known := shelf.of_use(use):
         author = known.authors[0] if known.authors else row["author"]
         if known.work_id:
             return {**row, "key": f"w{known.work_id}", "author": author, "title": known.title, "year": known.year, "place": "here", "work_id": known.work_id, "zotero_key": known.zotero_key}
         return {**row, "key": f"z{known.zotero_key}", "author": author, "title": known.title, "year": known.year, "place": "zotero", "zotero_key": known.zotero_key}
     if OFFICIAL_RE.match(_plain(_named(use))):
-        return {**row, "key": "poficial", "title": say("Documentos oficiais"), "author": "", "year": 0, "place": "source"}
+        return {**row, "key": "poficial", "title": OFFICIAL, "author": "", "year": 0, "place": "source"}
     if r := use.reference:
         c = r.citation if r.citation and r.citation.kind == "full" else None
         return {**row, "key": f"r{references.index(r)}", "author": "; ".join(c.authors) if c else row["author"], "title": c.title if c else r.text[:160], "year": r.year}
     return {**row, "key": f"n{_plain(_named(use))}|{_plain(use.title)[:60] or f'{use.year}{use.letter}'}"}
+
+
+def _told(row: Dict[str, Any]) -> Dict[str, Any]:
+    kind, title = row["kind"], row["title"]
+    if row["place"] == "source":
+        title = exact(title) if title in (NO_ARCHIVE, OFFICIAL) else primary_sources.shown(kind, title)
+    return {**{k: v for k, v in row.items() if k != "kind"}, "title": title}
 
 
 def _plain(text: str) -> str:
@@ -84,7 +92,7 @@ def support(conn: sqlite3.Connection) -> Dict[str, Any]:
         here: Dict[str, Counter] = defaultdict(Counter)
         for use in _read_uses(c):
             found = _of(shelf, use, whole.references)
-            row = rows.setdefault(found["key"], {**found, "counts": Counter(), "quotes": 0, "places": []})
+            row = rows.setdefault(found["key"], {**_told(found), "counts": Counter(), "quotes": 0, "places": []})
             row["counts"][c.key] += 1
             row["quotes"] += id(use) in quoted
             row["places"].append(_shown(c, use))
@@ -121,6 +129,25 @@ def support(conn: sqlite3.Connection) -> Dict[str, Any]:
         "chapters": of_chapters(whole), "works": sorted(rows.values(), key=lambda r: (-r["citations"], r["title"])), "sections": sections, "groups": listed_groups, "unused": unused,
         "divide": chosen, "options": options, "zotero": shelf.zotero is not None, "lean": LEAN,
     }
+
+
+def cited(conn: sqlite3.Connection, whole: Whole) -> Tuple[List[Dict[str, Any]], Dict[str, str]]:
+    """
+    How many times each chapter cites each work and source, in the words that are stored. And a mark of what each chapter cites, made only of what
+    is written in it: which work a citation is of depends also on what is here and on Zotero being open, and may change with the text being the same.
+    """
+    shelf = _Shelf(conn)
+    rows: Dict[str, Dict[str, Any]] = {}
+    marks: Dict[str, str] = {}
+    for c in whole.chapters:
+        written = []
+        for use in _read_uses(c):
+            found = _of(shelf, use, whole.references)
+            row = rows.setdefault(found["key"], {**{k: found[k] for k in ("author", "title", "year", "place", "work_id", "zotero_key")}, "counts": Counter()})
+            row["counts"][c.key] += 1
+            written.append(found["key"] if use.primary else f"{_named(use)}|{use.year}{use.letter}|{use.title}")
+        marks[c.key] = hashlib.sha1("\n".join(sorted(written)).encode()).hexdigest()[:12]
+    return [*rows.values()], marks
 
 
 def _sections(c: Chapter, here: Dict[str, Counter]) -> List[Dict[str, Any]]:

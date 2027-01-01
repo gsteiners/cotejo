@@ -1622,6 +1622,8 @@ export interface Dissertation {
   is_example: boolean;
   /** Where the example is, or empty. */
   example: string;
+  /** A folder that is gone, whose snapshots may be of this dissertation. */
+  left: { folder: string; count: number } | null;
 }
 export type Told = '' | 'role' | 'after' | 'dates';
 export interface NamedPerson {
@@ -1640,10 +1642,33 @@ export interface NamedPerson {
   told_at: number;
   told: Told;
   returns: { at: number; words: number }[];
+  /** Only when a snapshot was asked for; null for who nobody looked for then. */
+  before?: Before | null;
 }
-export interface People { chapters: Chapter[]; people: NamedPerson[]; added: string[]; far: number }
+export interface People { chapters: Chapter[]; people: NamedPerson[]; added: string[]; far: number; against?: Against }
+/** How much there was of each thing on a day: see services/snapshots.py. */
+export interface Snapshot { id: number; at: string; made_by: 'user' | 'program'; label: string; words: number }
+/** What a snapshot had of a row: by the chapters of now, and in all those of then. */
+export interface Before { counts: Record<string, number>; total: number }
+export interface Against {
+  id: number;
+  /** The words each chapter had; null when it is new. */
+  chapters: Record<string, number | null>;
+  words: number;
+  /** The chapters of then that are not here. */
+  gone: { name: string; words: number }[];
+  /** Those whose file cannot be read now, left out of both sides. */
+  unread: string[];
+  /** People who were in the text, and are not. */
+  lost: { key: string; name: string; before: Before }[];
+}
 export interface ChapterPlace { chapter: string; section: string; note: number; before: string; hit: string; after: string }
-export interface ChapterWords { chapters: Chapter[]; rows: { id: number; name: string; variants: string[]; counts: Record<string, number> }[] }
+export interface ChapterWords {
+  chapters: Chapter[];
+  /** `sought`: how it was looked for in the snapshot, when that was in other ways. */
+  rows: { id: number; name: string; variants: string[]; counts: Record<string, number>; before?: Before | null; sought?: string[] }[];
+  against?: Against;
+}
 export interface SupportWork {
   key: string;
   author: string;

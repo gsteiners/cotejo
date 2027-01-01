@@ -5,7 +5,7 @@ import type { MarkLink } from './reader/links';
 import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -322,10 +322,16 @@ export const api = {
   exportExcerpts: async (title: string, ids: string[], cites: boolean) => (await send('/api/excerpts/export', 'POST', { title, ids, cites })).blob(),
   dissertation: () => call<Dissertation>('/api/dissertation'),
   chooseDissertation: (body: { folder?: string; order?: string[]; off?: string[]; divide?: string }) => call<Dissertation>('/api/dissertation', 'PUT', body),
-  dissertationPeople: () => call<People>('/api/dissertation/people'),
+  dissertationPeople: (against = 0) => call<People>(`/api/dissertation/people?${query({ against })}`),
+  /** The snapshots there are, after the program keeps that of the week, if it is time. */
+  snapshots: () => call<Snapshot[]>('/api/dissertation/snapshots/weekly', 'POST'),
+  keepSnapshot: (label: string) => call<Snapshot[]>('/api/dissertation/snapshots', 'POST', { label }),
+  renameSnapshot: (id: number, label: string) => call<Snapshot[]>(`/api/dissertation/snapshots/${id}`, 'PUT', { label }),
+  bringSnapshots: (folder: string, on: boolean) => call<Dissertation>('/api/dissertation/snapshots/bring', 'POST', { folder, on }),
+  deleteSnapshot: (id: number) => call<Snapshot[]>(`/api/dissertation/snapshots/${id}`, 'DELETE'),
   personPlaces: (key: string) => call<(ChapterPlace & { told: Told })[]>(`/api/dissertation/people/places?${query({ key })}`),
   sayOfPerson: (name: string, what: 'hidden' | 'known' | 'added', on: boolean) => call('/api/dissertation/people', 'POST', { name, what, on }),
-  dissertationWords: (kind: VocabularyKind, notes: boolean) => call<ChapterWords>(`/api/dissertation/words?${query({ kind, notes: String(notes) })}`),
+  dissertationWords: (kind: VocabularyKind, notes: boolean, against = 0) => call<ChapterWords>(`/api/dissertation/words?${query({ kind, notes: String(notes), against })}`),
   dissertationWordPlaces: (id: number, chapter: string, notes: boolean) => call<{ chapter: string; places: ChapterPlace[] }[]>(`/api/dissertation/words/${id}?${query({ chapter, notes: String(notes) })}`),
   dissertationSupport: () => call<Support>('/api/dissertation/support'),
   dissertationCodes: (codes: CodeLimit, chapter: string) => call<UnusedCodes>(`/api/dissertation/support/codes?${query({ ...codes, chapter })}`),
