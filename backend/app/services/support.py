@@ -1,5 +1,6 @@
 """What each chapter of the dissertation rests on: how much it cites each work, from which collections those are, which sections lean
-on a single work or on none, and what the user coded on a theme and has not cited yet.
+on a single work or on none, how sources, years and direct quotations are balanced in it (`balance`), and what the user coded on a theme
+and has not cited yet.
 
 A citation is of a work here (`w12`), of an item that is only in Zotero (`zKEY`), of an entry of the list of references (`r…`) or of
 nothing more than an author and a year (`n…`). Sources of archives and newspapers are apart (`p…`), by the institution. Of an *apud*,
@@ -11,19 +12,24 @@ import json
 import re
 import sqlite3
 from collections import Counter, defaultdict
-from typing import Any, Dict, List, Sequence, Set, Tuple
+from dataclasses import dataclass, field
+from statistics import median
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from app.language import exact, say
 from app.services import coded, maps, primary_sources
 from app.services.codebook import listed
 from app.services.dissertation import Chapter, Whole, choices, of_chapters, place, read, span
 from app.services.groups import divisions, groups
-from app.services.manuscript import Reference, Use, _named, _Shelf
+from app.services.manuscript import SHORT, UNSOURCED, Quotation, Reference, Use, _named, _Shelf
 from app.services.names import strip_accents
 from app.services.pages import pages_of, place_of, printed_pages
 from app.services.quotes import WORD_RE
+from app.services.same_people import People
 
 LEAN = 5  # citations a section must have for its weight on one work to say something
+MUCH = 25  # per cent: a section with more words than this in direct quotations is pointed out
+ROW = 3  # citations of one author, with no other between them, that are pointed out
 ARCHIVES = "fontes"  # the group of what is cited straight from an archive or a newspaper
 OFFICIAL_RE = re.compile(r"(?:brasil|imperio do brasil|united states|estados unidos|u s|ministerio|secretaria|department|congresso|congress|camara|senado|senate)\b")
 NO_ARCHIVE, OFFICIAL = "Fonte sem arquivo", "Documentos oficiais"
@@ -157,6 +163,166 @@ def _sections(c: Chapter, here: Dict[str, Counter]) -> List[Dict[str, Any]]:
         if n >= 20 or cited:
             top, most = cited.most_common(1)[0] if cited else ("", 0)
             found.append({"chapter": c.key, "name": name or c.name, "words": n, "citations": sum(cited.values()), "works": len(cited), "top": top, "most": most})
+    return found
+
+
+# --------------------------------------------------------------------------- the balance of each chapter
+
+
+def balance(conn: sqlite3.Connection) -> Dict[str, Any]:
+    """
+    For each chapter and each section of it: sources against works, of when are the works, and how much of the text is direct quotation.
+
+    The words are those of the text, without headings and notes, so the sections add up to the chapter; a quotation in a note is left out of
+    both sides too. A citation in a note is in the section that calls it. Two sections with the same heading are two.
+    """
+    whole, _ = read(conn)
+    shelf, people = _Shelf(conn), People(conn)
+    printed: Dict[int, Dict[str, int]] = {}
+
+    def opens(use: Use, row: Dict[str, Any]) -> Dict[str, Any]:
+        """Where the page cited is, when the work is here."""
+        if work := row["work_id"]:
+            if work not in printed:
+                printed[work] = printed_pages(conn, work)
+            return {"work_id": work, "page_num": place_of(printed[work], use.page)}
+        return {"work_id": None, "page_num": 0}
+
+    def quote(c: Chapter, q: Quotation) -> Dict[str, Any]:
+        use = q.use.via or q.use if q.use else None
+        there = opens(use, _of(shelf, use, whole.references)) if use else {"work_id": None, "page_num": 0}
+        return {"chapter": c.key, **vars(place(c.paragraphs[q.paragraph], q.start, q.end)), **there, "words": _words(q.text), "is_block": q.is_block}
+
+    chapters = []
+    for c in whole.chapters:
+        rows = {id(u): _of(shelf, u, whole.references) for u in _read_uses(c)}
+        parts = _parts(c)
+        sections = []
+        for part in parts:
+            row = _measure(c, [part], rows)
+            if row["words"] or row["citations"]:
+                runs = [
+                    {"author": "; ".join(names), "places": [{**_shown(c, u), **opens(u, rows[id(u)])} for u in part.uses[a:b]]}
+                    for names, a, b in _runs(people, [_authors(shelf, u, rows.get(id(u))) for u in part.uses])
+                ]
+                sections.append({"name": part.name or c.name, **row, "much": 100 * row["quoted"] > MUCH * row["words"], "quotes": [quote(c, q) for q in part.quotations], "runs": runs})
+        chapters.append({"key": c.key, "name": c.name, **_measure(c, parts, rows), "sections": sections})
+    return {"chapters": chapters, "lean": LEAN, "much": MUCH, "row": ROW, "short": SHORT, "short_block": UNSOURCED}
+
+
+def _words(text: str) -> int:
+    return len(WORD_RE.findall(text))
+
+
+@dataclass
+class _Part:
+    """A section: its paragraphs without the heading, and its citations and quotations in the order of reading."""
+
+    name: str
+    at: List[int] = field(default_factory=list)
+    uses: List[Use] = field(default_factory=list)
+    quotations: List[Quotation] = field(default_factory=list)
+
+
+def _parts(c: Chapter) -> List[_Part]:
+    """The sections of a chapter. Of an apud only the work that was read is there."""
+    parts = [_Part("")]
+    part_of: Dict[int, _Part] = {}
+    called: Dict[int, Tuple[int, int]] = {}
+    for i in c.text:
+        p = c.paragraphs[i]
+        if p.kind == "heading":
+            parts.append(_Part(re.sub(r"\s+", " ", p.text).strip()))
+        else:
+            parts[-1].at.append(i)
+        part_of[i] = parts[-1]
+        for offset, number in p.calls:
+            called.setdefault(number, (i, offset))
+
+    def where(use: Use) -> Tuple[int, ...]:
+        """A citation in a note is read where the note is called."""
+        note = c.paragraphs[use.paragraph].note
+        return (*called[note], use.paragraph, use.start) if note else (use.paragraph, use.start)
+
+    for use in sorted((u for u in c.uses if not u.via), key=where):
+        part_of[where(use)[0]].uses.append(use)
+    for q in c.quotations:
+        if not c.paragraphs[q.paragraph].note:
+            part_of[q.paragraph].quotations.append(q)
+    return parts
+
+
+def _measure(c: Chapter, parts: Sequence[_Part], rows: Dict[int, Dict[str, Any]]) -> Dict[str, Any]:
+    """`rows` has the work of each citation (`_of`), by the `id` of it. One that has no author is in none."""
+    cited = [(u, rows[id(u)]) for part in parts for u in part.uses if id(u) in rows]
+    quotations = [q for part in parts for q in part.quotations]
+    counts: Counter = Counter(row["key"] for _, row in cited)
+    sources = {row["key"] for _, row in cited if row["place"] == "source"}
+    years: Dict[str, Counter] = defaultdict(Counter)
+    for use, row in cited:
+        if row["key"] not in sources:
+            years[row["key"]][_edition(use, row)] += 1
+    # Each work counts once, by the edition that is cited most.
+    dated = {key: max((y for y in found if y), key=lambda y: found[y], default=0) for key, found in years.items()}
+    decades: Dict[int, List[Dict[str, Any]]] = defaultdict(list)
+    for key, year in sorted(dated.items(), key=lambda x: x[1]):
+        decades[year // 10 * 10].append({"key": key, "year": year})
+    undated = [w["key"] for w in decades.pop(0, [])]
+    known = [y for y in dated.values() if y]
+    return {
+        "words": sum(_words(c.paragraphs[i].text) for part in parts for i in part.at),
+        "citations": len(cited), "sources": sum(counts[key] for key in sources), "cited": [{"key": key, "citations": n, "source": key in sources} for key, n in counts.most_common()],
+        "decades": [{"decade": d, "works": works} for d, works in decades.items()], "median": median(known) if known else 0, "dated": len(known), "undated": undated,
+        "quoted": sum(_words(q.text) for q in quotations), "passages": len(quotations), "blocks": _blocks(c, quotations),
+    }
+
+
+def _edition(use: Use, row: Dict[str, Any]) -> int:
+    """The year of the edition cited, which the record of the work may not have: what the text says, then the list of references, then the record."""
+    return use.year or (use.reference.year if use.reference else 0) or row["year"]
+
+
+def _blocks(c: Chapter, quotations: Sequence[Quotation]) -> int:
+    """Long quotations apart from the text. Paragraphs that follow each other are one, until one of them ends with its citation or the call of a note."""
+    blocks, last, ended = 0, -2, True
+    for q in quotations:
+        if q.is_block:
+            p = c.paragraphs[q.paragraph]
+            blocks += ended or q.paragraph != last + 1
+            last, ended = q.paragraph, q.end < len(p.text) or any(offset >= len(p.text.rstrip()) - 2 for offset, _ in p.calls)
+    return blocks
+
+
+def _authors(shelf: _Shelf, use: Use, row: Optional[Dict[str, Any]]) -> List[str]:
+    """Who wrote what is cited, by the fullest names there are. Nobody for a source, and for what has no author."""
+    if not row or row["place"] == "source":
+        return []
+    known = shelf.of_use(use)
+    listed_as = use.reference.citation if use.reference else None
+    return (known.authors if known else None) or (listed_as.authors if listed_as and listed_as.kind == "full" else None) or use.authors
+
+
+def _runs(people: People, cited: Sequence[Sequence[str]]) -> List[Tuple[List[str], int, int]]:
+    """
+    The authors cited `ROW` times or more with nothing else cited between: names, first citation, and the one after the last.
+    All the names in a run may be of one person, each with all the others: a `Silva` between `Ana Silva` and `José Silva` does not join them.
+    """
+    found: List[Tuple[List[str], int, int]] = []
+    for start, names in enumerate(cited):
+        for name in names:
+            said = [name]
+            for later in cited[start + 1:]:
+                if not (also := next((n for n in later if all(people.may_be(n, s) for s in said)), "")):
+                    break
+                said.append(also)
+            end, full = start + len(said), people.shown(max(said, key=len))
+            if len(said) < ROW or any(a <= start and end <= b and any(people.may_be(full, n) for n in others) for others, a, b in found):
+                continue
+            together = next((others for others, a, b in found if (a, b) == (start, end)), None)
+            if together is None:
+                found.append(([full], start, end))
+            else:
+                together.append(full)
     return found
 
 

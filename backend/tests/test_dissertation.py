@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from app import db
-from app.services import dissertation, manuscript, people, same_people
+from app.services import dissertation, manuscript, names, people, same_people, support
 from tests import corpus, files
 from tests.corpus import PALCO, TEATROS, STAGE
 from tests.test_api import client
@@ -360,6 +360,134 @@ class TestSupport(WholeCase):
     def drop(self, doc):
         with db.db_session() as conn:
             conn.execute("DELETE FROM documents WHERE id = ?", (doc,))
+
+
+class TestBalance(WholeCase):
+    def balance(self, *paragraphs, notes=(), references=REFERENCES):
+        """The sections of a chapter, by heading. The balance of the chapter itself is in `self.chapter`."""
+        self.write("1.docx", ("Heading1", "Capítulo 1"), *paragraphs, FILL, notes=notes)
+        self.write("2.docx", *references)
+        self.use()
+        self.data = self.call("/support/balance")
+        self.assertEqual([c["key"] for c in self.data["chapters"]], ["1.docx"])
+        self.chapter = self.data["chapters"][0]
+        return self.chapter["sections"]
+
+    def words(self, n):
+        return " ".join(["palavra"] * n)
+
+    def years(self, row):
+        return [(d["decade"], [w["year"] for w in d["works"]]) for d in row["decades"]]
+
+    def test_sources_against_works(self):
+        first, second = self.balance(
+            "Um (PRADO, 1998, p. 3). Dois (HALE, 1990).^1^ A lei (BRASIL, 1871) mandava.", ("Heading1", "1.1 Depois"), "Três (PRADO, 1998).^2^",
+            notes=["Arquivo Nacional. Série Justiça, XM 541, 1861.", "Arquivo Nacional. Série Justiça, XM 542, 1862."],
+        )
+        self.assertEqual([(r["name"], r["citations"], r["sources"]) for r in (self.chapter, first, second)], [("Capítulo 1", 6, 3), ("Capítulo 1", 4, 2), ("1.1 Depois", 2, 1)])
+        self.assertEqual([(c["citations"], c["source"]) for c in self.chapter["cited"]], [(2, False), (2, True), (1, False), (1, True)])
+        self.assertEqual(self.data["lean"], 5)
+        known = {w["key"] for w in self.call("/support")["works"]}
+        self.assertEqual({c["key"] for c in self.chapter["cited"]}, known, "the screen takes the names of the works from there")
+
+    def test_when_the_works_are_of(self):
+        first, second = self.balance(
+            "Um (PRADO, 1998), dois (PRADO, 1998), três (MOTA, 1970) e quatro (LIMA, 2005).^1^", ("Heading1", "1.1 Depois"), "Um (PRADO, 1998) e dois (HALE, 1990).",
+            notes=["Arquivo Nacional. Série Justiça, XM 541, 1861."],
+        )
+        self.assertEqual((self.years(first), first["median"], first["dated"]), ([(1970, [1970]), (1990, [1998]), (2000, [2005])], 1998, 3), "a work counts once, and a source does not")
+        self.assertEqual((self.years(second), second["median"]), ([(1990, [1990, 1998])], 1994))
+        self.assertEqual((self.years(self.chapter), self.chapter["median"], self.chapter["dated"]), ([(1970, [1970]), (1990, [1990, 1998]), (2000, [2005])], 1994, 4), "one cited in two sections counts once in the chapter")
+
+    def test_the_year_is_that_of_the_edition_cited(self):
+        other = [("Heading1", "Referências"), ("", "HALE, David. Comedy on Stage. London: Verso, 2004."), ("", "PRADO, Ana. Maestros do palco. Recife: Massangana, 1998.")]
+        row = self.balance("Um (HALE, 2004), dois (HALE, 2004).", references=other)[0]
+        self.assertEqual([c["key"] for c in row["cited"]], [f"w{STAGE}"])
+        self.assertEqual(self.years(row), [(2000, [2004])], "and not 1990, which the record has")
+
+    def test_a_work_without_a_year_is_apart(self):
+        row = self.balance("Um (PRADO, 1998).^1^", notes=["MELO, Rita. O ponto e a cortina do teatro. Recife: Palco, s.d., p. 3."])[0]
+        self.assertEqual((row["citations"], row["sources"], row["dated"], len(row["undated"]), row["median"]), (2, 0, 1, 1, 1998))
+        none = self.balance("Nada.")[0]
+        self.assertEqual((none["decades"], none["median"], none["dated"], none["undated"]), ([], 0, 0, []))
+
+    def test_direct_quotation(self):
+        text = f"Diz “{self.words(6)}” (PRADO, 1998, p. 3) e um “termo de quatro palavras”."
+        long = f"{self.words(12)} (HALE, 1990, p. 9)"
+        row = self.balance(text, ("Quote", long), "Fim.^1^", notes=[f"Também “{self.words(30)}” (PRADO, 1998)."])[0]
+        fill = len(FILL[1].split())
+        self.assertEqual((row["quoted"], row["passages"], row["blocks"]), (18, 2, 1), "nothing of a note, nor a term")
+        self.assertEqual(row["words"], 17 + 16 + 1 + fill, "nor the words of the note and of the heading")
+        self.assertEqual([(q["words"], q["is_block"], q["work_id"]) for q in row["quotes"]], [(6, False, PALCO), (12, True, STAGE)])
+        self.assertEqual(row["quotes"][0]["hit"], f"“{self.words(6)}”")
+
+    def test_paragraphs_of_one_long_quotation(self):
+        block = ("Quote", self.words(10))
+        cited = ("Quote", f"{self.words(10)} (HALE, 1990, p. 9)")
+        for paragraphs, blocks in (((block, cited), 1), ((cited, cited), 2), ((block, "E mais.", block), 2), ((("Quote", f"{self.words(10)}.^1^"), block), 2), ((block, ("Heading1", "1.1 Depois"), block), 2)):
+            with self.subTest(blocks=blocks, n=len(paragraphs)):
+                self.balance(*paragraphs, notes=["PRADO, Ana. Maestros do palco, p. 3."])
+                self.assertEqual(self.chapter["blocks"], blocks)
+
+    def test_too_much_quotation(self):
+        for around, much in ((15, False), (14, True)):
+            row = self.balance("Abre.", ("Heading1", "1.1 Citada"), f"{self.words(around)} “{self.words(5)}”", ("Heading1", "1.2 Fim"))[1]
+            self.assertEqual((row["name"], row["words"], row["quoted"], row["much"]), ("1.1 Citada", around + 5, 5, much))
+        self.assertEqual(self.data["much"], 25)
+
+    def runs(self, *paragraphs, notes=()):
+        return [[(r["author"], len(r["places"])) for r in s["runs"]] for s in self.balance(*paragraphs, notes=notes)]
+
+    def test_one_author_many_times_in_a_row(self):
+        self.assertEqual(self.runs("Um (PRADO, 1998, p. 3). Dois (PRADO, 1998). Três (Ibidem, p. 5). Quatro (HALE, 1990)."), [[("Ana Prado", 3)]])
+        places = self.chapter["sections"][0]["runs"][0]["places"]
+        self.assertEqual([(p["hit"], p["work_id"]) for p in places], [("(PRADO, 1998, p. 3)", PALCO), ("(PRADO, 1998)", PALCO), ("(Ibidem, p. 5)", PALCO)])
+        self.assertEqual(self.runs("Um (PRADO, 1998). Dois (PRADO, 1998). Três (HALE, 1990). Quatro (PRADO, 1998)."), [[]])
+        self.assertEqual(self.runs("Um (PRADO, 1998). Dois (PRADO, 1998).", ("Heading1", "1.1 Depois"), "Três (PRADO, 1998)."), [[], []], "each section is apart")
+        self.assertEqual(self.data["row"], 3)
+
+    def test_a_note_is_read_where_it_is_called(self):
+        source, hale = "Arquivo Nacional. Série Justiça, XM 541, 1861.", "HALE, David. Comedy on Stage. London: Verso, 1990, p. 4."
+        text = "Um (PRADO, 1998). Dois (PRADO, 1998).{} Três (PRADO, 1998)."
+        self.assertEqual(self.runs(text.format("")), [[("Ana Prado", 3)]])
+        for note in (source, hale):
+            self.assertEqual(self.runs(text.format("^1^"), notes=[note]), [[]])
+        prado = "PRADO, Ana. Maestros do palco. Recife: Massangana, 1998, p. 4."
+        self.assertEqual(self.runs("Um (PRADO, 1998).^1^ Dois (PRADO, 1998).", notes=[prado]), [[("Ana Prado", 3)]])
+        self.assertEqual([p["note"] for p in self.chapter["sections"][0]["runs"][0]["places"]], [0, 1, 0])
+
+    def test_who_is_the_same_author(self):
+        class Nobody:
+            may_be = staticmethod(names.compatible)
+            shown = staticmethod(lambda name: name)
+
+        ana, jose, silva, both = ["Ana Silva"], ["José Silva"], ["Silva"], ["Ana Silva", "Rui Mota"]
+        for cited, found in (
+            ([ana, silva, ana], [(["Ana Silva"], 0, 3)]),
+            ([ana, silva, jose], []),
+            ([ana, silva, jose, jose], [(["José Silva"], 1, 4)]),
+            ([ana, both, both], [(["Ana Silva"], 0, 3)]),
+            ([both, both, both], [(["Ana Silva", "Rui Mota"], 0, 3)]),
+            ([ana, both, both, both], [(["Ana Silva"], 0, 4), (["Rui Mota"], 1, 4)]),
+            ([ana, ana, [], ana], []),
+        ):
+            with self.subTest(cited=cited):
+                self.assertEqual(support._runs(Nobody(), cited), found)
+
+    def test_names_that_the_user_joined(self):
+        text = "Um (PRADO, 1998). Dois (PRADO, 1998). Três (LIMA, 2005)."
+        self.assertEqual(self.runs(text), [[]])
+        with db.db_session() as conn:
+            same_people.join(conn, "Ana Prado", "Bento Lima", "Ana Prado")
+            self.addCleanup(self.separate)
+        self.assertEqual(self.runs(text), [[("Ana Prado", 3)]])
+
+    def separate(self):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM same_people")
+
+    def test_without_a_folder(self):
+        self.assertEqual(self.call("/support/balance")["chapters"], [])
 
 
 @unittest.skipUnless(dissertation.EXAMPLE.is_dir(), "there are no example chapters here")

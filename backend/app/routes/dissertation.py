@@ -127,6 +127,11 @@ def rests_on() -> Dict[str, Any]:
     return _answer(support.support)
 
 
+@router.get("/support/balance")
+def balance() -> Dict[str, Any]:
+    return _answer(support.balance)
+
+
 @router.get("/support/codes")
 def coded(codes: Coded, chapter: str = "") -> Dict[str, Any]:
     return _answer(lambda conn: support.unused_codes(conn, codes.code, codes.every, chapter))

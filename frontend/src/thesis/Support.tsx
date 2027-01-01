@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
+import { useShared } from '../App';
 import { Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
@@ -9,16 +10,15 @@ import { codeKey, codeParams, CodeSelect, cut, ExportCsv, fullWork, LINE, MUTED,
 import { href } from '../route';
 import { Support as Rests, SupportWork, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
-import { ByChapter, many, OfDissertation } from './Folder';
+import { AboutBalance, Balance, BalanceOf, isPart } from './Balance';
+import { ByChapter, many, named, OfDissertation, percent } from './Folder';
 
-const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, codigos: tr`Codificado e não usado` };
+const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, equilibrio: tr`Equilíbrio`, codigos: tr`Codificado e não usado` };
 const PLACES: Partial<Record<SupportWork['place'], string>> = { zotero: tr`só no Zotero`, missing: tr`nem no Cotejo nem no Zotero` };
-const percent = (n: number, of: number) => (!of ? '–' : n && n / of < 0.005 ? '<1%' : `${Math.round((100 * n) / of)}%`);
 /** `Santos 2016`, as a section or a bar has little room. */
 const brief = (w: SupportWork) => (w.place === 'source' ? w.title : `${surname(w.author.split(';')[0]) || cut(w.title, 24)} ${yearLabel(w.year)}`);
-const named = (w: SupportWork, most = 1000) => cut(w.title || w.author, most) + (w.place !== 'source' && w.year ? ` (${w.year})` : '');
 
-/** What each chapter rests on: the weight of each work and of each collection, and what was coded and not cited. */
+/** What each chapter rests on: the weight of each work and of each collection, how it is balanced, and what was coded and not cited. */
 export function Support() {
   return <OfDissertation>{(d) => <Loaded version={d.version} />}</OfDissertation>;
 }
@@ -26,13 +26,15 @@ export function Support() {
 function Loaded({ version }: { version: string }) {
   const { params, chosen, choose, change } = useMap();
   const { data, error, reload } = useData(api.dissertationSupport, [version]);
+  const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
+  const weighing = view === 'equilibrio';
+  const balance = useData(() => (weighing ? api.dissertationBalance() : Promise.resolve(null)), [version, weighing, useShared().people]);
   const { busy, error: refused, run } = useAction();
   useEscape(() => chosen && choose(null));
   if (!data) return <Loading error={error} />;
   if (!data.works.length) return <Empty title={tr`Nenhuma citação nos capítulos`}>{tr`Assim que o texto citar obras, por autor e data ou em nota, elas aparecem aqui.`}</Empty>;
 
   const chapter = data.chapters.find((c) => c.key === params.get('cap'))?.key ?? '';
-  const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
   const [kind, key] = chosen.split('\n');
   // The colours go to the collections, and what has none is grey.
   const own = data.groups.filter((g) => g.key && g.key !== 'fontes' && g.key !== 'fora');
@@ -50,7 +52,7 @@ function Loaded({ version }: { version: string }) {
       </div>
       <ErrorNote>{refused}</ErrorNote>
       <WithPanel panel={work ? <OneWork work={work} data={data} chapter={chapter} /> : group ? <OneGroup id={group.key} label={group.label} data={data} count={count} chapter={chapter} color={colorOf(group.key)} />
-        : marked ? <Coded key={marked} chosen={marked} /> : <About data={data} />}>
+        : marked ? <Coded key={marked} chosen={marked} /> : weighing && balance.data ? (isPart(kind) ? <BalanceOf key={chosen} what={kind} id={key} data={balance.data} rests={data} /> : <AboutBalance data={balance.data} />) : <About data={data} />}>
         <div className="min-w-0">
           <section className="card p-4 mb-4">
             <h2 className="font-semibold mb-3">{tr`De onde vêm as citações`}</h2>
@@ -74,6 +76,7 @@ function Loaded({ version }: { version: string }) {
           <section className="card p-3">
             <div className="mb-2"><Tabs value={view} options={VIEWS} onChange={(v) => change({ ver: v || null, s: null })} /></div>
             {view === '' ? <Works data={data} count={count} colorOf={colorOf} open={work} part={!!chapter} onPick={(k) => choose(`o\n${k}`)} />
+              : weighing ? (balance.data ? <Balance data={balance.data} chapter={chapter} /> : <Loading error={balance.error} />)
               : view === 'secoes' ? <Sections data={data} chapter={chapter} onPick={(k) => choose(`o\n${k}`)} /> : <Codes chapter={chapter} version={version} open={marked} onPick={(k) => choose(`m\n${k}`)} />}
           </section>
         </div>

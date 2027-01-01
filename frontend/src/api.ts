@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type { PagesByQuality } from './types';
 import type {
-  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -334,6 +334,7 @@ export const api = {
   dissertationWords: (kind: VocabularyKind, notes: boolean, against = 0) => call<ChapterWords>(`/api/dissertation/words?${query({ kind, notes: String(notes), against })}`),
   dissertationWordPlaces: (id: number, chapter: string, notes: boolean) => call<{ chapter: string; places: ChapterPlace[] }[]>(`/api/dissertation/words/${id}?${query({ chapter, notes: String(notes) })}`),
   dissertationSupport: () => call<Support>('/api/dissertation/support'),
+  dissertationBalance: () => call<Balance>('/api/dissertation/support/balance'),
   dissertationCodes: (codes: CodeLimit, chapter: string) => call<UnusedCodes>(`/api/dissertation/support/codes?${query({ ...codes, chapter })}`),
   reviews: () => call<{ id: number; name: string; reviewed_at: string }[]>('/api/manuscripts'),
   review: (id: number) => call<Review>(`/api/manuscripts/${id}`),

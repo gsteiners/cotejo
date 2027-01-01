@@ -3,11 +3,13 @@ import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { cut, times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
-import { Chapter, ChapterPlace, Dissertation, Snapshot } from '../types';
+import { Chapter, ChapterPlace, Dissertation, Snapshot, SupportWork } from '../types';
 import { ErrorNote, Loading, useAction, useData } from '../ui';
 import { KeepSnapshot, LeftSnapshots, SnapshotList } from './Snapshots';
 
 export const many = (n: number) => n.toLocaleString(LOCALE);
+export const percent = (n: number, of: number) => (!of ? '–' : n && n / of < 0.005 ? '<1%' : `${Math.round((100 * n) / of)}%`);
+export const named = (w: SupportWork, most = 1000) => cut(w.title || w.author, most) + (w.place !== 'source' && w.year ? ` (${w.year})` : '');
 /** `Capítulo 1. As origens` is `Capítulo 1` where there is little room. */
 export const shortChapter = (c: Chapter) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.name)?.[0] ?? c.name, 22);
 

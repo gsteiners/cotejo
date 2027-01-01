@@ -1705,6 +1705,36 @@ export interface Support {
   zotero: boolean;
   lean: number;
 }
+/** Where something is in a chapter, with the page cited in the file of the work: 0 when it is not known. */
+export interface BalancePlace extends ChapterPlace { work_id: number | null; page_num: number }
+/** Of a chapter, or of a section of it. `cited` has the keys of `SupportWork`. */
+export interface BalanceRow {
+  name: string;
+  /** Of the text, without headings and notes, as `quoted`. */
+  words: number;
+  citations: number;
+  /** How many of the citations are of sources. */
+  sources: number;
+  cited: { key: string; citations: number; source: boolean }[];
+  /** Each work once, in the year of the edition cited. */
+  decades: { decade: number; works: { key: string; year: number }[] }[];
+  /** 0 when no work has a year. */
+  median: number;
+  dated: number;
+  undated: string[];
+  quoted: number;
+  passages: number;
+  blocks: number;
+}
+export interface BalanceSection extends BalanceRow {
+  /** More of it than the limit is direct quotation. */
+  much: boolean;
+  quotes: (BalancePlace & { words: number; is_block: boolean })[];
+  runs: { author: string; places: BalancePlace[] }[];
+}
+export interface BalanceChapter extends BalanceRow { key: string; sections: BalanceSection[] }
+/** With the limits: `lean` citations to have a percentage, `much` per cent, `row` citations of an author, and the words of a passage and of a block. */
+export interface Balance { chapters: BalanceChapter[]; lean: number; much: number; row: number; short: number; short_block: number }
 export interface UnusedCodes { total: number; used: number; works: (MapWork & { used: number[]; left: number[]; cited: number })[] }
 
 export interface Excerpt {
