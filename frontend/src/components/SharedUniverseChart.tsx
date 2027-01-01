@@ -7,7 +7,8 @@ import { SaveSvg } from './SaveAs';
 
 interface Props {
   data: SharedUniverse;
-  onSelect: (side: 'a' | 'b', person: { thinker_id: number | null; name: string }) => void;
+  /** `both` for who is cited by the two. */
+  onSelect: (side: 'a' | 'b' | 'both', person: { thinker_id: number | null; name: string }) => void;
 }
 
 const W = 820;
@@ -188,8 +189,8 @@ export function SharedUniverseChart({ data, onSelect }: Props) {
                 <g key={p.key} className="cursor-pointer" tabIndex={0} role="button" aria-label={`${p.name}: ${a} ${p.a_events}, ${b} ${p.b_events}`}
                   onMouseEnter={() => setHovered(p)} onMouseLeave={() => setHovered(null)}
                   onFocus={() => setHovered(p)} onBlur={() => setHovered(null)}
-                  onClick={() => onSelect(p.a_events >= p.b_events ? 'a' : 'b', p)}
-                  onKeyDown={(e) => e.key === 'Enter' && onSelect(p.a_events >= p.b_events ? 'a' : 'b', p)}
+                  onClick={() => onSelect('both', p)}
+                  onKeyDown={(e) => e.key === 'Enter' && onSelect('both', p)}
                 >
                   {p.showLeader && (
                     <line x1={p.edgeX} y1={p.edgeY} x2={p.lx + (p.anchor === 'start' ? -3 : p.anchor === 'end' ? 3 : 0)} y2={p.ly} stroke="var(--color-edge)" />

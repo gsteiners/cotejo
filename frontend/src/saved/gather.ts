@@ -160,9 +160,9 @@ export async function gather(map: string, title: string, params: URLSearchParams
         only_a: s.only_a.map(person), only_b: s.only_b.map(person), essay: written(s.essay),
         shared_persons: s.shared_persons.map(({ key, thinker_id, name, a_events, a_depth, b_events, b_depth, min_events, log_ratio }) => ({ key, thinker_id, name, a_events, a_depth, b_events, b_depth, min_events, log_ratio })),
       } satisfies SharedUniverse;
-      // Clicking on one that both cite opens the side that does it most.
-      await ledgers(a, [...s.only_a, ...s.shared_persons.filter((p) => p.a_events >= p.b_events)], limit);
-      await ledgers(b, [...s.only_b, ...s.shared_persons.filter((p) => p.a_events < p.b_events)], limit);
+      // Clicking on one that both cite opens the two sides.
+      await ledgers(a, [...s.only_a, ...s.shared_persons], limit);
+      await ledgers(b, [...s.only_b, ...s.shared_persons], limit);
     } else {
       const u = await keep('universe', a, limit);
       answers[nameOf('universe', [a, limit])] = { thinker: u.thinker, summary: u.summary, nodes: u.nodes.map(person), essay: written(u.essay) } satisfies Universe;

@@ -19,7 +19,7 @@ import { CrossReadings } from '../maps/CrossReadings';
 import { CurrentsCrossed } from '../maps/CurrentsCrossed';
 import { Focus } from '../maps/Focus';
 import { Network } from '../maps/Network';
-import { Checked, CITATION_PARAMS, CitationFilters, citationParams, CODE_PARAMS, CollectionFilter, Filters, isLimited, nothingWith, scopeKey, useCitationLimit, useCollection, whoIs } from '../maps/shared';
+import { Checked, CITATION_PARAMS, CitationFilters, citationParams, CODE_PARAMS, CollectionFilter, Filters, isLimited, nothingWith, scopeKey, useCitationLimit, useCollection, useEscape, whoIs } from '../maps/shared';
 import { Sources } from '../maps/Sources';
 import { Themes } from '../maps/Themes';
 import { Vocabulary } from '../maps/Vocabulary';
@@ -45,6 +45,8 @@ const CODED = [...FILTERED.filter((m) => m !== WORDS), 'livro', 'citados', 'comp
 /** Those with a filter by collection, which also goes along. */
 const COLLECTED = [...FILTERED, 'citados', 'comparar'];
 type Person = { thinker_id: number | null; name: string };
+/** A panel with the passages of an author about somebody. There are two, one on each side, for who is cited by both of those compared. */
+type Panel = { source: number; target: Person; back: number | null; side?: 'left' | 'right' };
 
 /** The filters that only those over many works have. */
 const LIMITS = ['corrente', 'de', 'ate'];
@@ -98,8 +100,9 @@ function OfAuthors({ map }: { map: string }) {
   const collection = useCollection();
   const { data: citing, error } = useData(() => api.citingAuthors({ collection }), [collection, counts.citations, people]);
   const limit: Scope = { ...useCitationLimit(), collection };
-  const [ledger, setLedger] = useState<{ source: number; target: Person; back: number | null } | null>(null);
-  useEffect(() => setLedger(null), [people]); // whose it is may have another name now, or be another
+  const [panels, setPanels] = useState<Panel[]>([]);
+  useEscape(() => setPanels([]));
+  useEffect(() => setPanels([]), [people]); // whose it is may have another name now, or be another
 
   if (!citing) return <Loading error={error} />;
   const [a, b] = authorsOf(citing, params);
@@ -126,10 +129,15 @@ function OfAuthors({ map }: { map: string }) {
         <CitationFilters />
       </div>
       {map === 'comparar' ? (
-        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setLedger({ source: side === 'a' ? a : b, target, back: null })} />
+        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setPanels(side === 'both'
+          ? [{ source: a, target, back: null, side: 'left' }, { source: b, target, back: null, side: 'right' }]
+          : [{ source: side === 'a' ? a : b, target, back: null }])} />
           : <Empty title={tr`É preciso um segundo autor`}>{collection ? tr`Só um autor desta coleção tem citações lidas.` : tr`Importe outra obra com citações para comparar.`}</Empty>
-      ) : <One key={a} id={a} limit={limit} selected={ledger?.target ?? null} onSelect={(target, back) => setLedger({ source: a, target, back: back ?? null })} />}
-      {ledger && <Ledger key={ledger.back} sourceId={ledger.source} target={ledger.target} back={ledger.back} onTurn={(back) => setLedger({ ...ledger, back })} limit={limit} onClose={() => setLedger(null)} />}
+      ) : <One key={a} id={a} limit={limit} selected={panels[0]?.target ?? null} onSelect={(target, back) => setPanels([{ source: a, target, back: back ?? null }])} />}
+      {panels.map((panel) => (
+        <Ledger key={`${panel.side}|${panel.target.name}|${panel.back}`} sourceId={panel.source} target={panel.target} back={panel.back} side={panel.side} limit={limit}
+          onTurn={(back) => setPanels(panels.map((p) => (p === panel ? { ...p, back } : p)))} onClose={() => setPanels(panels.filter((p) => p !== panel))} />
+      ))}
     </>
   );
 }
@@ -185,7 +193,7 @@ function NodeTable({ author, nodes, first, onSelect }: { author: string; nodes: 
   );
 }
 
-function Compare({ a, b, limit, onSelect }: { a: number; b: number; limit: Scope; onSelect: (side: 'a' | 'b', p: Person) => void }) {
+function Compare({ a, b, limit, onSelect }: { a: number; b: number; limit: Scope; onSelect: (side: 'a' | 'b' | 'both', p: Person) => void }) {
   const { data, error, reload } = useData(() => api.shared(a, b, limit), [a, b, scopeKey(limit), useShared().people]);
   if (a === b) return <Empty title={tr`Escolha dois autores diferentes`} />;
   if (!data) return <Loading error={error} />;

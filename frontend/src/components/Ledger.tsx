@@ -1,4 +1,3 @@
-import { useEffect } from 'react';
 import { api } from '../api';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
@@ -18,6 +17,8 @@ interface Props {
   onTurn: (back: number | null) => void;
   /** Which citations count. */
   limit: Scope;
+  /** With another panel on the other side of the screen, which side this one is on: both leave the middle of the map to be seen. */
+  side?: 'left' | 'right';
   onClose: () => void;
 }
 
@@ -32,17 +33,12 @@ export function saysBack({ events, listed, works, earlier, outside }: CitesBack,
   return works === 1 ? tr`não cita de volta, em 1 obra lida` : tr`não cita de volta, em ${works} obras lidas`;
 }
 
-/** Side panel with every passage where one author cites another or, with `back`, where the other cites them. */
-export function Ledger({ sourceId, target, back, onTurn, limit, onClose }: Props) {
+/** Side panel with every passage where one author cites another or, with `back`, where the other cites them. Who opens it closes it with Escape, as there may be two. */
+export function Ledger({ sourceId, target, back, onTurn, limit, side, onClose }: Props) {
   const { data, error, reload } = useData(() => (back ? api.ledgerBack(back, sourceId, limit) : api.ledger(sourceId, target, limit)), [sourceId, target.thinker_id, target.name, back, scopeKey(limit)]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !document.querySelector('dialog[open]') && onClose();
-    addEventListener('keydown', onKey);
-    return () => removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   return (
-    <aside className="fixed top-0 right-0 bottom-0 z-20 w-[min(520px,100vw)] bg-card border-l border-line shadow-2xl overflow-y-auto p-5">
+    <aside className={`fixed top-0 bottom-0 z-20 bg-card border-line shadow-2xl overflow-y-auto p-5 ${side === 'left' ? 'left-0 border-r' : 'right-0 border-l'} ${side ? 'w-[min(520px,50vw,max(20rem,28vw))]' : 'w-[min(520px,100vw)]'}`}>
       <CloseButton className="float-right" onClick={onClose} />
       {!data ? <Loading error={error} /> : (
         <>
