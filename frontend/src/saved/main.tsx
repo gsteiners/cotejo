@@ -13,6 +13,7 @@ import { answerFrom } from './api';
 import { shareCodes } from './App';
 import type { Kept } from './kept';
 import { beginAt, useBack } from './route';
+import { FRAMED, outside, stage } from './stage';
 
 /** A map taken away as a page: see `kept.ts`. */
 function Saved({ kept, framed }: { kept: Kept; framed: boolean }) {
@@ -38,20 +39,18 @@ const TURNS: Record<string, string> = { PageDown: 'next', ArrowRight: 'next', Pa
 function turn(e: KeyboardEvent) {
   const method = TURNS[e.key];
   if (!method || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || (e.target as Element).closest('input, select, textarea, dialog')) return;
-  window.parent.postMessage(JSON.stringify({ method }), '*');
+  outside().postMessage(JSON.stringify({ method }), '*');
 }
 
 async function open() {
+  if (FRAMED) document.documentElement.dataset.framed = '';
+  if (stage()) return;
   const packed = Uint8Array.from(atob(document.getElementById('kept')!.textContent!.trim()), (c) => c.charCodeAt(0));
   const kept: Kept = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
-  const framed = window.self !== window.top;
-  if (framed) {
-    document.documentElement.dataset.framed = '';
-    addEventListener('keydown', turn);
-  }
+  if (FRAMED) addEventListener('keydown', turn);
   answerFrom(kept);
   shareCodes(kept.codes);
   beginAt(kept.map, kept.params);
-  createRoot(document.getElementById('root')!).render(<Saved kept={kept} framed={framed} />);
+  createRoot(document.getElementById('root')!).render(<Saved kept={kept} framed={FRAMED} />);
 }
 open();

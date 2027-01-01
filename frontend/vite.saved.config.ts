@@ -38,7 +38,7 @@ function onePage(): Plugin {
         if (/<!--/.test(code) || /<\/style/i.test(style)) this.error('The code cannot go inside a page as it is')
         for (const name of Object.keys(bundle)) delete bundle[name]
         const source = `<!doctype html>
-<html lang="{{language}}" data-saved data-language="{{language}}" data-theme="{{theme}}">
+<html data-saved data-language="{{language}}" data-theme="{{theme}}" data-size="{{size}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
