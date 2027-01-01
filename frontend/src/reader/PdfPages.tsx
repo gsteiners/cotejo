@@ -327,7 +327,7 @@ export function useDrawn(address: string, turn: Turn, queue = line): [string | n
   return [came.has(address) ? address : drawn, (well) => { if (well && drawn) came.add(drawn); done.current(); }];
 }
 
-function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, onScreen, after, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, noteHeld, look, comments }:
+function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, onScreen, after, citations, isDoubtful, selected, note, selection, found, resizing, frame, cropping, crop, area, onLift, showHighlights, marked, pale, codeOver, passage: chosen, noteHeld, look, comments, corrected }:
   ViewProps & { info: PageInfo; width: number; top: number; left: number; room: number; scroller: RefObject<HTMLElement | null>; pixels: number; onScreen: boolean; after: number; resizing: Range | null; frame: Box | null; codeOver: number | null }) {
   const content = usePage(doc.id, info.page_num, version);
   const [drawn, onDrawn] = useDrawn(api.pageImage(doc.id, info.page_num, pixels), { onScreen, after });
@@ -385,6 +385,7 @@ function Sheet({ doc, version, info, width, top, left, room, scroller, pixels, o
       {noteHeld ? cover(cited, '', { background: COLOURS.passage, opacity: 0.32 }, 'p') : (!marked || resizing) && cover(passage, '', { background: hue, opacity: 0.32 }, 'p')}
       {note && cover(markerOf(note), 'outline-2', { background: COLOURS.marker, opacity: 0.55, outlineColor: COLOURS.marker }, 'm')}
       {noteHeld && resizing ? cover(resizing, '', { background: COLOURS.note, opacity: 0.28 }, 'n', note) : note?.parts.map((part, i) => cover(part, '', { background: COLOURS.note, opacity: 0.28 }, `n${i}-`))}
+      {corrected?.flatMap((f) => (f.page_num === info.page_num ? f.boxes.map((b, i) => <div key={`w${f.id}-${i}`} data-corrected className="absolute pointer-events-none border-b-2 border-dotted border-[#2f9e5b]" style={placed(b, scale)} />) : []))}
       {cover(found, 'outline-2', { background: '#7fd1ff', opacity: 0.6, outlineColor: '#0b5fa5' }, 'f')}
       {cover(selection, '', { background: '#7c5cff', opacity: 0.35 }, 's')}
       {passage && !selection && <>{edge(0)}{edge(1)}</>}

@@ -1088,6 +1088,11 @@ export interface TextAnswer { page_num: number; fix: number | null; fixes: TextF
 export interface TextWord { row: number; box: Box; text: string; note: number; changed: boolean; doubt: boolean; fix: number | null }
 export interface CheckedPage { page_num: number; /** Without this, its words are those of before, and are only seen. */ redone: boolean; words: TextWord[]; fixes: TextFix[] }
 
+/** What the Reader selects, in the copy. */
+export interface SelectedWords { redone: boolean; words: TextWord[] }
+/** `offered`: the text of the PDF can be corrected, or done again, as it was not born with it. `in_place`: the file is already a copy of ours. */
+export interface WaitingTexts { offered: boolean; in_place: boolean; waiting: TextFix[] }
+
 export interface TextMark {
   id: number;
   page_num: number;

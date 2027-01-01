@@ -5,7 +5,7 @@ import type { MarkLink } from './reader/links';
 import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Side, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -82,6 +82,9 @@ export const api = {
   rescanned: (work: number) => `/api/works/${work}/ocr/copy`,
   /** Checking that copy: the doubts, a page, and the highlights whose text would be another. */
   textCheck: (work: number) => call<TextCheck>(`/api/works/${work}/ocr/check`),
+  /** The words of the copy where a stretch of a page of the work is, and what was corrected and its file does not have yet. */
+  textSelected: (work: number, page: number, start: number, end: number) => call<SelectedWords>(`/api/works/${work}/ocr/words?${query({ page, start, end })}`),
+  textWaiting: (work: number) => call<WaitingTexts>(`/api/works/${work}/ocr/fixes`),
   textPage: (work: number, page: number) => call<CheckedPage>(`/api/works/${work}/ocr/pages/${page}`),
   textMarks: (work: number) => call<TextMarks>(`/api/works/${work}/ocr/marks`),
   /** What the words in a place are; with the text that is there, that they are right. Without `note`, the number of the note after them stays. */

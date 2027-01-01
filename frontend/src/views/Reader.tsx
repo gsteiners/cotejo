@@ -15,6 +15,7 @@ import { BareNotePanel, BesideButton, CitationPanel, CitedForm, MissingPanel, No
 import { figuresChanged, ofCitation, ofMark, useCaptioned } from '../reader/Captioned';
 import { ClosingDialog } from '../reader/Closing';
 import { CommentsShown, Writing } from '../reader/Comments';
+import { Correct, WaitingWords } from '../reader/Correct';
 import { DocumentView, nameOf } from '../reader/DocumentView';
 import { UsedIn, useDrawings } from '../reader/Drawings';
 import { Held } from '../reader/Held';
@@ -34,7 +35,9 @@ import { Thumbs } from '../reader/Thumbs';
 import { Trail } from '../reader/Trail';
 import { Tool } from '../reader/Tool';
 import { Translation } from '../reader/Translation';
+import { ExchangeDialog } from './Exchange';
 import { trailOf } from './Found';
+import { useRescans } from './Rescan';
 import { Chosen, DivisionButtons, Opened, Second } from '../reader/Second';
 import { Direction, Splitter, usePanels } from '../reader/Splitter';
 import { Point, Range, before, beginningOf, calledAt, citedKey, doubtsOf, forgetPages, highlightsAt, isAway, loadPage, noteRange, passageOf, pageNow, plainText, refreshPage, usePassage, whatIsAt, whereLeft } from '../reader/text';
@@ -223,6 +226,10 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   /** The selection being translated: another one is not, until it is asked for. */
   const [toTranslate, setTranslating] = useState<Range | null>(null);
   const translating = selection && toTranslate === selection ? toTranslate : null;
+  /** The selection whose words are being corrected, as with the translation. What was typed there is not lost by selecting something else. */
+  const [toCorrect, setCorrecting] = useState<Range | null>(null);
+  const correcting = selection && toCorrect === selection ? toCorrect : null;
+  const typed = useRef(false);
   const view = useRef<HTMLDivElement>(null);
   const [creating, setCreating] = useState(false);
   /** The note a citation is being written from, when the program read none in it. */
@@ -665,6 +672,27 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   }), (r) => { setJoining(null); setPicked(new Set()); if (groups.length === 1 && marked) selectMark(r.changed[0], 'stay', true); });
 
   const closeTranslation = useCallback(() => setTranslating(null), []);
+  const translate = () => {
+    if (correcting && typed.current) return;
+    setCorrecting(null);
+    setTranslating(translating ? null : selection);
+  };
+
+  // ------------------------------------------------------------- the text of a scanned PDF
+
+  const { data: texted, reload: lookAtTexts } = useData(() => api.textWaiting(work.id), [work.id, version]);
+  const [putting, setPutting] = useState(false);
+  const toPages = () => view.current?.querySelector<HTMLElement>('[tabindex]')?.focus({ preventScroll: true });
+  const closeCorrecting = useCallback(() => { setCorrecting(null); toPages(); }, []);
+  /** Only the file of the citations has its text done again. */
+  const correctable = !!texted?.offered && !!file?.is_main && canShow;
+  const correctText = () => {
+    if (!selection || !correctable) return;
+    if (selection[0][0] !== selection[1][0]) return say(tr`Para corrigir o texto, selecione palavras de uma página só.`);
+    typed.current = false;
+    setTranslating(null);
+    setCorrecting(correcting ? null : selection);
+  };
   const [copied, setCopied] = useState('');
   const copy = (text: () => Promise<string>) => run(async () => {
     await navigator.clipboard.writeText(await text());
@@ -934,7 +962,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     else if (lone && key === 'x') { if (!lone.is_comment) sayComment(lone, true); }
     else if (absent && key === 'a') createMissing();
     else if (absent && key === 'x') dismissMissing();
-    else if (selection && !creating && key === 't') setTranslating(translating ? null : selection);
+    else if (selection && !creating && key === 't') translate();
+    else if (key === 'o' && selection && !creating && !fresh && correctable) correctText();
     else if (selection && !creating && (key === 'h' || key === 'u')) highlight(key === 'h' ? 'highlight' : 'underline');
     else if (selection && !creating && /^[1-8]$/.test(key)) highlight('highlight', Object.keys(HIGHLIGHT_COLORS)[Number(key) - 1]);
     else if (marked && !marked.embedded && /^[1-8]$/.test(key)) changeMark({ color: Object.keys(HIGHLIGHT_COLORS)[Number(key) - 1] });
@@ -1166,7 +1195,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           {shown ? (
             <DocumentView key={shown.id} doc={shown} version={version} look={look} citations={onFile} isDoubtful={isDoubtful} selected={selected?.document_id === shown.id ? selected : null} note={note?.document_id === shown.id ? note : null}
               passage={passage} noteHeld={!!heldNote} onTwice={() => onTwice()} found={found ?? pointed} target={target} selection={selection} showHighlights={showHighlights} marked={marked?.id ?? null} pale={pale} zoom={zoom.zoom} fit={zoom.fit} onZoom={zoom.by} onFits={zoom.setFits} onPageChange={setPage}
-              onSelection={(s) => { setSelection(s); if (!s) setCreating(false); }} onClick={(...at) => onPageClick(...at)} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
+              corrected={file!.is_main ? texted?.waiting : undefined} onSelection={(s) => { if (correcting && typed.current) return; setSelection(s); if (!s) setCreating(false); }} onClick={(...at) => onPageClick(...at)} onAway={letGo} onCode={dropCode} comments={beside} here={here} onPeek={selection || writing || cropping || framing !== null ? undefined : over}
               onLift={liftMarked ?? liftSelected} cropping={cropping || framing !== null} onCrop={framing === null ? crop : drawFigure} area={outline} crop={cropped} onReshape={(box) => (outline ? drawFigure(outline.page, box) : changeMark({ box }))} onResize={resize} />
           ) : canShow ? <Loading error={docError} /> : <NoPages work={work} file={file} />}
           {cropping && <p className={`${BAR} pointer-events-none text-xs`} role="status">{tr`Arraste para desenhar o recorte. Esc desiste.`}</p>}
@@ -1184,7 +1213,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
             <div className={BAR} role="toolbar" aria-label={tr`Trecho marcado`}>
               {shown.in_zotero && <><Colors disabled={busy} onPick={(c) => highlight('highlight', c)} />{LINE}<Tool picture="code" main name={tr`Codificar (tecla E)`} disabled={busy} onClick={() => setCoding('selection')} /><Tool picture="comment" name={tr`Comentar (tecla C)`} disabled={busy} onClick={comment} /><Tool picture="note" name={tr`Levar para a nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />{board.ready && <Tool picture="board" name={tr`Destacar e pôr no quadro (tecla Q)`} disabled={busy} onClick={toCards} />}</>}
               <Tool picture="cite" name={tr`Citar: criar uma citação neste trecho`} disabled={busy} onClick={() => setCreating(true)} />
-              <Tool picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} />
+              <Tool picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={translate} />
+              {correctable && <Tool picture="pencil" name={tr`Corrigir o texto do PDF (tecla O)`} pressed={!!correcting} disabled={busy} onClick={correctText} />}
               {LINE}
               <Tool picture="panel" name={tr`Abrir o painel, para sublinhar ou copiar com referência`} onClick={() => setPanel(true)} />
               <Tool picture="close" name={tr`Cancelar (Esc)`} onClick={() => setSelection(null)} />
@@ -1235,7 +1265,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
                   {shown.in_zotero && (board.ready ? <IconButton picture="board" name={tr`Pôr no quadro`} hint={tr`Destaca com a última cor usada e põe o cartão no quadro ao lado (tecla Q)`} disabled={busy} onClick={toCards} />
                     : <IconButton picture="card" name={tr`Copiar como cartão`} hint={tr`Destaca com a última cor usada e copia para colar no Excalidraw (tecla Q)`} disabled={busy} onClick={toCards} />)}
                   {shown.in_zotero && <IconButton picture="note" name={tr`Levar para a nota`} hint={tr`Destaca com a última cor usada e leva o trecho, com a referência e um link, para onde está o cursor da nota de leitura (tecla N)`} disabled={busy} onClick={toNote} />}
-                  <IconButton picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={() => setTranslating(translating ? null : selection)} />
+                  <IconButton picture="translate" name={tr`Traduzir o trecho (tecla T)`} pressed={!!translating} onClick={translate} />
+                  {correctable && <IconButton picture="pencil" name={tr`Corrigir o texto do PDF (tecla O)`} hint={tr`O que o programa lê nestas palavras, quando não é o que está impresso`} pressed={!!correcting} disabled={busy} onClick={correctText} />}
                   <IconButton picture="cite" name={tr`Nova citação`} hint={tr`Diz que obra é citada neste trecho`} onClick={() => setCreating(true)} />
                   {marked && !marked.embedded && onText(marked) && <button className="btn" disabled={busy} onClick={() => changeMark({ passage: { start: selection[0], end: selection[1] } })}>{tr`Usar como trecho deste destaque`}</button>}
                   {selected && <button className="btn" disabled={busy} onClick={() => correct(() => api.resizeCitation(selected.id, shown.id, ...selection))}>{tr`Usar como trecho desta citação`}</button>}
@@ -1286,6 +1317,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
           ) : !creating && (
             <>
               <ErrorNote>{error}</ErrorNote>
+              {texted && <WaitingWords work={work.id} now={texted} onPut={() => { setSelection(null); setPutting(true); }} />}
               {checking && <LostThings lost={checking.lost} busy={busy} onPage={(p) => leap(p, null)} onForget={forgetLost} />}
               {note && (
                 <div className={`p-3 border-b border-line overflow-y-auto shrink-0 ${fromNote === note.id || heldNote ? 'max-h-[75%]' : 'max-h-48'}`}>
@@ -1332,6 +1364,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
       </div>
       <p role="status" className={copied ? 'fixed bottom-14 left-1/2 -translate-x-1/2 card px-4 py-2 z-20' : 'sr-only'}>{copied}</p>
       {translating && shown && <Translation key={String(translating)} doc={shown.id} range={translating} view={view} onClose={closeTranslation} />}
+      {correcting && shown && (
+        <Correct key={String(correcting)} work={work.id} doc={shown} range={correcting} inPlace={!!texted?.in_place} view={view} onTyped={(now) => { typed.current = now; }} onClose={closeCorrecting}
+          onDone={(said) => { typed.current = false; setSelection(null); toPages(); lookAtTexts(); say(said); }} />
+      )}
+      {putting && <PutInZotero work={work.id} again={!!texted?.in_place} onClose={() => { setPutting(false); lookAtTexts(); }} />}
       {shown && <Strip doc={shown} citations={onFile} selected={selected} page={page} onGo={leap} />}
       {peek && <Peek key={peek.note.id} called={peek} citations={work.citations.length ? work.citations.filter((c) => c.note_id === peek.note.id) : null} onHold={() => hold(peek.note.id)} onLeave={() => over(null)} onClose={closePeek}
         onCitation={(c) => { closePeek(); setPanel(true); if (c !== selected) select(c, 'stay'); }} />}
@@ -1369,6 +1406,13 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
       )}
     </div>
   );
+}
+
+/** The corrections go to the file of Zotero. It is open as long as the user wants, also after there is nothing left to put there. */
+function PutInZotero({ work, again, onClose }: { work: number; again: boolean; onClose: () => void }) {
+  const known = useRescans();
+  const [first] = useState(again); // once it is done the file is a copy of ours, and the window goes on saying what it did
+  return <ExchangeDialog id={work} back={false} again={first} known={known} onClose={onClose} />;
 }
 
 /** Back to where the last jump was made from, and forward again: the same steps as those of the browser. */

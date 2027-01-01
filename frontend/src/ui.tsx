@@ -72,10 +72,18 @@ export function Dialog({ title, onClose, children, wide, still }: { title: strin
   useEffect(() => {
     ref.current!.showModal(); // it gives the focus to the first button, unless a field is marked to have it
     ref.current!.querySelector<HTMLElement>('[data-first]')?.focus();
+    // The focus falls out when what had it goes, as a button that was clicked, and the screen behind would then answer to the keys: Esc would not close this.
+    const keep = (e: KeyboardEvent) => {
+      if (e.target instanceof Element && e.target.closest('dialog')) return;
+      e.stopPropagation();
+      ref.current!.focus();
+    };
+    addEventListener('keydown', keep, true);
+    return () => removeEventListener('keydown', keep, true);
   }, []);
   return (
-    <dialog ref={ref} onClose={onClose} onMouseDown={(e) => e.target === ref.current && ref.current!.close()}
-      className={`card m-auto p-0 text-inherit w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} ${still ? 'mt-[5vh] max-h-[90vh]' : ''}`}>
+    <dialog ref={ref} tabIndex={-1} onClose={onClose} onMouseDown={(e) => e.target === ref.current && ref.current!.close()}
+      className={`card m-auto p-0 text-inherit outline-none w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} ${still ? 'mt-[5vh] max-h-[90vh]' : ''}`}>
       <div className="p-5">
         <div className="flex items-center mb-4">
           <h2 className="title flex-1">{title}</h2>

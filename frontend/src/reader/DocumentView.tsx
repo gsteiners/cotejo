@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { useCodeDrop } from '../codes/drop';
 import { tr } from '../lang';
 import { isLight, useTheme } from '../theme';
-import type { Box, Citation, DocumentInfo, Figure, Note, PageContent, PageInfo } from '../types';
+import type { Box, Citation, DocumentInfo, Figure, Note, PageContent, PageInfo, TextFix } from '../types';
 import { Loading } from '../ui';
 import { FONTS, LEADINGS, Look, THEMES, WIDTHS } from './Appearance';
 import { Comments, CommentsShown, Spot } from './Comments';
@@ -67,6 +67,8 @@ export interface ViewProps {
   onCrop?: (page: number, box: Box) => void;
   /** The figure of a passage, being drawn: its edges can be dragged too. */
   area?: { page: number; box: Box } | null;
+  /** The words of a PDF that were corrected, while its file does not have them yet. */
+  corrected?: TextFix[];
   /** The crop whose edges can be dragged. */
   crop?: number | null;
   onReshape?: (box: Box) => void;

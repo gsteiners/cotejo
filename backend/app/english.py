@@ -115,6 +115,7 @@ ENGLISH: Dict[str, str] = {
     "A troca parou no meio: {}": "The exchange stopped halfway: {*}",
     "Este original não está mais guardado. Recarregue a lista.": "This original is no longer kept. Reload the list.",
     "O texto desta página não foi refeito.": "The text of this page was not redone.",
+    "O trecho é longo demais. Escolha só as palavras que quer corrigir.": "The passage is too long. Choose only the words you want to correct.",
     "O texto destas páginas já foi refeito.": "The text of these pages was already redone.",
     "Escolha as páginas a refazer.": "Choose the pages to redo.",
     "Esta página não existe neste arquivo.": "This page is not in this file.",

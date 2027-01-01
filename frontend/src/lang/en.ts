@@ -231,6 +231,7 @@ export const EN: Record<string, string> = {
   'Destaca e aplica o último código usado': 'Highlights and applies the last code used',
   'Copia o texto': 'Copies the text',
   'Traduz, com o tradutor escolhido nas configurações, ou fecha a tradução': 'Translates, with the translator chosen in the settings, or closes the translation',
+  'Em um PDF escaneado, corrige o texto que o programa lê nestas palavras. Enter guarda, e Esc desiste': 'In a scanned PDF, corrects the text the program reads in these words. Enter saves, and Esc gives up',
   'Leitor: com um destaque aberto': 'Reader: with a highlight open',
   'Aplica ou tira um código. Na lista, vale para todos os marcados': 'Applies or removes a code. In the list, it goes for all the marked ones',
   'Aplica o último código usado': 'Applies the last code used',
@@ -1111,6 +1112,21 @@ export const EN: Record<string, string> = {
   'Reabrir': 'Reopen',
   'Marcar como fechada de novo': 'Mark as closed again',
   'Marcar como fechada': 'Mark as closed',
+
+  // reader/Correct.tsx
+  'A busca e as citações só mudam em “Atualizar no Zotero…”.': 'The search and the citations only change with “Update in Zotero…”.',
+  'A busca e as citações só mudam em “Trocar no Zotero…”.': 'The search and the citations only change with “Exchange in Zotero…”.',
+  'Ver a página inteira': 'See the whole page',
+  'Corrigir o texto': 'Correct the text',
+  'Fechar sem guardar (Esc)': 'Close without saving (Esc)',
+  'Procurando estas palavras na cópia…': 'Looking for these words in the copy…',
+  'O texto desta obra está sendo refeito agora. Dá para corrigir as palavras quando terminar.': 'The text of this work is being redone now. Its words can be corrected when that is finished.',
+  'A cópia não tem nenhuma palavra neste lugar. Na página inteira, escreva a que falta junto da vizinha.': 'The copy has no word in this place. In the whole page, write the missing one together with the one beside it.',
+  'Correção desfeita.': 'Correction undone.',
+  'Guardado.': 'Saved.',
+  'A página está na fila. Quando a cópia ficar pronta, dá para corrigir as palavras dela.': 'The page is in the queue. When the copy is ready, its words can be corrected.',
+  'correção sua ainda não está no PDF': 'correction of yours is not in the PDF yet',
+  'correções suas ainda não estão no PDF': 'corrections of yours are not in the PDF yet',
 
   // reader/DocumentView.tsx
   'Parte {0}': 'Part {0}',
@@ -2188,6 +2204,9 @@ export const EN: Record<string, string> = {
   'Para conferir': 'To check',
 
   // views/Reader.tsx
+  'Para corrigir o texto, selecione palavras de uma página só.': 'To correct the text, select words on a single page.',
+  'Corrigir o texto do PDF (tecla O)': 'Correct the text of the PDF (O key)',
+  'O que o programa lê nestas palavras, quando não é o que está impresso': 'What the program reads in these words, when it is not what is printed',
   'Este não é o arquivo em que o programa leu as páginas, e não sei onde fica a que esta citação indica.': 'This is not the file whose pages the program read, and I cannot tell where the one this citation gives is.',
   'Só a citação de um arquivo do Zotero vira cartão.': 'Only a citation in a file from Zotero becomes a card.',
   'Esta citação não existe mais. Ela estava nesta página.': 'This citation no longer exists. It was on this page.',

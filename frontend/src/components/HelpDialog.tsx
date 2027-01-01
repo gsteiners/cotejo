@@ -76,6 +76,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['Ctrl + C', tr`Copia o texto`],
       ['T', tr`Traduz, com o tradutor escolhido nas configurações, ou fecha a tradução`],
       ['C', tr`Destaca com a última cor e escreve o comentário, ao lado do trecho`],
+      ['O', tr`Em um PDF escaneado, corrige o texto que o programa lê nestas palavras. Enter guarda, e Esc desiste`],
       ['Q', tr`Destaca com a última cor e copia como cartão, para colar no Excalidraw`],
       ['N', tr`Destaca com a última cor e leva o trecho para a nota de leitura`],
       ['S', tr`Destaca com a última cor e marca como essencial`],

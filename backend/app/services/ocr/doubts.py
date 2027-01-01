@@ -6,6 +6,10 @@ again, compared with the original as the first time, and only then does the new 
 
 It goes on after the copy is in Zotero: what is said then waits in the copy of here until the user puts that one there too (`exchange.py`).
 
+A word may also be corrected from the Reader, without leaving it: what is selected there is a place in the text that the work has, which may be that of before, and
+its words are found in the copy by where they are in the page (`selected`). The text on the screen does not change, as all the places kept in that page would move:
+what waits for the next exchange is only marked over it (`waiting`).
+
 A copy may have only some pages done again (`done_json`): the others are shown with the text that they have, and there nothing can be said.
 
 Nobody has to check it all. The doubts come in four groups, the ones that matter most first: in a highlight, in a note or a sentence that cites (`gain.py`) or
@@ -23,7 +27,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.db import db_session, json_loads
 from app.services import documents, highlights, pdf, under
-from app.services.ocr import fixes, layer, originals, queue, vote
+from app.services.ocr import fixes, layer, originals, quality, queue, vote
 from app.services.ocr.fixes import Box, Fix
 from app.services.pages import hyphened, load_pages, with_hyphens
 
@@ -31,6 +35,7 @@ Row = Dict[str, Any]
 OUTDATED = "O arquivo do Zotero mudou depois desta cópia: refaça-a."
 NO_ORIGINAL = queue.NO_ORIGINAL
 NOT_REDONE = "O texto desta página não foi refeito."
+MANY = 60  # words corrected at once from the Reader
 _texts: Dict[int, Tuple[Any, Dict[str, str]]] = {}  # by document, what is under its highlights in the copy, and of which copy that is
 
 
@@ -177,6 +182,48 @@ def page(conn: sqlite3.Connection, work_id: int, num: int) -> Row:
             for n, r in enumerate(rows) for w in r.words
         ],
         "fixes": [_shown(f, lost) for f in some],
+    }
+
+
+def _same_word(a: Box, b: Box) -> bool:
+    """Whether two boxes, each measured by who read the page in its own way, are of the same word, or one is of a part of the other."""
+    wide, high = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    return high > 0.4 * min(a[3] - a[1], b[3] - b[1]) and wide > 0.5 * min(a[2] - a[0], b[2] - b[0])
+
+
+def selected(conn: sqlite3.Connection, work_id: int, num: int, start: int, end: int) -> Row:
+    """The words of the copy that are in the place of a stretch of the text that the work has, as the Reader shows it. Without `redone`, they cannot be corrected."""
+    found = page(conn, work_id, num)
+    if not found["redone"]:
+        return {"redone": False, "words": []}
+    text = next(iter(load_pages(conn, queue.ready(conn, work_id)[0]["document_id"], num, num)), None)
+    places = [(w.x0, w.y0, w.x1, w.y1) for w in text.words if w.start < end and w.end > start] if text else []
+    if len(places) > MANY:
+        raise ValueError("O trecho é longo demais. Escolha só as palavras que quer corrigir.")
+    return {"redone": True, "words": [w for w in found["words"] if any(_same_word(w["box"], b) for b in places)]}
+
+
+def waiting(conn: sqlite3.Connection, work_id: int) -> Row:
+    """
+    What the user corrected and the file of the work does not have yet, for the Reader. `offered`: whether its text can be corrected there, or done again first, as
+    that of a PDF that was born with its text cannot.
+    """
+    doc = conn.execute("SELECT * FROM documents WHERE work_id = ? AND is_main = 1 AND format = 'pdf'", (work_id,)).fetchone()
+    job = conn.execute("SELECT * FROM ocr_jobs WHERE document_id = ?", (doc["id"],)).fetchone() if doc else None
+    if not job:
+        known = conn.execute("SELECT * FROM text_quality WHERE sha256 = ?", (doc["sha256"],)).fetchone() if doc and doc["sha256"] else None
+        return {"offered": bool(known) and quality.state_of(known) != "digital", "in_place": False, "waiting": []}
+    fixed, in_place = fixes.of_document(conn, doc["id"]), _is_in_place(conn, doc["id"])
+    late, since, there = set(json_loads(job["done_json"], [])), "", set()
+    if in_place:
+        late = set(queue.unsent(conn, doc["zotero_key"], job, fixed))
+        last = conn.execute("SELECT at, written_json FROM pdf_exchanges WHERE attachment_key = ? AND state = 'done' ORDER BY id DESC LIMIT 1", (doc["zotero_key"],)).fetchone()
+        since, there = last["at"], set(json_loads(last["written_json"], {}).get("pages", []))
+    said = {r["id"]: r["at"] for r in conn.execute("SELECT id, at FROM ocr_fixes WHERE document_id = ?", (doc["id"],))}
+    return {
+        "offered": True, "in_place": in_place,
+        # Of a page that is there, only what was said later; of one that was done again since, all.
+        "waiting": [_shown(f) for num in sorted(late) for f in fixed.get(num, ()) if not f.kept and (num not in there or said[f.id] >= since)],
     }
 
 

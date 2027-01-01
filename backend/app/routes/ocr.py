@@ -126,6 +126,18 @@ def words_of_page(work_id: int, num: int) -> Dict[str, Any]:
     return _asked(lambda conn: doubts.page(conn, work_id, num))
 
 
+@router.get("/works/{work_id}/ocr/words")
+def selected_words(work_id: int, page: int = Query(ge=1), start: int = Query(ge=0), end: int = Query(ge=1)) -> Dict[str, Any]:
+    """Those of the copy that are where a stretch of the text of the work is."""
+    return _asked(lambda conn: doubts.selected(conn, work_id, page, start, end))
+
+
+@router.get("/works/{work_id}/ocr/fixes")
+def waiting(work_id: int) -> Dict[str, Any]:
+    """What was corrected and is not in the file of the work yet."""
+    return _asked(lambda conn: doubts.waiting(conn, work_id))
+
+
 @router.get("/works/{work_id}/ocr/marks")
 def marks(work_id: int) -> Dict[str, Any]:
     try:
