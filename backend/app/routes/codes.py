@@ -108,6 +108,12 @@ def undo_code(edit_id: int) -> Dict[str, Any]:
     return _tree()
 
 
+@router.post("/redo/{edit_id}")
+def redo_code(edit_id: int) -> Dict[str, Any]:
+    _change(lambda: codes.redo(edit_id))
+    return _tree()
+
+
 class Question(BaseModel):
     every: List[str] = Field(default=[], max_length=500)
     some: List[str] = Field(default=[], max_length=500)

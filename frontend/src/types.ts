@@ -292,6 +292,9 @@ export interface Undoable {
   works: number;
 }
 
+/** What redoing would do in a work: the last thing that was undone there, in the citations or in the highlights, if nothing came after. */
+export type Redoable = { id: number; /** In how many works it was undone, and will be redone. */ works: number } & ({ of: 'citations'; action: Undoable['action'] } | { of: 'highlights'; action: HighlightEdit['action'] });
+
 /** What a correction, or undoing one, did to the citations of the work. */
 /** What the language model read in a note and the program did not. */
 export interface AiSuggestion {
@@ -323,6 +326,7 @@ export interface Correction {
   changed: Citation[];
   removed: number[];
   undoable: Undoable | null;
+  redoable: Redoable | null;
   /** The note as it is now, when it is a note that was corrected. */
   note_id?: number;
 }
@@ -510,6 +514,7 @@ export interface HighlightChange {
   changed: Highlight[];
   keys: string[];
   undoable: HighlightEdit | null;
+  redoable: Redoable | null;
 }
 
 /** A highlight whose text is not that of the PDF. */
@@ -558,6 +563,7 @@ export interface CodeTree {
   pinned: string[];
   recent: string[];
   undoable: { id: number; action: 'create' | 'describe' | 'rename' | 'join' | 'delete'; label: string; at: string } | null;
+  redoable: CodeTree['undoable'];
   synced: boolean;
   /** The code that was just made or changed. */
   key: string;

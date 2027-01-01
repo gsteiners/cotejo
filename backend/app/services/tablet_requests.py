@@ -424,7 +424,7 @@ def _row(r: Row) -> Row:
 def _take_back(conn: sqlite3.Connection, request: Request, edit_id: int) -> None:
     """Undoes what a request did. A passage goes back also when something else was corrected later in the citation."""
     try:
-        corrections.undo(conn, edit_id)
+        corrections.undo(conn, edit_id, for_good=True)  # the tablet was told that it is not wanted any more
     except corrections.CorrectionError:
         edit = conn.execute("SELECT before_json, undone FROM citation_edits WHERE id = ?", (edit_id,)).fetchone()
         was = next(iter(json.loads(edit["before_json"])), {"id": 0})

@@ -15,6 +15,8 @@ say in the new text: undoing puts back a citation as it is in the text that is t
 A note may be corrected too, with all its citations (`correct_note`, by the rules of `note_edits.py`). It leaves unreviewed the citations that were so,
 which are then replaced as the others, and so the note is corrected again before anything is matched. The rows such an edit keeps are always
 those of the reading that is there.
+
+What was undone may be done again (`redo`), until something else is corrected or the file is read again: see `redo.py`.
 """
 
 import json
@@ -28,7 +30,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from app.db import index_passages, insert_row
-from app.services import note_edits
+from app.services import note_edits, redo as again
 from app.services.note_edits import Renoted
 from app.services.pages import Flow, Page, Position, flow, load_pages, passage_text
 
@@ -74,6 +76,7 @@ def _make(conn: sqlite3.Connection, work_id: int, action: str, before: Sequence[
     ids = [_write(conn, r) for r in after]
     after = [get(conn, i) for i in ids]
     index_passages(conn, [*ids, *(r["id"] for r in before)])
+    again.forget(conn, work_id)
     edit_id = insert_row(conn, "citation_edits", {
         "work_id": work_id, "action": action, "batch": batch, "before_json": json.dumps(before, ensure_ascii=False), "after_json": json.dumps(after, ensure_ascii=False),
         "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "notes_json": json.dumps(notes, ensure_ascii=False) if notes else "",
@@ -87,7 +90,7 @@ def _change(conn: sqlite3.Connection, work_id: int, action: str, before: Sequenc
     ids = [r["id"] for r in after]
     renoted = [{"note_id": n["id"]} for n in notes["after"]] if notes else []  # some may have no citation
     return {
-        "edit_id": edit_id, "changed": after, "removed": sorted({r["id"] for r in before} - set(ids)), "undoable": undoable(conn, work_id),
+        "edit_id": edit_id, "changed": after, "removed": sorted({r["id"] for r in before} - set(ids)), "undoable": undoable(conn, work_id), "redoable": again.redoable(conn, work_id),
         "ai": _opinions_after(conn, work_id, [*before, *after, *renoted]),
     }
 
@@ -110,28 +113,29 @@ def undoable(conn: sqlite3.Connection, work_id: int) -> Optional[Row]:
     return dict(row) if row else None
 
 
+def _edit(row: sqlite3.Row) -> Row:
+    return {**dict(row), "before": json.loads(row["before_json"]), "after": json.loads(row["after_json"]), "notes": json.loads(row["notes_json"] or "null")}
+
+
 def edits_of(conn: sqlite3.Connection, work_id: int) -> List[Row]:
-    return [
-        {**dict(r), "before": json.loads(r["before_json"]), "after": json.loads(r["after_json"]), "notes": json.loads(r["notes_json"] or "null")}
-        for r in conn.execute("SELECT * FROM citation_edits WHERE work_id = ? AND undone = 0 ORDER BY id", (work_id,))
-    ]
+    return [_edit(r) for r in conn.execute("SELECT * FROM citation_edits WHERE work_id = ? AND undone = 0 ORDER BY id", (work_id,))]
 
 
-def undo(conn: sqlite3.Connection, edit_id: int) -> Row:
+def undo(conn: sqlite3.Connection, edit_id: int, for_good: bool = False) -> Row:
     """
     Puts back what a correction changed, unless a later one has changed the same citation again. One made in several works
-    is undone in all of them; what it gives back is of the work of this edit.
+    is undone in all of them; what it gives back is of the work of this edit. What is undone `for_good` cannot be done again.
     """
     found = conn.execute("SELECT work_id, undone, batch FROM citation_edits WHERE id = ?", (edit_id,)).fetchone()
     if not found or found["undone"]:
         raise CorrectionError("Esta correção já foi desfeita.")
     if found["batch"]:
         for other in conn.execute("SELECT id, work_id FROM citation_edits WHERE batch = ? AND undone = 0 AND id != ? ORDER BY id", (found["batch"], edit_id)).fetchall():
-            _undo(conn, other["id"], other["work_id"], elsewhere=True)
-    return _undo(conn, edit_id, found["work_id"], elsewhere=False)
+            _undo(conn, other["id"], other["work_id"], True, for_good)
+    return _undo(conn, edit_id, found["work_id"], False, for_good)
 
 
-def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool) -> Row:
+def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool, for_good: bool) -> Row:
     edits = edits_of(conn, work_id)
     edit = next(e for e in edits if e["id"] == edit_id)
     before, touched = edit["before"], {r["id"] for r in edit["before"] + edit["after"]}
@@ -151,12 +155,58 @@ def _undo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool)
     # The file may have been read again since, so each citation is found again in it.
     place = _Finder(conn)
     ids = [_write(conn, place.settle(r)) for r in before]
-    conn.execute("UPDATE citation_edits SET undone = 1 WHERE id = ?", (edit_id,))
+    if for_good:
+        again.forget(conn, work_id)
+    conn.execute("UPDATE citation_edits SET undone = ? WHERE id = ?", (1 if for_good else again.turn(conn, work_id), edit_id))
     index_passages(conn, touched)
     changed = [get(conn, i) for i in ids]
     return {
-        "changed": changed, "removed": sorted(removed), "undoable": undoable(conn, work_id),
+        "changed": changed, "removed": sorted(removed), "undoable": undoable(conn, work_id), "redoable": again.redoable(conn, work_id),
         "ai": _opinions_after(conn, work_id, [*edit["after"], *changed, *({"note_id": n["id"]} for n in (edit["notes"] or {}).get("before", []))]),
+    }
+
+
+def redo(conn: sqlite3.Connection, edit_id: int) -> Row:
+    """Does again the last correction that was undone, in all the works it was made in. It is the same edit, in force again."""
+    found = conn.execute("SELECT work_id, undone, batch FROM citation_edits WHERE id = ?", (edit_id,)).fetchone()
+    if not found or not found["undone"]:
+        raise CorrectionError("Esta correção já está valendo.")
+    if found["undone"] == 1:
+        raise CorrectionError("Houve outra mudança depois, e esta correção não pode mais ser refeita.")
+    if found["batch"]:
+        for other in conn.execute("SELECT id, work_id FROM citation_edits WHERE batch = ? AND undone > 1 AND id != ? ORDER BY id", (found["batch"], edit_id)).fetchall():
+            _redo(conn, other["id"], other["work_id"], elsewhere=True)
+    return _redo(conn, edit_id, found["work_id"], elsewhere=False)
+
+
+def _redo(conn: sqlite3.Connection, edit_id: int, work_id: int, elsewhere: bool) -> Row:
+    if again.last_of(conn, "citation_edits", work_id) != edit_id:
+        title = conn.execute("SELECT title FROM works WHERE id = ?", (work_id,)).fetchone()[0]
+        raise CorrectionError(f"Em “{title}”, outra correção foi desfeita depois. Refaça primeiro essa correção, no Leitor." if elsewhere else "Refaça primeiro a correção que foi desfeita por último.")
+    edit = _edit(conn.execute("SELECT * FROM citation_edits WHERE id = ?", (edit_id,)).fetchone())
+    before, after, notes = edit["before"], edit["after"], edit["notes"]
+    for r in before:
+        get(conn, r["id"])  # or it says that it is not there any more
+    known = {r["id"] for r in before + after}
+    change = Renoted(notes["before"], notes["after"], notes["chosen"], notes["note"]) if notes and notes["after"] else None
+    if change:  # as in `_correct_note`. What is in these notes and was not in the correction goes along with them
+        beside = [r for r in _of_notes(conn, change.before) if r["id"] not in known]
+        change = change._replace(after=_save_notes(conn, change.after))
+        after = after + [note_edits.follow(change, r) for r in beside]
+    removed = {r["id"] for r in before} - {r["id"] for r in after}
+    for event_id in removed:
+        conn.execute("DELETE FROM citation_events WHERE id = ?", (event_id,))
+    place = _Finder(conn)
+    ids = [_write(conn, place.settle(r)) for r in after]
+    if change:
+        _drop_notes(conn, work_id, change)
+    conn.execute("UPDATE citation_edits SET undone = 0 WHERE id = ?", (edit_id,))
+    index_passages(conn, known | set(ids))
+    changed = [get(conn, i) for i in ids]
+    return {
+        "edit_id": edit_id, "changed": changed, "removed": sorted(removed), "undoable": undoable(conn, work_id), "redoable": again.redoable(conn, work_id),
+        "ai": _opinions_after(conn, work_id, [*before, *changed, *({"note_id": n["id"]} for n in (change.after if change else []))]),
+        **({"note_id": change.after[change.chosen]["id"]} if change else {}),
     }
 
 

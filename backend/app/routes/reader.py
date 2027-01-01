@@ -459,6 +459,11 @@ def undo_highlight(edit_id: int) -> Dict[str, Any]:
     return _mark(lambda conn: highlights.undo(conn, edit_id))
 
 
+@router.post("/highlight-edits/{edit_id}/redo")
+def redo_highlight(edit_id: int) -> Dict[str, Any]:
+    return _mark(lambda conn: highlights.do_again(conn, edit_id))
+
+
 ZOTERO_KEY = r"^[A-Z0-9]{8}$"
 
 
@@ -718,6 +723,11 @@ def create_from_note(note_id: int, req: Cited) -> Dict[str, Any]:
 @router.post("/corrections/{edit_id}/undo")
 def undo(edit_id: int) -> Dict[str, Any]:
     return _correct(lambda conn: corrections.undo(conn, edit_id))
+
+
+@router.post("/corrections/{edit_id}/redo")
+def redo(edit_id: int) -> Dict[str, Any]:
+    return _correct(lambda conn: corrections.redo(conn, edit_id))
 
 
 # --------------------------------------------------------------------------- checking while reading

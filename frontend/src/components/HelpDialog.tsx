@@ -54,6 +54,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['Esc', tr`Solta o que está selecionado e volta à lista`],
       [tr`Clique`, tr`Fora do que está selecionado, faz o mesmo que Esc`],
       ['Ctrl + Z', tr`Desfaz a última mudança em citações ou destaques`],
+      ['Ctrl + Shift + Z | Ctrl + Y', tr`Refaz o que você desfez, enquanto não houver outra mudança na obra`],
       ['Ctrl + + | Ctrl + -', tr`Aumenta ou diminui a página`],
       [tr`Ctrl + roda do mouse`, tr`O mesmo, no ponto em que está o mouse`],
       ['Ctrl + 0', tr`Volta a 100%`],
@@ -116,7 +117,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
     items: [
       ['N', tr`Sem nada selecionado, abre a nota para continuar a escrever`],
       ['Ctrl + B | Ctrl + I', tr`Negrito ou itálico`],
-      ['Ctrl + Z | Ctrl + Y', tr`Desfaz ou refaz o que foi escrito na nota`],
+      ['Ctrl + Z | Ctrl + Shift + Z', tr`Desfaz ou refaz o que foi escrito na nota`],
       ['Tab | Shift + Tab', tr`Em uma lista, põe o item dentro do anterior ou o tira`],
       [tr`Clique`, tr`No link de um trecho, vai até ele na página`],
       [tr`Ctrl + clique`, tr`Abre qualquer outro link`],
@@ -132,7 +133,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       [tr`Shift + arrastar`, tr`Na página, seleciona o texto dentro do que está aberto, em vez de levá-lo para o quadro`],
       [tr`Clique`, tr`Em um cartão, leva a página até o trecho dele, também em outra obra`],
       ['Ctrl + S', tr`Salva o quadro no cofre do Obsidian`],
-      ['Ctrl + Z', tr`Com o quadro em uso, desfaz o que foi feito nele`],
+      ['Ctrl + Z | Ctrl + Shift + Z', tr`Com o quadro em uso, desfaz ou refaz o que foi feito nele`],
     ],
   },
   {
@@ -155,7 +156,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       [tr`Clique`, tr`Em “Concentrados em uma obra”, embaixo da busca, deixa na árvore só os códigos com cinco trechos ou mais em que uma só obra tem 60% ou mais`],
       [tr`Arrastar`, tr`Leva o código, ou todos os marcados se ele é um deles, para dentro de outro ou para o primeiro nível. Em Juntar, que aparece no outro código, viram um só. Sobre um destaque, também no Leitor de outra janela, são aplicados a ele`],
       [tr`Shift + clique`, tr`Na janela separada, no botão +: na codificação em sequência, aplica sem passar ao destaque seguinte`],
-      ['Ctrl + Z', tr`Na janela separada, desfaz o último código aplicado dali`],
+      ['Ctrl + Z | Ctrl + Shift + Z', tr`Na janela separada, desfaz ou refaz o último código aplicado dali`],
     ],
   },
   {
@@ -201,7 +202,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
     title: tr`Barra do Leitor`,
     areas: ['leitor'],
     items: [
-      ['contents', tr`Sumário`], ['pages', tr`Páginas`], ['back', tr`Voltar`], ['fit', tr`Ajustar à largura`], ['comments', tr`Comentários`], ['crop', tr`Recortar`], ['board', tr`Quadro`], ['undo', tr`Desfazer`],
+      ['contents', tr`Sumário`], ['pages', tr`Páginas`], ['back', tr`Voltar`], ['fit', tr`Ajustar à largura`], ['comments', tr`Comentários`], ['crop', tr`Recortar`], ['board', tr`Quadro`], ['undo', tr`Desfazer`], ['redo', tr`Refazer`],
       ['done', tr`Fechar a obra`], ['codesWindow', tr`Códigos em janela`], ['panel', tr`Painel`],
     ],
   },
@@ -225,7 +226,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
     items: [['pencil', tr`Corrigir`], ['split', tr`Dividir`], ['join', tr`Juntar`], ['map', tr`Ver no mapa`], ['book', tr`Ver a obra citada`], ['beside', tr`Abrir obra na divisão`]],
   },
   { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
-  { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
+  { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['redo', tr`Refazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
   { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`], ['join', tr`É a mesma pessoa…`], ['goal', tr`Criar meta`]] },
   { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
 ];

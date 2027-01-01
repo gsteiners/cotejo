@@ -41,6 +41,8 @@ export interface ReaderState {
   error: string;
   /** The last change in the highlights of the work, when it is what undoing would undo. */
   undo: { id: number; label: string } | null;
+  /** The same of redoing. */
+  redo: { id: number; label: string } | null;
 }
 type Told = ReaderState & { name: string; at: number };
 export type OtherReader = Told & { id: string };
@@ -50,7 +52,8 @@ export type Order =
   /** With `link`, it comes from a tab that is about to close: see `reader/Arrival.tsx`. */
   | { do: 'open'; to: string; link?: MarkLink }
   | { do: 'code'; aim: string; path: string; on: boolean; stay: boolean }
-  | { do: 'undo'; id: number };
+  | { do: 'undo'; id: number }
+  | { do: 'redo'; id: number };
 
 const channel = 'BroadcastChannel' in window ? new BroadcastChannel('cotejo') : null;
 const send = (m: Message) => channel?.postMessage(m);
@@ -78,7 +81,7 @@ export function useChanges(on: (c: Change) => void) {
 
 // --------------------------------------------------------------------------- the Reader of this window
 
-export const IDLE: ReaderState = { work: 0, title: '', aim: null, sequence: false, busy: false, error: '', undo: null };
+export const IDLE: ReaderState = { work: 0, title: '', aim: null, sequence: false, busy: false, error: '', undo: null, redo: null };
 
 let telling: ReaderState | null = null;
 let seen = Date.now();

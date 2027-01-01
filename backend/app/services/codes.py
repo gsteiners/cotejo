@@ -16,7 +16,7 @@ from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.db import db_session, insert_row
-from app.services import codebook, excerpts, highlights, maps, zotero
+from app.services import codebook, excerpts, highlights, maps, redo as redo_rules, zotero
 from app.services.codebook import Book, clean, is_code, key_of, path_of, under
 from app.services.highlights import HighlightError
 from app.services.llm_provider import get_settings
@@ -183,6 +183,7 @@ def _record(conn: sqlite3.Connection, action: str, label: str, before: Book, aft
         "added": sorted(after.codes - before.codes), "dropped": sorted(before.codes - after.codes),
         "meta": {k: [before.meta.get(k), after.meta.get(k)] for k in touched},
     }
+    _forget_undone(conn)
     insert_row(conn, "code_edits", {
         "action": action, "label": label, "renames_json": json.dumps(renames or {}, ensure_ascii=False), "changes_json": json.dumps({"book": book, **(done or {})}, ensure_ascii=False),
         "after_edit": conn.execute("SELECT COALESCE(MAX(id), 0) FROM highlight_edits").fetchone()[0], "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
@@ -330,6 +331,16 @@ def undoable(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 
+def redoable(conn: sqlite3.Connection) -> Optional[Dict[str, Any]]:
+    """The last of them that was undone, if nothing was done to the codes after: see `redo.py`."""
+    row = conn.execute("SELECT id, action, label, created_at AS at FROM code_edits WHERE undone > 1 ORDER BY undone DESC LIMIT 1").fetchone()
+    return dict(row) if row else None
+
+
+def _forget_undone(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE code_edits SET undone = 1 WHERE undone > 1")
+
+
 def undo(edit_id: int) -> None:
     """Takes back the latest change to a code. What was coded meanwhile stays."""
 
@@ -350,7 +361,9 @@ def undo(edit_id: int) -> None:
         for key in {key_of(t) for t in was["added"]} - left - was["meta"].keys():
             book._put(key, removed=True)  # or the note of Zotero, which may have it, would bring it back
         _save(conn, book)
-        conn.execute("UPDATE code_edits SET undone = 1 WHERE id = ?", (edit_id,))
+        conn.execute("UPDATE code_edits SET undone = (SELECT MAX(1, MAX(undone)) + 1 FROM code_edits) WHERE id = ?", (edit_id,))
+        if row["renames_json"] != "{}":
+            redo_rules.forget_highlights(conn)
         renames = {new: old for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"}
         _move_lists(conn, {key_of(new): key_of(old) for new, old in renames.items()})
         for goal_id, (old, new) in changes.get("goals", {}).items():  # of two codes that were joined, each goal goes back to its own
@@ -366,6 +379,55 @@ def undo(edit_id: int) -> None:
             highlights._begin(conn)
             return back(conn, None)
     _with_zotero(back)
+
+
+def redo(edit_id: int) -> None:
+    """
+    Does again the last change to a code that was undone. A new name, or a deletion, reaches everything that has the code by now, also what was
+    coded meanwhile, as it did the first time; so what it did is noted again, for the next undoing.
+    """
+
+    def said(meta: Optional[codebook.Meta]) -> Tuple[str, str]:
+        return (meta["color"], meta["memo"]) if meta and not meta["removed"] else ("", "")
+
+    def again(conn: sqlite3.Connection, library: Optional[Library]) -> None:
+        last = redoable(conn)
+        if not last or last["id"] != edit_id:
+            raise CodeError("Refaça primeiro a mudança que foi desfeita por último.")
+        renames = json.loads(row["renames_json"])
+        done: Dict[str, Any] = {}
+        if library:
+            things = _everywhere(conn, library, {**changes["highlights"], **changes["items"]})
+            done = _retag(conn, things, lambda _, tags: {renames.get(t, t) for t in tags} - {None})
+        book, was = load(conn), changes["book"]
+        stands = {key for key, (before, _) in was["meta"].items() if said(book.meta.get(key)) == said(before)}  # not changed in another program
+        book.remember(was["added"])
+        book.codes -= set(was["dropped"])
+        left = {key_of(t) for t in book.all(used(conn))}
+        for key, (_, after) in was["meta"].items():
+            if after and key in stands and not (after["removed"] and key in left):
+                book._put(key, *said(after), removed=bool(after["removed"]))
+        _save(conn, book)
+        moves = {old: new for old, new in renames.items() if new}
+        _move_lists(conn, {key_of(old): key_of(new) for old, new in moves.items()})
+        if moves:
+            done["goals"] = _move_goals(conn, {key_of(old): path_of(new) for old, new in moves.items()})
+        if renames:
+            redo_rules.forget_highlights(conn)
+        conn.execute(
+            "UPDATE code_edits SET undone = 0, changes_json = ?, after_edit = (SELECT COALESCE(MAX(id), 0) FROM highlight_edits) WHERE id = ?",
+            (json.dumps({"book": was, **done}, ensure_ascii=False), edit_id),
+        )
+
+    with db_session() as conn:
+        row = conn.execute("SELECT * FROM code_edits WHERE id = ? AND undone > 1", (edit_id,)).fetchone()
+        if not row:
+            raise CodeError("Houve outra mudança nos códigos depois, e esta não pode mais ser refeita.")
+        changes = json.loads(row["changes_json"])
+        if "highlights" not in changes:
+            highlights._begin(conn)
+            return again(conn, None)
+    _with_zotero(again)
 
 
 # --------------------------------------------------------------------------- pinned and recent codes
@@ -410,6 +472,8 @@ def tag_to_apply(conn: sqlite3.Connection, name: str) -> str:
         tag = book.tag_for(name, used(conn))
     except ValueError as e:
         raise CodeError(str(e)) from e
+    if tag not in book.all(used(conn)):
+        _forget_undone(conn)  # to give a new name to what was there, or to delete it, would leave this one out
     book.remember([tag])
     _save(conn, book)
     _set(conn, "codes_recent", [key_of(tag), *(k for k in _setting(conn, "codes_recent", []) if k != key_of(tag))][:MAX_RECENT])
@@ -472,7 +536,7 @@ def tree(conn: sqlite3.Connection) -> Dict[str, Any]:
         })
     known = {c["key"] for c in codes}
     return {
-        "codes": codes, "undoable": undoable(conn), "synced": bool(_setting(conn, "codes_synced", 0)),
+        "codes": codes, "undoable": undoable(conn), "redoable": redoable(conn), "synced": bool(_setting(conn, "codes_synced", 0)),
         **{name: [k for k in _setting(conn, f"codes_{name}", []) if k in known] for name in ("pinned", "recent")},
     }
 

@@ -234,6 +234,6 @@ export async function gather(map: string, title: string, params: URLSearchParams
     params: new URLSearchParams({ ...shown, colecao: collection || WHOLE }).toString(),
     at: new Date().toLocaleDateString(LOCALE),
     // The notes on the codes are of the user, and no map shows them but in passing.
-    codes: codes && { codes: codes.codes.map((c) => ({ ...c, memo: '' })), pinned: [], recent: [], undoable: null, synced: true, key: '' },
+    codes: codes && { codes: codes.codes.map((c) => ({ ...c, memo: '' })), pinned: [], recent: [], undoable: null, redoable: null, synced: true, key: '' },
   };
 }

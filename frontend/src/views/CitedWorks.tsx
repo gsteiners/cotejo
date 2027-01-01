@@ -21,7 +21,7 @@ export function CitedWorks() {
   /** Others to be joined to the one that is open. */
   const [others, setOthers] = useState<CitedSummary[]>([]);
   useEffect(() => setOthers([]), [chosen]);
-  const [done, setDone] = useState<{ edit: number; text: string } | null>(null);
+  const [done, setDone] = useState<{ edit: number; text: string; undone?: boolean } | null>(null);
   const { busy, error, run } = useAction();
   const choose = (event: number) => goInPlace('biblioteca', 'citadas', { c: event || null, q });
   const toggle = (s: CitedSummary) => setOthers((before) => (before.some((o) => o.key === s.key) ? before.filter((o) => o.key !== s.key) : [...before, s]));
@@ -67,8 +67,8 @@ export function CitedWorks() {
       <section className="p-4 overflow-y-auto min-w-0">
         {done && (
           <p role="status" className="card px-3 py-2 mb-4 flex items-center gap-3 text-xs">
-            <span className="flex-1">{done.text}</span>
-            <button className="btn" disabled={busy} onClick={() => run(async () => { await api.undoCorrection(done.edit); setDone(null); await again(); })}>{tr`Desfazer tudo`}</button>
+            <span className="flex-1">{done.undone ? tr`Desfeito.` : done.text}</span>
+            <button className="btn" disabled={busy} onClick={() => run(async () => { await (done.undone ? api.redoCorrection : api.undoCorrection)(done.edit); setDone({ ...done, undone: !done.undone }); await again(); })}>{done.undone ? tr`Refazer tudo` : tr`Desfazer tudo`}</button>
             <button className="btn" onClick={() => setDone(null)}>{tr`Fechar aviso`}</button>
           </p>
         )}

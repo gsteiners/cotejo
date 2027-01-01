@@ -9,7 +9,7 @@ from typing import Any, Dict, List, NamedTuple, Optional
 import httpx
 
 from app.db import PDF_DIR, insert_row, rebuild_fts, stored_pdf_path
-from app.services import ai_review, carry, corrections, epub_pictures
+from app.services import ai_review, carry, corrections, epub_pictures, redo
 from app.services.citations import engine, identify, store
 from app.services.epub import read_epub
 from app.services.llm_provider import get_settings
@@ -128,6 +128,7 @@ def store_reading(conn: sqlite3.Connection, work_id: int, document_id: int, pars
     if parsed["reading"] is None:  # nobody looked at how it cites
         conn.execute("UPDATE documents SET profile_json = '{}' WHERE id = ?", (document_id,))
     carried = corrections.reapply(conn, work_id, document_id, pages, before)
+    redo.forget(conn, work_id)  # what was undone is of the text and of the citations of before
     carry.take(conn, work_id, before)
     ai_review.after_reading(conn, work_id)
     checking.after_reading(conn, work_id, carried)

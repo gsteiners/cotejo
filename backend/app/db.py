@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS citation_edits (
     action TEXT NOT NULL, -- confirm | update | resize | split | merge | reject | create | note
     before_json TEXT NOT NULL,
     after_json TEXT NOT NULL,
-    undone INTEGER DEFAULT 0,
+    undone INTEGER DEFAULT 0, -- 0 is in force; from 2 on it can be done again: see services/redo.py
     created_at TEXT DEFAULT ''
 );
 
@@ -451,7 +451,7 @@ CREATE TABLE IF NOT EXISTS highlight_edits (
     work_id INTEGER NOT NULL REFERENCES works(id) ON DELETE CASCADE,
     action TEXT NOT NULL, -- create | update | delete | code | join | essential | review | text
     changes_json TEXT NOT NULL, -- {key: {attachment, before, after}}, where `null` is not being there; in `review`, {key: {before, after}} with what is in `highlight_reviews`; in `text`, also `noted`, the row that `highlight_texts` had
-    undone INTEGER DEFAULT 0,
+    undone INTEGER DEFAULT 0, -- 0 is in force; from 2 on it can be done again: see services/redo.py
     created_at TEXT DEFAULT ''
 );
 
@@ -494,7 +494,7 @@ CREATE TABLE IF NOT EXISTS code_edits (
     renames_json TEXT DEFAULT '{}', -- {tag: new tag}, `null` when it was deleted
     changes_json TEXT NOT NULL, -- {book: {before, after}, highlights: as in highlight_edits, items: {key: {before, after}}}
     after_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` at the time: undoing an older one must know the new names
-    undone INTEGER DEFAULT 0,
+    undone INTEGER DEFAULT 0, -- 0 is in force; from 2 on it can be done again: see services/redo.py
     created_at TEXT DEFAULT ''
 );
 

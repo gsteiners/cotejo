@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app import language
 from app.db import db_session, resolve_upload
-from app.services import ai_review, answers, corrections, documents, finder, highlights, maps, obsidian
+from app.services import ai_review, answers, corrections, documents, finder, highlights, maps, obsidian, redo
 from app.services.citation_engine import as_one, get_citation_universe
 from app.services.documents import read_document, resolve_document
 from app.services.ingestor import READABLE, slugify
@@ -235,10 +235,10 @@ def get_work(work_id: int) -> Dict[str, Any]:
 
 @router.get("/works/{work_id}/highlights")
 def get_highlights(work_id: int) -> Dict[str, Any]:
-    """The user's Zotero annotations in every file of the work, in reading order, and the last change made to them here."""
+    """The user's Zotero annotations in every file of the work, in reading order, and the last change made to them here. `redoable` is of the citations too (`services/redo.py`)."""
     with db_session() as conn:
         _get_work(conn, work_id)
-        return {"items": highlights.of_work(conn, work_id), "undoable": highlights.undoable(conn, work_id)}
+        return {"items": highlights.of_work(conn, work_id), "undoable": highlights.undoable(conn, work_id), "redoable": redo.redoable(conn, work_id)}
 
 
 def _find_file(conn: sqlite3.Connection, work_id: int, document_id: Optional[int], formats: Iterable[str]) -> sqlite3.Row:

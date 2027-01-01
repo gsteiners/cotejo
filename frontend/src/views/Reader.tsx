@@ -46,7 +46,7 @@ import { go, goInPlace, href, useRoute } from '../route';
 import { Left, around, comeBack, stepNow, takeStep, useTurn, useWhere } from '../steps';
 import { openWindow } from '../popout';
 import { IDLE, announce, tellReader, useChanges, useOrders, useTellReader } from '../sync';
-import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, NoteWish, PageContent, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
+import { AiSuggestion, BareNote, Box, Checking, Citation, Cited, Correction, HIGHLIGHT_COLORS, HIGHLIGHT_KINDS, Highlight, HighlightChange, HighlightEdit, Note, NoteWish, PageContent, Redoable, STANCES, StaleTexts, Undoable, WorkDetail, WorkFile, pageLabel, yearLabel, zoteroLink } from '../types';
 import { Dialog, Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 
 const LAST = 'cotejo.leitor';
@@ -109,7 +109,7 @@ function Book({ id, picker, board, readable }: { id: number; picker: ReactNode; 
   const highlights = useData(() => api.highlights(id), [id, version]);
   useChanges((c) => {
     if (c.what === 'marks' && (!c.work || c.work === id)) highlights.reload();
-    else if (c.what === 'citations') work.reload();
+    else if (c.what === 'citations') { work.reload(); highlights.reload(); } // these say what can be redone
     else if (c.what === 'text' && c.work === id) setVersion(forgetPages());
   });
   // Zotero gives, with what it receives, what it had of new in the same highlight.
@@ -146,7 +146,8 @@ const rangeIn = (written: string | null): Range | null => {
 const showable = (d: WorkFile) => (d.format === 'pdf' && d.found) || (d.format === 'epub' && (d.found || d.status === 'read'));
 /** What was selected last, in the page or in the lists, which open there when it is let go of. */
 const lastSeen = { citation: 0, mark: 0 };
-type Marks = { items: Highlight[]; undoable: HighlightEdit | null };
+/** `redoable` is of the citations too: whatever changes them says here what can be redone. */
+type Marks = { items: Highlight[]; undoable: HighlightEdit | null; redoable: Redoable | null };
 const hasCard = (h: Highlight) => !!(h.text || h.comment || h.area);
 const looks = (h: Highlight) => [h.text, h.comment, h.color, h.kind, h.sort_index, h.area].join('|');
 
@@ -399,7 +400,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     const coded = [...latestMarks.current.items.filter((h) => r.keys.includes(h.zotero_key)), ...r.changed].some((h) => h.tags.length);
     const items = [...latestMarks.current.items.filter((h) => !r.keys.includes(h.zotero_key)), ...r.changed]
       .sort((a, b) => order(a) - order(b) || a.page_num - b.page_num || (a.sort_index < b.sort_index ? -1 : a.sort_index > b.sort_index ? 1 : a.id - b.id));
-    latestMarks.current = { items, undoable: r.undoable };
+    latestMarks.current = { items, undoable: r.undoable, redoable: r.redoable };
     onMarks(latestMarks.current);
     watchOutbox();
     announce({ what: 'marks', work: work.id });
@@ -786,6 +787,8 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     const touched = new Set([...r.removed, ...r.changed.map((c) => c.id)]);
     const all = [...work.citations.filter((c) => !touched.has(c.id)), ...r.changed].sort((a, b) => a.page_num - b.page_num || a.end_pos - b.end_pos || a.id - b.id);
     onWork({ ...work, citations: all, undoable: r.undoable, ai: r.ai });
+    latestMarks.current = { ...latestMarks.current, redoable: r.redoable };
+    onMarks(latestMarks.current);
     announce({ what: 'citations' });
     setMode(null);
     setSelection(null);
@@ -879,13 +882,19 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const dismissMissing = () => !busy && run(async () => { const ai = await api.dismissSuggestion(absent!.id); onWork({ ...work, ai }); afterMissing(ai.suggestions); });
 
   const markIsLast = !!all.undoable && (!work.undoable || all.undoable.at >= work.undoable.at);
-  const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && (work.undoable.works > 1 ? tr`a correção em ${work.undoable.works} obras` : UNDO[work.undoable.action]);
-  const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), (r) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); }) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), (r) => {
+  const correctionLabel = (e: Pick<Undoable, 'action' | 'works'>) => (e.works > 1 ? tr`a correção em ${e.works} obras` : UNDO[e.action]);
+  const undoLabel = markIsLast ? UNDO_MARK[all.undoable!.action] : work.undoable && correctionLabel(work.undoable);
+  /** What was undone, or redone, is shown. */
+  const showMarks = (r: HighlightChange) => { if (r.changed.length > 10) return; if (r.changed[0]) selectMark(r.changed[0], null, true); else if (marked) select(null, 'stay', true); };
+  const showCorrected = (ofNote: boolean) => (r: Correction) => {
     const back = r.changed.find((c) => c.id === selected?.id) ?? r.changed[0];
-    const ofNote = work.undoable!.action === 'note';
     if (!ofNote || (back ? back.id !== selected?.id || !heldNote : !note)) select(back ?? null, null, true);
-    if (ofNote) noteChanged(back ? back.note_id : note?.id ?? null, back);
-  });
+    if (ofNote) noteChanged(back ? back.note_id : r.note_id ?? note?.id ?? null, back);
+  };
+  const undo = () => markIsLast ? !busy && mark(() => api.undoHighlight(all.undoable!.id), showMarks) : work.undoable && correct(() => api.undoCorrection(work.undoable!.id), showCorrected(work.undoable.action === 'note'));
+  const again = all.redoable;
+  const redoLabel = again && (again.of === 'highlights' ? UNDO_MARK[again.action] : correctionLabel(again));
+  const redo = () => !again ? undefined : again.of === 'highlights' ? !busy && mark(() => api.redoHighlight(again.id), showMarks) : correct(() => api.redoCorrection(again.id), showCorrected(again.action === 'note'));
   const splitAt = selection && selected && passageOf(selected) && before(passageOf(selected)![0], selection[0]) && before(selection[0], passageOf(selected)![1]) ? selection[0] : null;
   const split = (at: Range[0] | null) => correct(() => api.splitCitation(selected!.id, at), () => setMode('edit'));
 
@@ -930,8 +939,9 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (opening.current && !e.ctrlKey && !e.metaKey && !e.altKey) return e.preventDefault();
     if (e.altKey || at.closest('dialog') || at.closest('[contenteditable=true]') || (key !== 'escape' && at.closest('input, textarea, select'))) return;
     if (e.ctrlKey || e.metaKey) {
-      if (e.shiftKey) return;
-      if (key === 'c' && selection && getSelection()?.isCollapsed !== false) copy(chosenText);
+      if (e.shiftKey ? key === 'z' : key === 'y') redo();
+      else if (e.shiftKey) return;
+      else if (key === 'c' && selection && getSelection()?.isCollapsed !== false) copy(chosenText);
       else if (key === 'z') undo();
       else return;
     } else if (key === 'e' && !creating && (selection || marked || (picked.size && tab === 'highlights' && !selected))) openCodes();
@@ -1077,7 +1087,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
   const aimText = aim === 'selection' ? shown && plainText(pagesOf(shown.id, selection!, version), selection!) : aim && aim.length === 1 && (highlights.find((h) => h.id === aim[0])?.text || marked?.comment || (marked?.area && file ? `${HIGHLIGHT_KINDS.image} · ${placeLabel(marked, file)}` : ''));
   // A citation or a comment being written keeps the passage, and the code would take it away.
   useTellReader({
-    work: work.id, title: work.title, sequence: !!sequence, busy, error, undo: markIsLast ? { id: all.undoable!.id, label: undoLabel || '' } : null,
+    work: work.id, title: work.title, sequence: !!sequence, busy, error, undo: markIsLast ? { id: all.undoable!.id, label: undoLabel || '' } : null, redo: again?.of === 'highlights' ? { id: again.id, label: redoLabel || '' } : null,
     aim: aim && !creating && !fresh ? { key: aimKey, marks: aim === 'selection' ? 0 : aim.length, text: (aimText || '').slice(0, 300), color: aim !== 'selection' && marked ? marked.color : '', codes: aim === 'selection' ? [] : [...codesOn(aim)], locked } : null,
   });
   useOrders((o) => {
@@ -1098,6 +1108,11 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
     if (o.do === 'undo') {
       if (!markIsLast || all.undoable!.id !== o.id) return tr`Já houve outra mudança no Leitor. Desfaça por lá.`;
       undo();
+      return '';
+    }
+    if (o.do === 'redo') {
+      if (again?.of !== 'highlights' || again.id !== o.id) return tr`Já houve outra mudança no Leitor. Refaça por lá.`;
+      redo();
       return '';
     }
     if (!aim || locked || creating || fresh || aimKey !== o.aim) return tr`O que estava selecionado mudou no Leitor. Nada foi aplicado.`;
@@ -1145,6 +1160,7 @@ function Desk({ work, marks: all, picker, board, readable, version, onWork, onMa
         {(shown || board.shown) && <DivisionButtons value={division} onChange={divide} />}
         {obsidian && <IconButton picture="board" name={tr`Quadro`} hint={tr`Um desenho do Excalidraw ao lado da página, guardado no seu cofre do Obsidian`} pressed={board.shown} onClick={() => { if (board.shown && second) setSecond(null); else board.toggle(); }} />}
         <IconButton picture="undo" name={undoLabel ? tr`Desfazer ${undoLabel} (Ctrl+Z)` : tr`Nada para desfazer`} disabled={!undoLabel || busy} onClick={undo} />
+        <IconButton picture="redo" name={redoLabel ? tr`Refazer ${redoLabel} (Ctrl+Shift+Z)` : tr`Nada para refazer`} disabled={!redoLabel || busy} onClick={redo} />
         <div className="flex flex-wrap items-center gap-2 ml-auto">
         {inMarks.marked.size > 0 && <button className="btn btn-primary" disabled={!toCheck} onClick={() => startReview('marked')} title={tr`Uma de cada vez, só as citações que caem nos seus destaques`}>{tr`Conferir nos destaques ${toCheck || ''}`}</button>}
         <button className={`btn ${inMarks.marked.size ? '' : 'btn-primary'}`} disabled={!doubtful} onClick={() => startReview('doubtful')} title={tr`Uma de cada vez, só as citações em que o programa tem dúvida`}>{tr`Conferir dúvidas ${doubtful || ''}`}</button>

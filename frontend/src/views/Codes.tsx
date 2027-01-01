@@ -67,6 +67,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
   const code = chosen.length === 1 ? find(tree, chosen[0]) : undefined;
   const choose = (key: string, step = true) => ask({ ...NOTHING, e: [key] }, step, windowed && step ? { ver: 1 } : {});
   const undo = tree.undoable;
+  const redo = tree.redoable;
 
   // ---- codes dragged from the tree, and the codes of a passage
   asked.current = query;
@@ -91,7 +92,9 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
       const said = join ? (many ? tr`${codes.length} códigos foram juntados a “${nameOf(to!.path)}”.${memos && tr` Os memos de todos ficaram.`}` : tr`“${nameOf(one.path)}” foi juntado a “${nameOf(to!.path)}”.${memos && tr` Os dois memos ficaram.`}`)
         : where ? (many ? tr`${codes.length} códigos estão agora em ${where}.` : tr`“${nameOf(one.path)}” está agora em ${where}.`)
           : many ? tr`${codes.length} códigos estão agora no primeiro nível.` : tr`“${nameOf(one.path)}” está agora no primeiro nível.`;
-      setDid({ said, undo: () => { setDid(null); drop.inDialog(() => api.undoCode(t.undoable!.id), () => { if (!join) follow(moves.map(([from, now]) => [now, from])); }); } });
+      const tell = (t: CodeTree) => setDid({ said, undo: () => { setDid(null); drop.inDialog(() => api.undoCode(t.undoable!.id), (t) => { if (!join) follow(moves.map(([from, now]) => [now, from])); takenBack(t); }); } });
+      const takenBack = (t: CodeTree) => setDid({ said: UNDONE, redo: () => { setDid(null); drop.inDialog(() => api.redoCode(t.redoable!.id), (t) => { follow(moves); tell(t); }); } });
+      tell(t);
     });
   };
   const onDrop = (dragged: Code[], to: Code | null, join: boolean) => {
@@ -104,14 +107,15 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
     if (same.length) setClash({ codes, to, same });
     else place(codes, to, join);
   };
-  const changeMark = (work: number, change: () => Promise<HighlightChange>, said = '') => {
+  const changeMark = (work: number, change: () => Promise<HighlightChange>, said = '', back = false) => {
     setDid(null);
     drop.run(async () => {
-      const { undoable } = await change();
+      const { undoable, redoable } = await change();
       watchCodes();
       watchOutbox();
       announce({ what: 'marks', work });
-      if (said) setDid({ said, undo: () => changeMark(work, () => api.undoHighlight(undoable!.id)) });
+      if (back) setDid({ said: UNDONE, redo: () => changeMark(work, () => api.redoHighlight(redoable!.id), said) });
+      else if (said) setDid({ said, undo: () => changeMark(work, () => api.undoHighlight(undoable!.id), said, true) });
     });
   };
   const held = tree.codes.filter((c) => heldKeys.includes(c.key));
@@ -132,6 +136,7 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
         <div className="flex gap-1.5 mb-2">
           <button className="btn btn-primary" onClick={() => setCreating('')}>{tr`Novo código`}</button>
           <IconButton picture="undo" className="min-w-0" name={undo ? tr`Desfazer ${UNDO[undo.action]} “${undo.label}”` : tr`Nada para desfazer`} disabled={!undo || busy} onClick={() => act(() => api.undoCode(undo!.id))}>{windowed && <span className="truncate">{tr`Desfazer nos códigos`}</span>}</IconButton>
+          <IconButton picture="redo" name={redo ? tr`Refazer ${UNDO[redo.action]} “${redo.label}”` : tr`Nada para refazer`} disabled={!redo || busy} onClick={() => act(() => api.redoCode(redo!.id))} />
           {!windowed && <IconButton picture="codesWindow" className="ml-auto" name={tr`Janela separada`} hint={tr`Os códigos em uma janela ao lado do Leitor, para codificar sem cobrir a página`} onClick={() => openWindow('codigos', { params })} />}
         </div>
         {tree.codes.length ? <Tree chosen={chosen} excluded={query.nao} onChoose={choose} onToggle={(key) => ask(toggle(query, key))} leaning={!!params.get('concentrados')} onLeaning={(on) => change({ concentrados: on ? 1 : null })} aim={windowed ? { codes: aim.aim && !aim.aim.locked ? aim.aim.codes : null, onApply: aim.apply } : undefined} dragging={dragging} /> : <p className="text-muted text-xs">{tree.synced ? tr`Nenhum código ainda.` : tr`Sincronize com o Zotero para trazer os códigos que você já tem.`}</p>}
@@ -171,7 +176,8 @@ export function Codes({ windowed = false }: { windowed?: boolean }) {
   );
 }
 
-interface Did { said: string; undo: () => void }
+interface Did { said: string; undo?: () => void; redo?: () => void }
+const UNDONE = tr`Desfeito.`;
 
 /** What came of codes that were dragged or taken off, over both sides of the screen, as they may have been dropped in either. */
 function Dropped({ busy, error, did, onClose }: { busy: boolean; error: string; did: Did | null; onClose: () => void }) {
@@ -185,7 +191,7 @@ function Dropped({ busy, error, did, onClose }: { busy: boolean; error: string; 
   const shown = busy || error || did;
   return (
     <div role="status" className={shown ? 'fixed bottom-6 left-1/2 -translate-x-1/2 z-20 card shadow-lg px-4 py-2 flex items-center gap-3 w-max max-w-[calc(100vw-2rem)]' : 'sr-only'}>
-      {busy ? tr`Aguarde…` : error ? <span className="text-bad">{error}</span> : did && <><span>{did.said}</span><button className="link" onClick={did.undo}>{tr`Desfazer`}</button></>}
+      {busy ? tr`Aguarde…` : error ? <span className="text-bad">{error}</span> : did && <><span>{did.said}</span><button className="link" onClick={did.undo ?? did.redo}>{did.undo ? tr`Desfazer` : tr`Refazer`}</button></>}
       {!busy && shown && <button className="text-muted hover:text-strong" aria-label={tr`Fechar`} onClick={onClose}>×</button>}
     </div>
   );

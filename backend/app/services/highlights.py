@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
 from app.db import insert_row
-from app.services import epub_address, pdf, reviewing, zotero
+from app.services import epub_address, pdf, redo, reviewing, zotero
 from app.services.corrections import Searchable
 from app.services.documents import resolve_document
 from app.services.epub import page_of_cfi
@@ -412,14 +412,23 @@ def editable(conn: sqlite3.Connection, highlight_ids: Sequence[int]) -> List[sql
     return [r for r in rows if not r["embedded"]] or [_editable(conn, rows[0]["id"])]
 
 
+def _never_sent(conn: sqlite3.Connection, key: str) -> bool:
+    """Whether Zotero never had a highlight that is about to go. Then it will not be in the trash there, and is to be made again if it comes back here."""
+    waiting = _queued(conn, key)
+    return bool(waiting and waiting["base_json"] == "null" and not waiting["sent_json"])
+
+
 def _record(conn: sqlite3.Connection, work_id: int, action: str, changes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     """Makes the changes, `{key: {attachment, before, after}}`, and records them."""
     for key, c in changes.items():
+        if c["after"] is None:
+            c["unsent"] = _never_sent(conn, key)
         _put(conn, key, c["attachment"], c["after"])
     return _remember(conn, work_id, action, changes)
 
 
 def _remember(conn: sqlite3.Connection, work_id: int, action: str, changes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
+    redo.forget(conn, work_id)
     insert_row(conn, "highlight_edits", {
         "work_id": work_id, "action": action, "changes_json": json.dumps(changes, ensure_ascii=False), "created_at": f"{datetime.now():%Y-%m-%d %H:%M:%S}",
     })
@@ -427,7 +436,7 @@ def _remember(conn: sqlite3.Connection, work_id: int, action: str, changes: Dict
 
 
 def _result(conn: sqlite3.Connection, work_id: int, keys: Sequence[str]) -> Dict[str, Any]:
-    return {"changed": of_work(conn, work_id, keys), "keys": list(keys), "undoable": undoable(conn, work_id)}
+    return {"changed": of_work(conn, work_id, keys), "keys": list(keys), "undoable": undoable(conn, work_id), "redoable": redo.redoable(conn, work_id)}
 
 
 def new_key() -> str:
@@ -588,35 +597,63 @@ def undo(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
         raise HighlightError("Esta mudança já foi desfeita.")
     if undoable(conn, edit["work_id"])["id"] != edit_id:
         raise HighlightError("Desfaça primeiro a mudança mais recente.")
+    return _go(conn, edit, "after", "before", redo.turn(conn, edit["work_id"]))
+
+
+def do_again(conn: sqlite3.Connection, edit_id: int) -> Dict[str, Any]:
+    """Makes again the last change that was undone: the same, the other way around. It is the same edit, in force again."""
+    _begin(conn)
+    edit = conn.execute("SELECT * FROM highlight_edits WHERE id = ?", (edit_id,)).fetchone()
+    if not edit or not edit["undone"]:
+        raise HighlightError("Esta mudança já está valendo.")
+    if edit["undone"] == 1:
+        raise HighlightError("Houve outra mudança depois, e esta não pode mais ser refeita.")
+    if redo.last_of(conn, "highlight_edits", edit["work_id"]) != edit_id:
+        raise HighlightError("Refaça primeiro a mudança que foi desfeita por último.")
+    # What was there when it was undone may have been deleted in Zotero since. To change a highlight is no reason to bring it back, nor one to delete those that were to be joined to it.
+    changes = json.loads(edit["changes_json"]) if edit["action"] != "review" else {}
+    kept = [key for key, c in changes.items() if c["before"] and c["after"]]
+    gone = [key for key in kept if not conn.execute("SELECT 1 FROM highlights WHERE zotero_key = ?", (key,)).fetchone()]
+    if gone and (len(gone) == len(changes) or edit["action"] == "join"):
+        raise HighlightError("O destaque desta mudança não existe mais, e ela não pode ser refeita.")
+    return _go(conn, edit, "before", "after", 0)
+
+
+def _go(conn: sqlite3.Connection, edit: sqlite3.Row, source: str, to: str, undone: int) -> Dict[str, Any]:
+    """Takes the highlights of an edit from one of its sides to the other, and says how it is left."""
+    edit_id, known = edit["id"], json.loads(edit["changes_json"])
+    conn.execute("UPDATE highlight_edits SET undone = ? WHERE id = ?", (undone, edit_id))
     if edit["action"] == "review":
-        changes = json.loads(edit["changes_json"])
-        for key, c in changes.items():
-            reviewing.put(conn, key, *c["before"], reviewing.moment())
-        conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit_id,))
-        return _result(conn, edit["work_id"], list(changes))
+        for key, c in known.items():
+            reviewing.put(conn, key, *c[to], reviewing.moment())
+        return _result(conn, edit["work_id"], list(known))
     changes = {
         key: {"attachment": c["attachment"], **{side: _renamed_since(conn, edit_id, c[side]) for side in ("before", "after")}}
-        for key, c in json.loads(edit["changes_json"]).items()
+        for key, c in known.items()
     }
     texts = edit["action"] == "text"  # of a highlight, what came later is worth more than its old text: another passage, or that it was deleted
     told: Dict[str, Tuple[State, State]] = {}
     for key, c in changes.items():
         now = conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (key,)).fetchone()
-        if c["before"] is None:
-            _put(conn, key, c["attachment"], None, {**c["after"], "deleted": 1})
+        if c[to] is None:
+            known[key]["unsent"] = _never_sent(conn, key)
+            _put(conn, key, c["attachment"], None, {**c[source], "deleted": 1})
         elif now is None:
-            if not texts:
-                _put(conn, key, c["attachment"], c["before"], {**c["before"], "deleted": 1})
+            if not texts and not (undone == 0 and c[source]):
+                _put(conn, key, c["attachment"], c[to], None if known[key].get("unsent") else {**c[to], "deleted": 1})
         else:
-            _put(conn, key, c["attachment"], merge(c["after"], c["before"], state_of(now), "theirs" if texts else "mine")[0] if c["after"] else c["before"])
+            _put(conn, key, c["attachment"], merge(c[source], c[to], state_of(now), "theirs" if texts else "mine")[0] if c[source] else c[to])
             if texts:
                 told[key] = state_of(now), state_of(conn.execute("SELECT * FROM highlights WHERE zotero_key = ?", (key,)).fetchone())
-                _note_again(conn, key)
+                if undone:
+                    _note_again(conn, key)
+                elif told[key][1]["text"] == c[to]["text"]:
+                    conn.execute("DELETE FROM highlight_texts WHERE zotero_key = ?", (key,))
     if texts:
         from app.services import checking  # which imports this module
 
         checking.follow_texts(conn, edit["work_id"], told)
-    conn.execute("UPDATE highlight_edits SET undone = 1 WHERE id = ?", (edit_id,))
+    conn.execute("UPDATE highlight_edits SET changes_json = ? WHERE id = ?", (json.dumps(known, ensure_ascii=False), edit_id))
     return _result(conn, edit["work_id"], list(changes))
 
 
@@ -629,6 +666,7 @@ def take_back_texts(conn: sqlite3.Connection, work_id: int, since: int) -> None:
     from app.services import checking  # which imports this module
 
     _begin(conn)
+    redo.forget(conn, work_id)
     passage = UNITS["passage"]
     told: Dict[str, Tuple[State, State]] = {}
     for edit in conn.execute("SELECT id, changes_json FROM highlight_edits WHERE work_id = ? AND action = 'text' AND undone = 0 AND id > ? ORDER BY id DESC", (work_id, since)).fetchall():

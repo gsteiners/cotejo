@@ -26,23 +26,25 @@ export function useAim() {
   };
   const last = since && reader?.work === since.work && reader.undo && reader.undo.id > since.undo ? reader.undo : null;
   const undo = () => { if (last) ask({ do: 'undo', id: last.id }); };
+  const undone = since && reader?.work === since.work && reader.redo && reader.redo.id > since.undo ? reader.redo : null;
+  const redo = () => { if (undone) ask({ do: 'redo', id: undone.id }); };
 
   const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
   onKey.current = (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || !last || (e.target as HTMLElement).closest('dialog, textarea, select, input:not([type=checkbox])')) return;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'z' || !(e.shiftKey ? undone : last) || (e.target as HTMLElement).closest('dialog, textarea, select, input:not([type=checkbox])')) return;
     e.preventDefault();
-    undo();
+    if (e.shiftKey) redo(); else undo();
   };
   useEffect(() => {
     const listen = (e: KeyboardEvent) => onKey.current(e);
     addEventListener('keydown', listen);
     return () => removeEventListener('keydown', listen);
   }, []);
-  return { reader, aim, apply, last, undo, problem: problem || (since ? reader?.error ?? '' : ''), forget: () => setSince(null) };
+  return { reader, aim, apply, last, undo, undone, redo, problem: problem || (since ? reader?.error ?? '' : ''), forget: () => setSince(null) };
 }
 
 /** Always of the same height, so that the codes below do not move when something is selected in the Reader. */
-export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnType<typeof useAim>) {
+export function AimBanner({ reader, aim, apply, last, undo, undone, redo, problem }: ReturnType<typeof useAim>) {
   const { codes: tree } = useShared();
   const what = !aim ? '' : aim.marks > 1 ? tr`${aim.marks} destaques escolhidos` : aim.marks ? tr`Destaque` : tr`Trecho marcado`;
   return (
@@ -64,6 +66,7 @@ export function AimBanner({ reader, aim, apply, last, undo, problem }: ReturnTyp
         {problem ? <span className="text-bad flex-1 min-w-0 truncate" title={problem}>{problem}</span>
           : <span className="flex-1 min-w-0 truncate">{aim && !aim.locked && (reader!.sequence ? tr`+ aplica e vem o próximo; com Shift, fica neste` : tr`+ aplica o código; o nome mostra os trechos`)}</span>}
         {last && <button className="link shrink-0" title={tr`Desfazer ${last.label} (Ctrl+Z)`} onClick={undo}>{tr`Desfazer`}</button>}
+        {undone && <button className="link shrink-0" title={tr`Refazer ${undone.label} (Ctrl+Shift+Z)`} onClick={redo}>{tr`Refazer`}</button>}
       </p>
     </section>
   );

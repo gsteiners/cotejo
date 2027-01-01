@@ -5,7 +5,7 @@ import type { MarkLink } from './reader/links';
 import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, GoalParagraph, GoalSaid, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -61,7 +61,7 @@ export const api = {
   prepareSearch: () => call('/api/search/ready'),
   work: (id: number) => call<WorkDetail>(`/api/works/${id}`),
   star: (id: number) => call(`/api/works/${id}/star`, 'POST'),
-  highlights: (id: number) => call<{ items: Highlight[]; undoable: HighlightEdit | null }>(`/api/works/${id}/highlights`),
+  highlights: (id: number) => call<{ items: Highlight[]; undoable: HighlightEdit | null; redoable: Redoable | null }>(`/api/works/${id}/highlights`),
   reextract: (id: number, document_id?: number) => call<{ events_created: number }>(`/api/works/${id}/reextract?${query({ document_id })}`, 'POST'),
   deleteWork: (id: number) => call<{ title: string; citations_removed: number; pdf_removed: boolean }>(`/api/works/${id}`, 'DELETE'),
   starWorks: (works: number[], starred: boolean) => call('/api/works/starred', 'PUT', { works, starred }),
@@ -129,6 +129,7 @@ export const api = {
   followCitation: (name: string, file: string) => call<{ work_id: number; document_id: number; citation: number | null }>(`/api/citation-links?${query({ name, file })}`),
   openLink: (link: MarkLink) => call('/api/highlight-links/open', 'POST', link),
   undoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/undo`, 'POST'),
+  redoHighlight: (edit: number) => call<HighlightChange>(`/api/highlight-edits/${edit}/redo`, 'POST'),
   /** Puts codes, by name, and takes them off, by key. */
   codeHighlights: (ids: number[], body: { add?: string[]; remove?: string[] }) => call<HighlightChange>('/api/highlight-codes', 'POST', { ids, ...body }),
   /** The highlights whose text is not that of the PDF any more, and giving some of them the one it has there now. */
@@ -219,6 +220,7 @@ export const api = {
   citedWork: (event: number) => call<CitedDetail>(`/api/cited/${event}`),
   correctEverywhere: (ids: number[], cited: Partial<Cited>) => call<{ edit_id: number; citations: number; works: number; example: number }>('/api/cited', 'POST', { ids, ...cited }),
   undoCorrection: (id: number) => call<Correction>(`/api/corrections/${id}/undo`, 'POST'),
+  redoCorrection: (id: number) => call<Correction>(`/api/corrections/${id}/redo`, 'POST'),
 
   createBundle: (name: string) => call<Bundle>('/api/bundles', 'POST', { name }),
   deleteBundle: (id: number) => call(`/api/bundles/${id}`, 'DELETE'),
@@ -295,6 +297,7 @@ export const api = {
   moveCodes: (keys: string[], to: string, join: boolean) => call<CodeTree>('/api/codes/move', 'POST', { keys, to, join }),
   deleteCodes: (keys: string[]) => call<CodeTree>('/api/codes/delete', 'POST', { keys }),
   undoCode: (edit: number) => call<CodeTree>(`/api/codes/undo/${edit}`, 'POST'),
+  redoCode: (edit: number) => call<CodeTree>(`/api/codes/redo/${edit}`, 'POST'),
   marks: (ids: number[]) => call<CodedPassages>('/api/codes/marks', 'POST', { ids }),
   codedPassages: (question: CodeQuestion) => call<CodedPassages>('/api/codes/passages', 'POST', question),
 
