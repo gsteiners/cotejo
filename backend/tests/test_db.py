@@ -11,7 +11,7 @@ from app import db
 
 class TestMigrations(unittest.TestCase):
     def setUp(self):
-        self.dir = Path(tempfile.mkdtemp())
+        self.dir = Path(tempfile.mkdtemp(dir=db.DATA_DIR))
         (self.dir / "pdfs").mkdir()
         for name, value in (("DATA_DIR", self.dir), ("PDF_DIR", self.dir / "pdfs"), ("DB_PATH", self.dir / "t.db")):
             p = mock.patch.object(db, name, value)
