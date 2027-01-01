@@ -245,7 +245,7 @@ class TestMovedFolder(SnapshotCase):
 
     def test_they_are_offered_and_brought(self):
         self.assertIsNone(self.call()["left"])
-        self.assertEqual(self.move(), {"folder": str(self.folder), "count": 1})
+        self.assertEqual(self.move(), {"folder": str(self.folder), "count": 1, "goals": 0})
         self.assertEqual(self.names(), [])  # nothing is brought without the user, and none is made that would be the same as the last
         self.assertIsNone(self.bring(True)["left"])
         self.assertEqual(self.names(), ["Qualificação"])

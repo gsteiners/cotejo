@@ -11,6 +11,7 @@ import { href, useRoute } from '../route';
 import { Bridge } from '../thesis/Bridge';
 import { Excerpts } from '../thesis/Excerpts';
 import { Gaps } from '../thesis/Gaps';
+import { Goals, MakeGoal } from '../thesis/Goals';
 import { Review } from '../thesis/Review';
 import { Support } from '../thesis/Support';
 import { WholeDissertation } from '../thesis/Whole';
@@ -18,7 +19,7 @@ import { ClaimChoices, ClaimOf, Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, p
 import { Empty, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const LIBRARY = { perguntas: tr`Perguntas`, ponte: tr`Ponte entre coleções`, lacunas: tr`Lacunas`, fichamento: tr`Fichamento` };
-const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia` };
+const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia`, metas: tr`Metas de revisão` };
 const WIDE = ['ponte', 'lacunas', 'inteira', 'apoio'];
 const GROUPS: Groups = [[tr`Acervo`, LIBRARY], [tr`Escrita`, WRITING]];
 
@@ -29,7 +30,7 @@ export function Thesis() {
     <div className={`p-4 mx-auto ${WIDE.includes(part) ? 'max-w-[1500px]' : 'max-w-5xl'}`}>
       <AreaNav area="dissertacao" label={tr`Dissertação`} groups={GROUPS} current={part} />
       {part === 'perguntas' ? <Questions /> : part === 'ponte' ? <Bridge /> : part === 'lacunas' ? <Gaps /> : part === 'fichamento' ? <Excerpts />
-        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : <Review />}
+        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : part === 'metas' ? <Goals /> : <Review />}
     </div>
   );
 }
@@ -197,7 +198,8 @@ function Card({ hypothesis: h, reload }: { hypothesis: Hypothesis; reload: () =>
         </div>
         <div className="flex gap-2">
           <button className="btn btn-primary" disabled={!!search.status} onClick={() => search.ask('hypothesis', `${h.title} ${h.claim}`.trim().slice(0, 4000))}>{tr`Procurar trechos ${focus ? tr`em ${focus.name}` : tr`no acervo`}`}</button>
-          <button className="btn btn-danger ml-auto" onClick={() => confirm(tr`Excluir a hipótese “${h.title}”?`) && run(async () => { await api.deleteHypothesis(h.id); await reload(); })}>{tr`Excluir`}</button>
+          <span className="ml-auto"><MakeGoal of={h.title} start={{ title: '', hypothesis: h.id }} /></span>
+          <button className="btn btn-danger" onClick={() => confirm(tr`Excluir a hipótese “${h.title}”?`) && run(async () => { await api.deleteHypothesis(h.id); await reload(); })}>{tr`Excluir`}</button>
         </div>
         <AskStatus {...search} />
         {search.answer && <AnswerView answer={search.answer} actions={(event) => <SideButtons hypothesis={h} eventId={event} onChange={reload} />} />}

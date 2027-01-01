@@ -12,6 +12,7 @@ import { Support as Rests, SupportWork, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { AboutBalance, Balance, BalanceOf, isPart } from './Balance';
 import { ByChapter, many, named, OfDissertation, percent } from './Folder';
+import { MakeGoal } from './Goals';
 import { AboutSources, isSource, SourceOf, Sources } from './Sources';
 
 const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, equilibrio: tr`Equilíbrio`, fontes: tr`Fontes`, codigos: tr`Codificado e não usado` };
@@ -157,9 +158,11 @@ function Sections({ data, chapter, onPick }: { data: Rests; chapter: string; onP
             const leans = s.citations >= data.lean && s.most * 2 >= s.citations;
             const bare = !s.citations && s.words >= BARE;
             const top = of.get(s.top);
+            const goal = { chapter: s.chapter, section: s.name, ...(bare ? { title: tr`Dizer em que se apoia a seção “${cut(s.name, 120)}”`, note: tr`${many(s.words)} palavras sem nenhuma citação.` }
+              : { title: tr`Procurar outro apoio para a seção “${cut(s.name, 120)}”`, note: top && tr`${s.most} das ${s.citations} citações são de ${named(top, 200)}.` }) };
             return (
               <tr key={i} className="border-t border-line">
-                <td className="p-1.5">{s.name}{!chapter && names.get(s.chapter) !== s.name && <span className="block text-muted">{cut(names.get(s.chapter)!, 70)}</span>}</td>
+                <td className="p-1.5"><span className="flex items-start gap-2"><span className="flex-1">{s.name}{!chapter && names.get(s.chapter) !== s.name && <span className="block text-muted">{cut(names.get(s.chapter)!, 70)}</span>}</span>{(bare || leans) && <MakeGoal key={`${s.chapter}|${s.name}`} of={s.name} start={goal} />}</span></td>
                 <td className="p-1.5 text-right tabular-nums text-muted">{many(s.words)}</td>
                 <td className="p-1.5 text-right tabular-nums" style={bare ? { color: 'var(--color-orange)' } : undefined}>{s.citations}</td>
                 <td className="p-1.5 text-right tabular-nums">{s.works}</td>
@@ -179,6 +182,10 @@ function Codes({ chapter, version, open, onPick }: { chapter: string; version: s
   const { change } = useMap();
   const limit = useCodeLimit();
   const { data, error } = useData(() => (limit.code ? api.dissertationCodes(limit, chapter) : Promise.resolve(null)), [codeKey(limit), chapter, version]);
+  // A goal has one code: with many chosen, they are only said.
+  const { codes } = useShared();
+  const picked = (limit.code ?? []).map((k) => codes?.codes.find((c) => c.key === k)?.path ?? k);
+  const goal = { chapter, code: picked.length === 1 ? picked[0] : undefined };
   const sheet = (): Row[] => [[tr`Obra`, tr`Destaques ainda não usados`, tr`Destaques usados`, tr`Citações da obra`], ...(data?.works ?? []).map((w) => [fullWork(w), w.left.length, w.used.length, w.cited])];
   return (
     <>
@@ -189,13 +196,13 @@ function Codes({ chapter, version, open, onPick }: { chapter: string; version: s
       {!limit.code ? <p className="text-muted p-2">{tr`Escolha um ou mais códigos para ver o que você já destacou sobre o tema e ${chapter ? tr`este capítulo` : tr`a dissertação`} ainda não usou.`}</p>
         : !data ? <Loading error={error} /> : !data.total ? <p className="text-muted p-2">{tr`Nenhum destaque com estes códigos.`}</p> : (
           <>
-            <p className="text-xs text-muted px-1.5 mb-2">{tr`${data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} já ${data.used === 1 ? tr`usado` : tr`usados`}. Um destaque conta como usado quando o texto cita a página dele ou traz as suas palavras entre aspas.`}</p>
+            <div className="flex items-start gap-3 px-1.5 mb-2"><p className="text-xs text-muted flex-1">{tr`${data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} já ${data.used === 1 ? tr`usado` : tr`usados`}. Um destaque conta como usado quando o texto cita a página dele ou traz as suas palavras entre aspas.`}</p>{data.used < data.total && <MakeGoal key={`${chapter}|${codeKey(limit)}`} of={picked.join(', ')} start={{ ...goal, title: tr`Usar no texto o que codifiquei em “${cut(picked.join(', '), 200)}”`, note: tr`${data.total - data.used} de ${times(data.total, tr`destaque`, tr`destaques`)} ainda sem uso.` }} />}</div>
             <table className="w-full text-xs">
               <thead className="text-muted text-left"><tr><th className="p-1.5 font-normal">{tr`Obra`}</th><th className="p-1.5 font-normal text-right">{tr`Não usados`}</th><th className="p-1.5 font-normal text-right">{tr`Usados`}</th><th className="p-1.5 font-normal text-right">{tr`Citações`}</th></tr></thead>
               <tbody>
                 {data.works.map((w) => {
                   const cell = (what: 'left' | 'used') => (w[what].length ? <button className="link tabular-nums" aria-pressed={open === `${what}|${w.id}|${w[what].join(',')}`} onClick={() => onPick(`${what}|${w.id}|${w[what].join(',')}`)}>{w[what].length}</button> : <span className="text-muted">0</span>);
-                  return <tr key={w.id} className="border-t border-line"><td className="p-1.5"><span className="block">{cut(w.title, 110)} ({yearLabel(w.year)})</span><span className="block text-muted">{w.author || tr`Sem autor`}</span></td><td className="p-1.5 text-right">{cell('left')}</td><td className="p-1.5 text-right">{cell('used')}</td><td className="p-1.5 text-right tabular-nums">{w.cited || <span className="text-muted">{tr`nenhuma`}</span>}</td></tr>;
+                  return <tr key={w.id} className="border-t border-line"><td className="p-1.5"><span className="flex items-start gap-2"><span className="flex-1"><span className="block">{cut(w.title, 110)} ({yearLabel(w.year)})</span><span className="block text-muted">{w.author || tr`Sem autor`}</span></span>{w.left.length > 0 && <MakeGoal key={`${chapter}|${codeKey(limit)}`} of={w.title} start={{ ...goal, title: tr`Usar no texto “${cut(w.title, 200)}”`, note: tr`${times(w.left.length, tr`destaque`, tr`destaques`)} com “${cut(picked.join(', '), 200)}” ainda sem uso.` }} />}</span></td><td className="p-1.5 text-right">{cell('left')}</td><td className="p-1.5 text-right">{cell('used')}</td><td className="p-1.5 text-right tabular-nums">{w.cited || <span className="text-muted">{tr`nenhuma`}</span>}</td></tr>;
                 })}
               </tbody>
             </table>

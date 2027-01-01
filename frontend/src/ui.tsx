@@ -67,7 +67,7 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   );
 }
 
-export function Dialog({ title, onClose, children, wide, still }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** Its top stays where it is when what is inside grows, as with parts that open. */ still?: boolean }) {
+export function Dialog({ title, onClose, children, wide, still, firm }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; /** A click outside does not close it, as what was written would be lost. */ firm?: boolean; /** Its top stays where it is when what is inside grows, as with parts that open. */ still?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current!.showModal(); // it gives the focus to the first button, unless a field is marked to have it
@@ -82,7 +82,7 @@ export function Dialog({ title, onClose, children, wide, still }: { title: strin
     return () => removeEventListener('keydown', keep, true);
   }, []);
   return (
-    <dialog ref={ref} tabIndex={-1} onClose={onClose} onMouseDown={(e) => e.target === ref.current && ref.current!.close()}
+    <dialog ref={ref} tabIndex={-1} onClose={onClose} onMouseDown={(e) => !firm && e.target === ref.current && ref.current!.close()}
       className={`card m-auto p-0 text-inherit outline-none w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} ${still ? 'mt-[5vh] max-h-[90vh]' : ''}`}>
       <div className="p-5">
         <div className="flex items-center mb-4">

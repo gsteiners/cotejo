@@ -57,6 +57,7 @@ const PICTURES = {
   all: <path d="M2.5 12.5l4.5 4.5 9-10M12 16l1.5 1.5L22 8" />,
   done: <><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.8 2.8L16 9.5" /></>,
   save: <path d="M5 4h11l4 4v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM8 4v4.5h7V4M8 20v-6.5h8V20" />,
+  goal: <path d="M5 21V4h13l-3 4.5 3 4.5H5" />,
   again: <path d="M4 11a8 8 0 0 1 14.3-4L20 9M20 4v5h-5M20 13a8 8 0 0 1-14.3 4L4 15M4 20v-5h5" />,
 } satisfies Record<string, ReactNode>;
 export type PictureName = keyof typeof PICTURES;

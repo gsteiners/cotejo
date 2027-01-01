@@ -11,6 +11,7 @@ import { Dissertation, NamedPerson, People as Named, PersonPlace, Snapshot, Told
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { ByChapter, many, OfDissertation, shortChapter } from './Folder';
 import { byMovement, CompareWith, fromTo, movement, SinceChapters, SinceNote, thenIn, useAgainst } from './Snapshots';
+import { GoalStart, MakeGoal } from './Goals';
 import { Through } from './Through';
 
 const VIEWS = { '': tr`Pessoas`, termos: tr`Termos`, lugares: tr`Lugares` };
@@ -139,6 +140,13 @@ function One({ person: p, data, onChange }: { person: NamedPerson; data: Named; 
   const aside = sum(p.apart);
   const text = places.data?.filter((x) => !x.apart) ?? [];
   const apart = places.data?.filter((x) => x.apart) ?? [];
+  /** What the text still has to do with this person, and where: the first of the warnings of this panel. */
+  const due: [string, string, number] | null = p.hidden ? null : s === 'never' ? [tr`Apresentar ${p.name}`, tr`O texto não diz quem é.`, 0]
+    : s === 'late' ? [tr`Apresentar ${p.name} na primeira vez`, tr`O texto só diz quem é na ${p.told_at + 1}ª vez.`, 0]
+    : isTwice(p) ? [tr`Apresentar ${p.name} uma vez só`, tr`O texto diz de novo quem é, ${many(p.again[0].words)} palavras depois.`, p.again[0].at]
+    : p.returns.length ? [tr`Lembrar quem é ${p.name}`, tr`Volta depois de ${many(p.returns[0].words)} palavras, só pelo sobrenome.`, p.returns[0].at] : null;
+  const spot = due && text[due[2]];
+  const goal: GoalStart | null = due && spot ? { title: due[0], note: due[1], chapter: spot.chapter, text: spot.before + spot.hit + spot.after } : null;
   return (
     <>
       <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
@@ -148,6 +156,7 @@ function One({ person: p, data, onChange }: { person: NamedPerson; data: Named; 
       <div className="flex flex-wrap gap-2 mt-3">
         {!p.hidden && s !== 'told' && s !== 'apart' && <button className="btn" disabled={busy} onClick={() => say('known')}>{p.known ? tr`Voltar a avisar` : tr`Dispensa apresentação`}</button>}
         <button className="btn" disabled={busy} onClick={() => say('hidden')}>{p.hidden ? tr`É uma pessoa` : tr`Não é uma pessoa`}</button>
+        {goal && <MakeGoal key={p.key} of={goal.title!} start={goal} />}
       </div>
       <ErrorNote>{error}</ErrorNote>
       {p.again.length > 0 && !p.hidden && <Twice person={p} places={text} data={data} busy={busy} onSay={() => say('twice')} />}

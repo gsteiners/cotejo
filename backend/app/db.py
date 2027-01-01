@@ -78,7 +78,8 @@ CREATE TABLE IF NOT EXISTS school_members (
     PRIMARY KEY (school_id, thinker_id)
 );
 
--- The names that are of one person are in `same_people`, and the counts of the dissertation on a day in `dissertation_snapshots`, which migrations make.
+-- The names that are of one person are in `same_people`, the counts of the dissertation on a day in `dissertation_snapshots`, and what the user
+-- wants to do in it in `revision_goals`, which migrations make.
 -- Members of a current who are only cited: no work here is theirs, so they are not among the `thinkers`. `ingestor.ensure_thinker` moves them there when one arrives.
 CREATE TABLE IF NOT EXISTS school_names (
     school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -990,6 +991,29 @@ def _m24_dissertation_snapshots(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_dissertation_snapshots ON dissertation_snapshots (folder, at)")
 
 
+def _m25_revision_goals(conn: sqlite3.Connection) -> None:
+    """What the user wants to do in the dissertation: see services/goals.py. Of the text, only the beginning of the paragraph that a goal is tied to."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS revision_goals (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               folder TEXT NOT NULL, -- of the dissertation, as `snapshots._folder` writes it
+               title TEXT NOT NULL,
+               note TEXT NOT NULL DEFAULT '',
+               state TEXT NOT NULL DEFAULT 'todo', -- todo | done | dropped
+               chapter TEXT NOT NULL DEFAULT '', -- the key it had when it was last seen; empty is the whole dissertation
+               chapter_name TEXT NOT NULL DEFAULT '',
+               paragraph_json TEXT NOT NULL DEFAULT '', -- {opening, excerpt, section, now}: `goals.Kept`
+               code TEXT NOT NULL DEFAULT '', -- the path, as `theme/subtheme`
+               hypothesis_id INTEGER, -- it points to nothing for the database: the goal stays when the hypothesis is deleted
+               hypothesis TEXT NOT NULL DEFAULT '', -- its title, to say which one it was
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL,
+               closed_at TEXT NOT NULL DEFAULT '' -- when it was done or dropped
+           )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_revision_goals ON revision_goals (folder, state)")
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -1015,6 +1039,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m22_some_pages_done_again,
     _m23_same_people,
     _m24_dissertation_snapshots,
+    _m25_revision_goals,
 ]
 
 

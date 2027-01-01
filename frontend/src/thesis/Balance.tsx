@@ -5,6 +5,7 @@ import { cut, ExportCsv, inkOn, surname, times, useMap, useShade } from '../maps
 import { href } from '../route';
 import { Balance as Measures, BalanceChapter, BalancePlace, BalanceRow, BalanceSection, Support, SupportWork } from '../types';
 import { ByChapter, many, named, percent } from './Folder';
+import { GoalStart, MakeGoal } from './Goals';
 
 const COLUMNS = 12; // decades with a column of their own: the older ones are one
 /** `2010,5`, as the median of two years may be between them. */
@@ -15,6 +16,14 @@ const marksOf = (c: BalanceChapter) => c.sections.filter((s) => s.much || s.runs
 /** What comes before the first section has the heading of the chapter. */
 const sectionName = (c: BalanceChapter, s: BalanceSection) => (c.sections.length > 1 && s.name === c.name ? tr`Abertura do capítulo` : s.name);
 const worksOf = (r: BalanceRow) => r.citations - r.sources;
+/** What is in orange in a section, as something to do. */
+const goalOf = (c: BalanceChapter, s: BalanceSection, data: Measures): GoalStart => {
+  const name = cut(sectionName(c, s), 120);
+  return {
+    chapter: c.key, section: s.name, title: s.much ? tr`Diminuir a citação direta na seção “${name}”` : tr`Variar os autores citados na seção “${name}”`,
+    note: [s.much && tr`${part(s.quoted, s.words)} das palavras estão em citação direta; o limite da tela é ${data.much}%.`, s.runs.length > 0 && `${inARow(s).join('; ')}.`].filter(Boolean).join('\n'),
+  };
+};
 const ORANGE = { color: 'var(--color-orange)' };
 
 /** What the panel shows of a chapter (`at` -1) or of one of its sections, in `s`. */
@@ -131,11 +140,12 @@ export function Balance({ data, chapter }: { data: Measures; chapter: string }) 
                   <td className="p-1.5 align-top min-w-40">
                     {parts && !chapter ? <button className="text-left hover:text-accent flex gap-1" aria-expanded={shown} onClick={() => open(shown ? opened.filter((k) => k !== c.key) : [...opened, c.key])}><span className="fold-arrow self-start" style={shown ? { transform: 'rotate(90deg)' } : undefined} aria-hidden>▸</span><span>{cut(c.name, 90)}</span></button>
                       : <span className={chapter ? undefined : 'block pl-5'}>{cut(c.name, 90)}</span>}
+                    {!parts && marksOf(c) > 0 && <span className={`block ${chapter ? '' : 'pl-5'}`}><MakeGoal of={c.name} start={goalOf(c, c.sections[0], data)} /></span>}
                     {parts && marksOf(c) > 0 && <span className={`block font-normal text-muted ${chapter ? '' : 'pl-5'}`}>{times(marksOf(c), tr`seção em laranja`, tr`seções em laranja`)}</span>}
                   </td>
                   {cells(c, -1)}
                 </tr>
-                {shown && c.sections.map((s, i) => <tr key={i} className="border-t border-line"><td className="p-1.5 pl-7 align-top">{cut(sectionName(c, s), 90)}</td>{cells(c, i)}</tr>)}
+                {shown && c.sections.map((s, i) => <tr key={i} className="border-t border-line"><td className="p-1.5 pl-7 align-top"><span className="flex items-start gap-2"><span className="flex-1">{cut(sectionName(c, s), 90)}</span>{(s.much || s.runs.length > 0) && <MakeGoal of={sectionName(c, s)} start={goalOf(c, s, data)} />}</span></td>{cells(c, i)}</tr>)}
               </tbody>
             );
           })}

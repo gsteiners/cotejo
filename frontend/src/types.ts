@@ -1622,9 +1622,36 @@ export interface Dissertation {
   is_example: boolean;
   /** Where the example is, or empty. */
   example: string;
-  /** A folder that is gone, whose snapshots may be of this dissertation. */
-  left: { folder: string; count: number } | null;
+  /** A folder that is gone, whose snapshots (`count`) and goals may be of this dissertation. */
+  left: { folder: string; count: number; goals: number } | null;
 }
+export type GoalState = 'todo' | 'done' | 'dropped';
+/** A paragraph of the text, or a heading, by its beginning. */
+export interface GoalParagraph { chapter: string; at: number; section: string; heading: boolean; excerpt: string }
+/**
+ * Where a goal is now. `like`: its beginning was written again, and this is the one that has most of it. `lost`: there is none, and `excerpt` is what there
+ * was. `unread` and `off`: its file cannot be read now, or is not among the chapters. `before` is the beginning when the user tied it.
+ */
+export interface GoalPlace extends GoalParagraph { how: 'here' | 'like' | 'lost' | 'unread' | 'off'; before: string; maybe: GoalParagraph[] }
+/** Something to do in the dissertation. Without a chapter it is of all of it or, if `missing` says why, of one that is not seen. */
+export interface Goal {
+  id: number;
+  title: string;
+  note: string;
+  state: GoalState;
+  chapter: string;
+  chapter_name: string;
+  missing: '' | 'lost' | 'unread' | 'off';
+  place: GoalPlace | null;
+  code: { key: string; path: string; gone: boolean } | null;
+  hypothesis: { id: number; title: string; gone: boolean } | null;
+  created_at: string;
+  updated_at: string;
+  /** When it was done or set aside. */
+  closed_at: string;
+}
+/** What the user says of a goal: only what is here changes. */
+export interface GoalSaid { title?: string; note?: string; state?: GoalState; chapter?: string; place?: { chapter: string; at: number; text: string } | null; code?: string; hypothesis_id?: number | null }
 export type Told = '' | 'role' | 'after' | 'dates';
 export interface NamedPerson {
   key: string;

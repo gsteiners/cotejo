@@ -31,6 +31,7 @@ from app.services.dissertation import Whole, choices, choose, entries, noted, re
 from app.services.names import name_tokens, strip_accents
 
 USER, PROGRAM = "user", "program"
+KEPT = ("dissertation_snapshots", "revision_goals")  # the tables of what is kept for a folder: see goals.py
 DAYS = 7  # without a snapshot of any kind before the program makes one
 DELETED = "snapshot_deleted"  # in `choices`: the day of the last one that the user deleted, or the program would make it again at once
 
@@ -127,14 +128,15 @@ def delete(conn: sqlite3.Connection, snapshot_id: int) -> List[Row]:
 
 
 def left(conn: sqlite3.Connection) -> Optional[Row]:
-    """A folder that is gone and whose snapshots may be of the dissertation of now. Never to the example, and not when it is back in its place."""
+    """A folder that is gone and whose snapshots, and goals, may be of the dissertation of now. Never to the example, and not when it is back in its place."""
     chosen = choices(conn)
     if not chosen["folder"] or Path(chosen["folder"]) == dissertation.EXAMPLE:
         return None
     for folder in reversed(chosen["left"]):
         if _folder(folder) != _folder(chosen["folder"]) and not Path(folder).is_dir():
-            if n := conn.execute("SELECT COUNT(*) FROM dissertation_snapshots WHERE folder = ?", (_folder(folder),)).fetchone()[0]:
-                return {"folder": folder, "count": n}
+            count, goals = (conn.execute(f"SELECT COUNT(*) FROM {table} WHERE folder = ?", (_folder(folder),)).fetchone()[0] for table in KEPT)
+            if count or goals:
+                return {"folder": folder, "count": count, "goals": goals}
     return None
 
 
@@ -142,10 +144,11 @@ def bring(conn: sqlite3.Connection, folder: str, on: bool) -> None:
     """The answer to what `left` offers. Those that are not brought stay as they are, and are seen again if their folder is chosen."""
     offered = left(conn)
     if not offered or offered["folder"] != folder:
-        raise LookupError("Estes retratos não estão mais à espera de uma resposta.")
+        raise LookupError("Esta pasta não está mais à espera de uma resposta.")
     if on:
         here, gone = _here(conn), _folder(folder)
-        conn.execute("UPDATE dissertation_snapshots SET folder = ? WHERE folder = ?", (here, gone))
+        for table in KEPT:
+            conn.execute(f"UPDATE {table} SET folder = ? WHERE folder = ?", (here, gone))
         if at := _deleted(conn, gone):
             choose(conn, **{DELETED: {"folder": here, "at": max(at, _deleted(conn, here))}})
     choose(conn, left=[f for f in choices(conn)["left"] if f != folder])

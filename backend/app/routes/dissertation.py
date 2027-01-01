@@ -1,14 +1,14 @@
-"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py and snapshots.py."""
+"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py, snapshots.py and goals.py."""
 
 import sqlite3
 from typing import Any, Callable, Dict, List, Literal, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Coded
-from app.services import dissertation, maps, people, snapshots, support, through
+from app.services import dissertation, docx, goals, maps, people, snapshots, support, through
 
 router = APIRouter(prefix="/api/dissertation", tags=["dissertation"])
 
@@ -33,6 +33,34 @@ class Say(BaseModel):
 
 class Named(BaseModel):
     label: str = Field(default="", max_length=100)
+
+
+class Where(BaseModel):
+    """A paragraph: see `goals._located`."""
+    chapter: str = Field(min_length=1, max_length=1000)
+    at: int = -1
+    text: str = Field(default="", max_length=5000)
+    section: str = Field(default="", max_length=2000)
+
+
+class GoalChange(BaseModel):
+    """Only what is sent changes."""
+    title: str = Field(default="", min_length=1, max_length=500, pattern=r"\S")
+    note: str = Field(default="", max_length=20000)
+    state: goals.State = "todo"
+    chapter: str = Field(default="", max_length=1000)  # empty is the whole dissertation
+    place: Optional[Where] = None
+    code: str = Field(default="", max_length=250)
+    hypothesis_id: Optional[int] = None
+
+
+class NewGoal(GoalChange):
+    title: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+class Chosen(BaseModel):
+    ids: List[int] = Field(min_length=1, max_length=10000)
+    title: str = Field(min_length=1, max_length=300, pattern=r"\S")
 
 
 def _answer(work: Callable[[sqlite3.Connection], Any]) -> Any:
@@ -156,3 +184,52 @@ def sources(chapter: str = "", whole: bool = False) -> Dict[str, Any]:
 @router.get("/support/codes")
 def coded(codes: Coded, chapter: str = "") -> Dict[str, Any]:
     return _answer(lambda conn: support.unused_codes(conn, codes.code, codes.every, chapter))
+
+
+@router.post("/goals/follow")
+def follow() -> List[Dict[str, Any]]:
+    """The goals, after noting where the paragraphs they are tied to are now. The screen asks for it when it opens and when the user comes back from Word."""
+    return _answer(goals.follow)
+
+
+@router.get("/goals/paragraphs")
+def paragraphs(chapter: str = "", q: str = "") -> Dict[str, Any]:
+    return _answer(lambda conn: goals.paragraphs(conn, chapter, q))
+
+
+@router.post("/goals/place")
+def goal_place(req: Where) -> Dict[str, Any]:
+    """The paragraph that a goal would be tied to, before there is one."""
+    return _answer(lambda conn: goals.place(conn, **req.model_dump()))
+
+
+@router.post("/goals/export")
+def export_goals(req: Chosen) -> Response:
+    return Response(_answer(lambda conn: goals.export(conn, req.ids, req.title.strip())), media_type=docx.MIME)
+
+
+@router.post("/goals")
+def create_goal(req: NewGoal) -> List[Dict[str, Any]]:
+    def work(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        goals.create(conn, req.model_dump(exclude_unset=True))
+        return goals.listed(conn)
+
+    return _answer(work)
+
+
+@router.patch("/goals/{goal_id}")
+def change_goal(goal_id: int, req: GoalChange) -> List[Dict[str, Any]]:
+    def work(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        goals.change(conn, goal_id, req.model_dump(exclude_unset=True))
+        return goals.listed(conn)
+
+    return _answer(work)
+
+
+@router.delete("/goals/{goal_id}")
+def delete_goal(goal_id: int) -> List[Dict[str, Any]]:
+    def work(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        goals.delete(conn, goal_id)
+        return goals.listed(conn)
+
+    return _answer(work)

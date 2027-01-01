@@ -46,14 +46,15 @@ export function KeepSnapshot({ onChange, onClose }: { onChange: Changed; onClose
 /** When another folder is chosen and the old one is gone: only the user knows whether it is the same dissertation. */
 export function LeftSnapshots({ left, onChange }: { left: NonNullable<Dissertation['left']>; onChange: (d: Dissertation) => void }) {
   const { busy, error, run } = useAction();
+  const kept = [left.count && times(left.count, tr`retrato guardado`, tr`retratos guardados`), left.goals && times(left.goals, tr`meta`, tr`metas`)].filter(Boolean).join(tr` e `);
   const answer = (on: boolean) => run(async () => onChange(await api.bringSnapshots(left.folder, on)));
   return (
     <div role="status" className="mt-3 pt-3 border-t border-line">
-      <p>{trn`A pasta de antes, ${<span className="break-all">{left.folder}</span>}, não está mais no lugar e tem ${times(left.count, tr`retrato guardado`, tr`retratos guardados`)}. É a mesma dissertação, em outro endereço?`}</p>
+      <p>{trn`A pasta de antes, ${<span className="break-all">{left.folder}</span>}, não está mais no lugar e tem ${kept}. É a mesma dissertação, em outro endereço?`}</p>
       <div className="flex flex-wrap items-center gap-2 mt-2">
-        <button className="btn btn-primary" disabled={busy} onClick={() => answer(true)}>{tr`Sim, trazer os retratos`}</button>
+        <button className="btn btn-primary" disabled={busy} onClick={() => answer(true)}>{tr`Sim, trazer`}</button>
         <button className="btn" disabled={busy} onClick={() => answer(false)}>{tr`Não, é outra`}</button>
-        <span className="text-muted">{tr`Se for outra, eles continuam guardados, e voltam a aparecer se a pasta de antes voltar.`}</span>
+        <span className="text-muted">{tr`Se for outra, tudo continua guardado, e volta a aparecer se a pasta de antes voltar.`}</span>
       </div>
       <ErrorNote>{error}</ErrorNote>
     </div>

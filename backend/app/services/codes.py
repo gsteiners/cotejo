@@ -301,6 +301,7 @@ def _rename(keys: Sequence[str], place: Callable[[str], str], keep_parents: bool
             new_keys.append(path.lower())
         _save(conn, book)
         _move_lists(conn, {key_of(a): key_of(b) for a, b in every.items()})
+        done["goals"] = _move_goals(conn, {key_of(a): path_of(b) for a, b in every.items()})
         _record(conn, "join" if joins else "rename", ", ".join(labels), before, book, every, done)
         return new_keys
 
@@ -350,7 +351,11 @@ def undo(edit_id: int) -> None:
             book._put(key, removed=True)  # or the note of Zotero, which may have it, would bring it back
         _save(conn, book)
         conn.execute("UPDATE code_edits SET undone = 1 WHERE id = ?", (edit_id,))
-        _move_lists(conn, {key_of(new): key_of(old) for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"})
+        renames = {new: old for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"}
+        _move_lists(conn, {key_of(new): key_of(old) for new, old in renames.items()})
+        for goal_id, (old, new) in changes.get("goals", {}).items():  # of two codes that were joined, each goal goes back to its own
+            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ? AND code = ?", (old, goal_id, new))
+        _move_goals(conn, {key_of(new): path_of(old) for new, old in renames.items()})
 
     with db_session() as conn:
         row = conn.execute("SELECT * FROM code_edits WHERE id = ? AND undone = 0", (edit_id,)).fetchone()
@@ -369,6 +374,16 @@ def undo(edit_id: int) -> None:
 def _move_lists(conn: sqlite3.Connection, moves: Dict[str, str]) -> None:
     for name in ("codes_recent", "codes_pinned"):
         _set(conn, name, list(dict.fromkeys(moves.get(k, k) for k in _setting(conn, name, []))))
+
+
+def _move_goals(conn: sqlite3.Connection, moves: Dict[str, str]) -> Dict[int, List[str]]:
+    """The goals of the dissertation (`goals.py`) go with their codes. Gives the path each had, and the new one. Of a code that is deleted, the goal keeps the name."""
+    moved = {}
+    for goal_id, code in conn.execute("SELECT id, code FROM revision_goals WHERE code != ''").fetchall():
+        if (new := moves.get(code.lower(), code)) != code:
+            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ?", (new, goal_id))
+            moved[goal_id] = [code, new]
+    return moved
 
 
 def pin(conn: sqlite3.Connection, key: str, pinned: bool) -> None:

@@ -17,7 +17,7 @@ export const shortChapter = (c: Chapter) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.na
  * The chapters in the user's folder, for the screens that read them all. They are read again when the user comes back from Word, and each time the
  * snapshots are asked for, which is when the program sees whether it is time to keep one: a window may stay open for weeks.
  */
-export function OfDissertation({ children }: { children: (d: Dissertation, snapshots: Snapshot[] | null) => ReactNode }) {
+export function OfDissertation({ children, always }: { children: (d: Dissertation, snapshots: Snapshot[] | null) => ReactNode; /** Also when no chapter has a text: there is something to show without them. */ always?: boolean }) {
   const { data, error, set, reload } = useData(api.dissertation, []);
   const kept = useData(async () => (data?.folder && !data.missing ? api.snapshots() : null), [data]);
   useEffect(() => {
@@ -32,7 +32,7 @@ export function OfDissertation({ children }: { children: (d: Dissertation, snaps
     <>
       <Folder data={data} onChange={set} snapshots={kept.data} onSnapshots={kept.set} />
       <ErrorNote>{kept.error}</ErrorNote>
-      {data.chapters.length ? children(data, kept.data) : <p className="text-muted">{tr`Nenhum capítulo com texto nos arquivos marcados.`}</p>}
+      {data.chapters.length || always ? children(data, kept.data) : <p className="text-muted">{tr`Nenhum capítulo com texto nos arquivos marcados.`}</p>}
     </>
   );
 }

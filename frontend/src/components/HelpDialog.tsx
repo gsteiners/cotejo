@@ -188,6 +188,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       [tr`Fontes`, tr`Em Em que se apoia, compara as fontes dos capítulos com as das obras lidas: as que só a dissertação cita, com os nomes parecidos para conferir, as que estão nos dois lados, até que nível coincidem, e as que só as obras citam. Cada uma abre os trechos dos dois lados`],
       [tr`Através de quem`, tr`Em Dissertação inteira, no painel de um termo ou lugar: as pessoas, as obras e as fontes que estão nos mesmos parágrafos, também nas notas deles, e em quantos cada uma aparece ao todo. Com cinco parágrafos ou mais, diz quem está em mais deles e em que capítulos falta. Cada uma abre os parágrafos em comum`],
       [tr`Guardar retrato`, tr`Em Dissertação inteira e Em que se apoia, guarda quantas vezes cada coisa aparece em cada capítulo, para comparar depois. O programa também guarda um por semana, se algo mudou: estão em Retratos, e dar nome a um deles o passa para os seus`],
+      [tr`Metas de revisão`, tr`A bandeira anota o que falta fazer no texto: está ao lado do que as telas da Escrita apontam, e as metas ficam em Metas de revisão. Uma meta presa a um trecho vai com ele quando os parágrafos mudam de ordem ou o arquivo muda de nome. Se o trecho mudou, ela continua lá e mostra o mais parecido, para você confirmar ou escolher outro`],
       ['3 → 13', tr`Em Dissertação inteira, com um retrato em Comparar com: quantas vezes aparecia e quantas aparece. “–” é o que o retrato não contou, e não o que não havia`],
       [tr`Roda do mouse`, tr`Em Quem cita quem, aproxima ou afasta. Arrastar move o desenho`],
     ],
@@ -225,7 +226,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
   },
   { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
   { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
-  { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`], ['join', tr`É a mesma pessoa…`]] },
+  { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`], ['join', tr`É a mesma pessoa…`], ['goal', tr`Criar meta`]] },
   { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
 ];
 
