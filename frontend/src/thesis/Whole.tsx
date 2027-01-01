@@ -11,6 +11,7 @@ import { Dissertation, NamedPerson, People as Named, PersonPlace, Snapshot, Told
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { ByChapter, many, OfDissertation, shortChapter } from './Folder';
 import { byMovement, CompareWith, fromTo, movement, SinceChapters, SinceNote, thenIn, useAgainst } from './Snapshots';
+import { Through } from './Through';
 
 const VIEWS = { '': tr`Pessoas`, termos: tr`Termos`, lugares: tr`Lugares` };
 
@@ -286,7 +287,7 @@ function Words({ version, kind, snapshots }: { version: Dissertation['version'];
         <a className="link text-xs" href={list}>{tr`Mudar a lista`}</a>
       </div>
       {since && <SinceNote against={since} all={snapshots} chapters={data.chapters} uncounted={data.rows.some((r) => r.before === null) && tr`“–” é do que entrou na lista depois do retrato, e não foi contado nele.`} />}
-      <WithPanel panel={row ? <WordPlaces key={`${row.id}|${column?.key ?? ''}`} id={row.id} name={row.name} chapter={column?.key ?? ''} then={column ? thenIn(row, column.key, since) : row.before?.total} notes={notes} data={data} version={version} /> : column ? (
+      <WithPanel panel={row ? <WordPlaces key={`${row.id}|${column?.key ?? ''}`} id={row.id} name={row.name} kind={kind} chapter={column?.key ?? ''} then={column ? thenIn(row, column.key, since) : row.before?.total} notes={notes} data={data} version={version} /> : column ? (
         <>
           <CloseButton className="float-right ml-2" onClick={() => at.choose(null)} />
           <h2 className="title">{column.name}</h2>
@@ -313,15 +314,22 @@ function Words({ version, kind, snapshots }: { version: Dissertation['version'];
   );
 }
 
-function WordPlaces({ id, name, chapter, then, notes, data, version }: { id: number; name: string; chapter: string; then?: number | null; notes: boolean; data: { chapters: Dissertation['chapters'] }; version: string }) {
-  const { choose } = useMap();
+const PLACES = { '': tr`Onde aparece`, quem: tr`Através de quem` };
+
+function WordPlaces({ id, name, kind, chapter, then, notes, data, version }: { id: number; name: string; kind: VocabularyKind; chapter: string; then?: number | null; notes: boolean; data: { chapters: Dissertation['chapters'] }; version: string }) {
+  const { params, choose, change } = useMap();
+  const whom = params.get('painel') === 'quem';
   const places = useData(() => api.dissertationWordPlaces(id, chapter, notes), [id, chapter, notes, version]);
+  const through = useData(() => api.dissertationThrough(id, chapter, notes), [id, chapter, notes, version, useShared().people]);
   const found = places.data?.flatMap((g) => g.places.map((p) => ({ ...p, chapter: g.chapter })));
   return (
     <>
       <CloseButton className="float-right ml-2" onClick={() => choose(null)} />
       <h2 className="title">{name}</h2>
-      {!found ? <Loading error={places.error} /> : <><p className="text-muted text-xs mt-1">{times(found.length, tr`vez`, tr`vezes`)}{then != null && <> {tr`· no retrato, ${times(then, tr`vez`, tr`vezes`)}`}{!found.length && `. ${tr`O retrato guarda os números, e não os trechos.`}`}</>}</p><ByChapter places={found} chapters={data.chapters} /></>}
+      {!found ? <Loading error={places.error} /> : <><p className="text-muted text-xs mt-1">{times(found.length, tr`vez`, tr`vezes`)}{then != null && <> {tr`· no retrato, ${times(then, tr`vez`, tr`vezes`)}`}{!found.length && `. ${tr`O retrato guarda os números, e não os trechos.`}`}</>}</p>
+        {found.length > 0 && <div className="mt-3"><Tabs value={whom ? 'quem' : ''} options={PLACES} onChange={(v) => change({ painel: v || null })} /></div>}
+        {!whom || !found.length ? <ByChapter places={found} chapters={data.chapters} /> : !through.data ? <Loading error={through.error} /> : <Through data={through.data} of={{ id, name, kind, chapter, notes, version, chapters: data.chapters }} />}
+      </>}
     </>
   );
 }

@@ -298,6 +298,131 @@ class TestWords(WholeCase):
         self.assertEqual([(g["chapter"], [(p["hit"], p["note"]) for p in g["places"]]) for g in places], [("1.docx", [("operários", 0), ("operário", 0), ("operário", 1)])])
 
 
+class TestThrough(WholeCase):
+    """Who is in the same paragraphs as a word."""
+
+    def through(self, *chapters, notes=(), word="plateia", more="", **said):
+        """The chapters by themselves, each with a list of references, and what is told of the word in them."""
+        for n, paragraphs in enumerate(chapters, 1):
+            self.write(f"{n}.docx", ("Heading1", f"Capítulo {n}"), *paragraphs, FILL, *REFERENCES, notes=notes)
+        self.use()
+        r = client().post("/api/vocabulary", json={"kind": "term", "name": word, "variants": [word]})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.id = next(e["id"] for e in self.call("/words?kind=term")["rows"] if e["name"] == word)
+        return self.again(more)
+
+    def again(self, more=""):
+        self.data = self.call(f"/words/{self.id}/through?{more}")
+        return {(r["kind"], r["name"]): r for r in self.data["rows"]}
+
+    def shared(self, found):
+        return {name: (r["shared"], r["total"]) for (_, name), r in found.items()}
+
+    def test_who_is_in_the_same_paragraphs(self):
+        found = self.through(
+            ["O general Joaquim Osório viu a plateia e de novo a plateia. Osório riu.", "A plateia saiu (Prado, 1998, p. 3).", "Osório voltou (Hale, 1990).", "A plateia ficou."],
+            ["Nada de Osório aqui."],
+        )
+        self.assertEqual(self.shared(found), {"Joaquim Osório": (1, 3), "Ana Prado": (1, 1), "Maestros do palco": (1, 1)}, "a paragraph counts once, and Hale is in another")
+        self.assertEqual(found["person", "Joaquim Osório"]["all"], {"1.docx": 2, "2.docx": 1})
+        self.assertEqual((self.data["paragraphs"], self.data["counts"], self.data["alone"], self.data["of"]), (3, {"1.docx": 3}, 1, 7))
+
+    def test_a_note_counts_with_the_paragraph_that_calls_it(self):
+        text = ["A plateia saiu.^1^", "O palco ficou.^2^ Nada mais.^3^"]
+        notes = ["HALE, David. Comedy on Stage. London: Verso, 1990, p. 7.", "PRADO, Ana. Maestros do palco. Recife: Massangana, 1998, p. 9. Arquivo Nacional. Série Justiça, 1861.", "Era outra plateia."]
+        found = self.through(text, notes=notes)
+        self.assertEqual(set(found), {("person", "David Hale"), ("work", "Comedy on Stage")}, "who is cited in a note is with the word of the text, with the option off too")
+        self.assertEqual(self.data["paragraphs"], 1)
+        found = self.again("notes=true")
+        self.assertEqual((self.data["paragraphs"], {k for k, _ in found}), (2, {"person", "work", "source"}))
+        self.assertEqual(found["source", "Arquivo Nacional"]["shared"], 1, "one note has the word, and another, of the same paragraph, the source")
+
+    def test_a_heading_is_no_paragraph(self):
+        self.through([("Heading1", "A plateia de Ana Prado^1^"), "O palco (Prado, 1998)."], notes=["A plateia (Hale, 1990)."])
+        self.assertEqual((self.data["paragraphs"], self.data["outside"], self.data["rows"]), (0, 1, []))
+        self.again("notes=true")
+        self.assertEqual((self.data["paragraphs"], self.data["outside"]), (0, 2))
+
+    def test_the_main_one(self):
+        one, other = "A plateia saiu (Prado, 1998).", "A plateia ficou (Hale, 1990)."
+        self.through([one, one, other, "Nada (Hale, 1990)."], [one], [other], ["Nada de ninguém."], ["Nada (Prado, 1998)."])
+        main = self.data["main"]
+        self.assertEqual((self.data["paragraphs"], self.data["least"], main["key"]), (5, 5, "person:ana prado"))
+        self.assertEqual((main["without"], main["neither"]), (["3.docx"], ["4.docx"]))
+        prado = self.data["rows"][0]
+        self.assertEqual((prado["shared"], prado["counts"], prado["total"]), (3, {"1.docx": 2, "2.docx": 1}, 4))
+        self.assertEqual([next(r["kind"] for r in self.data["rows"] if r["key"] == k) for k in main["tied"]], ["work"], "only her book is in as many")
+
+    def test_few_paragraphs_have_no_main_one(self):
+        self.through(["A plateia saiu (Prado, 1998)."] * 4)
+        self.assertEqual((self.data["paragraphs"], self.data["main"], self.data["rows"][0]["shared"]), (4, None, 4))
+
+    def test_nobody_who_comes_back_is_no_main_one(self):
+        self.through(["A plateia (Prado, 1998).", "A plateia (Hale, 1990).", "A plateia.", "A plateia.", "A plateia."])
+        self.assertEqual((self.data["paragraphs"], self.data["main"], self.data["alone"]), (5, None, 3))
+
+    def test_who_is_everywhere_says_so(self):
+        """With as many paragraphs, the one who is less in the rest comes first."""
+        both = "A plateia viu o general Joaquim Osório e o tenente Pedro Alves."
+        self.through([both] * 5 + ["Joaquim Osório riu."] * 6)
+        self.assertEqual([(r["name"], r["shared"], r["total"]) for r in self.data["rows"]], [("Pedro Alves", 5, 5), ("Joaquim Osório", 5, 11)])
+        self.assertEqual(self.data["main"]["tied"], ["person:joaquim osorio"])
+
+    def test_one_chapter(self):
+        one = "A plateia saiu (Prado, 1998)."
+        self.through([one] * 5, [one], ["Nada."], more="chapter=1.docx")
+        row = self.data["rows"][0]
+        self.assertEqual((self.data["paragraphs"], row["shared"], row["counts"], row["total"]), (5, 5, {"1.docx": 5}, 6), "the total is always that of the whole dissertation")
+        self.assertEqual((self.data["main"]["without"], self.data["main"]["neither"]), ([], []))
+        places = self.call(f"/words/{self.id}/through/paragraphs?by={row['key']}&chapter=2.docx")
+        self.assertEqual([p["chapter"] for p in places], ["2.docx"])
+
+    def test_who_is_not_a_person(self):
+        text = ["A plateia viu Manuel Reis, e saiu (Hale, 1990)."]
+        self.assertEqual({k for k, _ in self.through(text)}, {"person", "work"})
+        for name in ("manuel reis", "david hale"):
+            self.call("/people", "POST", {"name": name, "what": "hidden"})
+        self.assertEqual(set(self.again()), {("work", "Comedy on Stage")}, "the work that is cited is still there")
+
+    def test_names_that_the_user_joined(self):
+        self.addCleanup(self.separate)
+        text = ["A plateia viu o tenente Tito Lopes.", "A plateia viu o tenente Davi Moreira."]
+        self.assertEqual(set(self.through(text)), {("person", "Tito Lopes"), ("person", "Davi Moreira")})
+        with db.db_session() as conn:
+            same_people.join(conn, "Tito Lopes", "Davi Moreira", "Davi Moreira")
+        self.assertEqual(self.shared(self.again()), {"Davi Moreira": (2, 2)})
+
+    def separate(self):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM same_people")
+
+    def test_of_an_apud_the_work_that_was_read(self):
+        found = self.through(["A plateia saiu (Hale, 1990 apud Prado, 1998, p. 3)."])
+        self.assertEqual(set(found), {("person", "David Hale"), ("person", "Ana Prado"), ("work", "Maestros do palco")})
+
+    def test_sources_without_a_name_are_counted_apart(self):
+        found = self.through(["A plateia saiu.^1^"], notes=["Caixa 7, fl. 2."])
+        self.assertEqual((found, self.data["nameless"], self.data["alone"]), ({}, 1, 0))
+
+    def test_the_shared_paragraphs(self):
+        self.through(["A plateia saiu cedo.^1^", "Segundo Ana Prado, a plateia ficou.", "Ana Prado riu."], notes=["Ver PRADO, Ana. Maestros do palco. Recife: Massangana, 1998, p. 9."])
+        found = self.call(f"/words/{self.id}/through/paragraphs?by=person:ana prado")
+        self.assertEqual(len(found), 2)
+        first, second = found
+        self.assertEqual([(p["text"], p["mark"]) for p in first["pieces"]], [("A ", ""), ("plateia", "word"), (" saiu cedo.", "")])
+        self.assertEqual([(n["note"], [p["mark"] for p in n["pieces"] if p["mark"]]) for n in first["notes"]], [(1, ["who"])])
+        self.assertEqual([p["text"] for p in second["pieces"] if p["mark"] == "who"], ["Ana Prado"])
+        self.assertEqual("".join(p["text"] for p in second["pieces"]), "Segundo Ana Prado, a plateia ficou.")
+        self.call(f"/words/{self.id}/through/paragraphs?by=person:ninguem", status=404)
+        self.call("/words/999999/through", status=404)
+
+    def test_without_a_folder(self):
+        r = client().post("/api/vocabulary", json={"kind": "term", "name": "plateia", "variants": ["plateia"]})
+        self.assertEqual(r.status_code, 200, r.text)
+        found = self.call(f"/words/{self.call('/words?kind=term')['rows'][0]['id']}/through")
+        self.assertEqual((found["paragraphs"], found["rows"], found["main"]), (0, [], None))
+
+
 class TestSupport(WholeCase):
     def setUp(self):
         super().setUp()

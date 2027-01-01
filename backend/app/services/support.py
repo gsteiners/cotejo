@@ -215,6 +215,32 @@ def cited(conn: sqlite3.Connection, whole: Whole) -> Tuple[List[Dict[str, Any]],
     return [*rows.values()], marks
 
 
+def everywhere(conn: sqlite3.Connection, whole: Whole) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], List[Tuple[int, int, int, int]]]:
+    """
+    The works and the sources, each with all its `places`: chapter, paragraph, start and end. A source goes by its archive, newspaper or body, as in `sources`.
+    The places of those that do not say from where they are come apart, as they are of many.
+    """
+    works_of = _Cited(conn, whole)
+    works: Dict[str, Dict[str, Any]] = {}
+    found: List[Tuple[Tuple[int, int, int, int], primary_sources.Path]] = []
+    for n, c in enumerate(whole.chapters):
+        for use in _read_uses(c):
+            at, row = (n, use.paragraph, *span(c.paragraphs[use.paragraph], use)), works_of.of(use)
+            if row["place"] == "source":
+                found.append((at, works_of.paths[id(use)]))
+            else:
+                works.setdefault(row["key"], {**{k: row[k] for k in ("key", "author", "title", "year")}, "places": []})["places"].append(at)
+    tops = _tops(primary_sources.tree([{"id": i, "citing_work_id": at[0]} for i, (at, _) in enumerate(found)], {i: path for i, (_, path) in enumerate(found)}))
+    ids = {key: primary_sources.ids_under(node) for key, node in tops.items()}
+    named = {i for under in ids.values() for i in under}
+    sources = []
+    for key, node in tops.items():
+        kind = _kind(node)
+        inside = KIND_OF[primary_sources.kind_key(node)] in primary_sources.GATHERED  # `Fazenda` alone says little
+        sources.append({"key": key, "title": f"{kind} › {node['label']}" if inside else node["label"], "kind": "" if inside else kind, "places": [found[i][0] for i in ids[key]]})
+    return [*works.values()], sources, [at for i, (at, _) in enumerate(found) if i not in named]
+
+
 def _mark(use: Use) -> str:
     """What is written in a citation. That of a source is made as in the first snapshots: with a better rule, all of them would seem to have changed."""
     if use.primary:

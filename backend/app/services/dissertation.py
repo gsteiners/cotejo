@@ -7,6 +7,7 @@ of the people (`KEY` in `app_settings`). A file is read again only when it chang
   people.py  who is named in each chapter, and whether they were introduced
   support.py what each chapter rests on
   words      the user's words and places (`vocabulary.py`) in each chapter
+  through.py who is in the same paragraphs as one of these
   snapshots.py  how much there was of each of these on a day, to compare
 
 The list of references may be in each chapter or in a file of its own: the entries of all the files are taken together.
@@ -251,6 +252,19 @@ def _hits(chapter: Chapter, patterns: Sequence[vocabulary.Pattern], notes: bool)
     return found
 
 
+def homes(chapter: Chapter) -> Dict[int, int]:
+    """
+    The paragraph of the text that each one counts with: itself or, for those of a note, the one that calls it. A heading is no paragraph, and it is not here,
+    nor are the notes that it calls.
+    """
+    text = [i for i in chapter.text if chapter.paragraphs[i].kind != "heading"]
+    called: Dict[int, int] = {}
+    for i in text:
+        for _, number in chapter.paragraphs[i].calls:
+            called.setdefault(number, i)
+    return {**{i: i for i in text}, **{i: called[note] for i in chapter.at if (note := chapter.paragraphs[i].note) in called}}
+
+
 def noted(chapter: Chapter) -> int:
     """The words of the notes of a chapter."""
     return sum(len(WORD_RE.findall(chapter.paragraphs[i].text)) for i in chapter.at if chapter.paragraphs[i].note)
@@ -273,9 +287,13 @@ def words(conn: sqlite3.Connection, kind: vocabulary.Kind, notes: bool = False) 
     return {"chapters": [{**c, "words": c["words"] + more[c["key"]]} for c in of_chapters(whole)], "rows": entries(conn, whole, kind, notes)}
 
 
+def patterns_of(conn: sqlite3.Connection, entry_id: int) -> List[vocabulary.Pattern]:
+    return [vocabulary._pattern(w) for w in vocabulary.ways_of(vocabulary.get(conn, entry_id))]
+
+
 def word_places(conn: sqlite3.Connection, entry_id: int, chapter: str = "", notes: bool = False) -> List[Dict[str, Any]]:
     """Where an entry is, in the order of the text."""
-    patterns = [vocabulary._pattern(w) for w in vocabulary.ways_of(vocabulary.get(conn, entry_id))]
+    patterns = patterns_of(conn, entry_id)
     whole, _ = read(conn)
     return [
         {"chapter": c.key, "places": [vars(place(c.paragraphs[i], a, b)) for i, a, b in hits]}

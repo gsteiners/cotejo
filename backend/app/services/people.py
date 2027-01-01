@@ -28,8 +28,8 @@ from app.services.citations.author_date import PAREN_RE
 from app.services.citations.notes import LO, UP
 from app.services.dissertation import Whole, choices, choose, of_chapters, place, read, span
 from app.services.manuscript import OPENINGS
-from app.services.names import compatible, name_tokens, same_person, strip_accents
-from app.services.same_people import People
+from app.services.names import _tokens, compatible, name_tokens, same_person, strip_accents
+from app.services.same_people import People, key_of
 
 FAR = 8000  # words without a name after which the reader may not remember it
 
@@ -212,8 +212,9 @@ class _Names:
 
 def _same(a: str, b: str) -> bool:
     """Whether two names in one dissertation are of one person: `Maria Firmina` and `Maria Firmina dos Reis`, `Darnton` and `Robert Darnton`."""
-    x, y = sorted((name_tokens(a), name_tokens(b)), key=len)
-    if not x:
+    x, y = sorted((_tokens(a), _tokens(b)), key=len)
+    # Every rule below needs the same first or the same last name. Most pairs have neither, and in a long text they are hundreds of thousands.
+    if not x or x[0] != y[0] and x[-1] != y[-1]:
         return False
     return x == y or same_person(a, b) or len(x) > 1 and (y[:len(x)] == x or compatible(a, b))
 
@@ -436,6 +437,12 @@ def _apart(conn: sqlite3.Connection, whole: Whole, names: _Names, found: Dict[st
 # --------------------------------------------------------------------------- what is asked
 
 
+def _said_of(key: str, person: Person, names: Iterable[str]) -> str:
+    """Which of these names, kept when the user said something of somebody, is of this person. A fuller form that appears later must not undo what was said."""
+    keys = {key, *(" ".join(name_tokens(f)) for f in person.forms)}
+    return next((k for k in names if k in keys), "")
+
+
 def _rows(whole: Whole, people: Dict[str, Person], apart: Dict[str, List[Apart]], chosen: Dict[str, Any], shown: Callable[[str], str] = str) -> List[Dict[str, Any]]:
     def by_chapter(places: Iterable[Any]) -> Dict[str, int]:
         return {whole.chapters[c].key: n for c, n in Counter(x.chapter for x in places).items()}
@@ -447,16 +454,11 @@ def _rows(whole: Whole, people: Dict[str, Person], apart: Dict[str, List[Apart]]
             {"at": n, "words": b.words - a.words} for n, (a, b) in enumerate(zip(p.said, p.said[1:]), 1)
             if not b.full and not b.told and (b.words - a.words >= FAR or b.chapter - a.chapter > 1)
         ]
-        keys = {key, *(" ".join(name_tokens(f)) for f in p.forms)}  # a fuller form that appears later must not undo what the user said
-
-        def said(what: str) -> str:
-            return next((k for k in chosen[what] if k in keys), "")
-
         rows.append({
-            "key": key, "name": shown(p.name), "forms": [{"form": f, "count": n} for f, n in p.forms.most_common() if n], "is_author": p.author, "known": said("known"),
-            "hidden": said("hidden"), "counts": by_chapter(p.said), "total": len(p.said), "first": whole.chapters[p.said[0].chapter].key if p.said else "",
+            "key": key, "name": shown(p.name), "forms": [{"form": f, "count": n} for f, n in p.forms.most_common() if n], "is_author": p.author, "known": _said_of(key, p, chosen["known"]),
+            "hidden": _said_of(key, p, chosen["hidden"]), "counts": by_chapter(p.said), "total": len(p.said), "first": whole.chapters[p.said[0].chapter].key if p.said else "",
             "told_at": told_at, "told": p.said[told_at].told if told_at >= 0 else "", "returns": returns,
-            "apart": by_chapter(apart.get(key, ())), "again": twice(p), "twice": said("twice"),
+            "apart": by_chapter(apart.get(key, ())), "again": twice(p), "twice": _said_of(key, p, chosen["twice"]),
         })
     return rows
 
@@ -492,6 +494,26 @@ def places(conn: sqlite3.Connection, key: str) -> List[Dict[str, Any]]:
         return {"chapter": whole.chapters[s.chapter].key, **vars(place(whole.chapters[s.chapter].paragraphs[s.paragraph], s.start, s.end))}
 
     return [{**shown(s), "told": s.told, "apart": ""} for s in (people[key].said if key in people else ())] + [{**shown(a), "told": "", "apart": a.how} for a in apart.get(key, ())]
+
+
+def everywhere(conn: sqlite3.Connection, whole: Whole) -> List[Dict[str, Any]]:
+    """
+    Each person with all their `places`, in the text, in the notes and in the citations: chapter, paragraph, start and end. Without who the user said is not a
+    person, and with the names that they joined as one, also when the text has both.
+    """
+    chosen = choices(conn)
+    names, joined = _Names(conn, whole, chosen["added"]), People(conn)
+    people = _find(whole, names)
+    apart, others = _apart(conn, whole, names, people)
+    rows: Dict[str, Dict[str, Any]] = {}
+    for key, p in {**people, **others}.items():
+        if _said_of(key, p, chosen["hidden"]):
+            continue
+        same = next((known for f in p.forms if (known := joined.named(f))), None)
+        name = same.name if same else p.name
+        row = rows.setdefault(key_of(name) if same else key, {"name": name, "places": []})
+        row["places"] += [(s.chapter, s.paragraph, s.start, s.end) for s in (*p.said, *apart.get(key, ()))]
+    return [{"key": key, **row} for key, row in rows.items()]
 
 
 def say(conn: sqlite3.Connection, name: str, what: str, on: bool) -> None:

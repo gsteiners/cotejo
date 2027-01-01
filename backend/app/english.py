@@ -391,6 +391,7 @@ ENGLISH: Dict[str, str] = {
     "Não consegui abrir. Se ele está aberto em outro programa, feche-o.": "I could not open it. If it is open in another program, close it.",
     "Não consegui abrir.": "I could not open it.",
     "Não encontrei mais este nome nos capítulos.": "I no longer find this name in the chapters.",
+    "Não encontrei mais isto nos mesmos parágrafos.": "I no longer find this in the same paragraphs.",
     "Escreva o nome como está no texto, com maiúscula.": "Write the name as it is in the text, with a capital.",
     "Este retrato não existe mais.": "This snapshot no longer exists.",
     "Estes retratos não estão mais à espera de uma resposta.": "These snapshots are no longer waiting for an answer.",

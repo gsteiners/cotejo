@@ -1,4 +1,4 @@
-"""The dissertation as a whole: see services/dissertation.py, people.py, support.py and snapshots.py."""
+"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py and snapshots.py."""
 
 import sqlite3
 from typing import Any, Callable, Dict, List, Literal, Optional
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Coded
-from app.services import dissertation, maps, people, snapshots, support
+from app.services import dissertation, maps, people, snapshots, support, through
 
 router = APIRouter(prefix="/api/dissertation", tags=["dissertation"])
 
@@ -89,6 +89,17 @@ def words(kind: Literal["term", "place"] = "term", notes: bool = False, against:
 @router.get("/words/{entry_id}")
 def word_places(entry_id: int, chapter: str = "", notes: bool = False) -> List[Dict[str, Any]]:
     return _answer(lambda conn: dissertation.word_places(conn, entry_id, chapter, notes))
+
+
+@router.get("/words/{entry_id}/through")
+def through_whom(entry_id: int, chapter: str = "", notes: bool = False) -> Dict[str, Any]:
+    return _answer(lambda conn: through.table(conn, entry_id, chapter, notes))
+
+
+@router.get("/words/{entry_id}/through/paragraphs")
+def through_one(entry_id: int, by: str, chapter: str = "", notes: bool = False) -> List[Dict[str, Any]]:
+    """`by` is the `key` of one of those in the table."""
+    return _answer(lambda conn: through.paragraphs(conn, entry_id, by, chapter, notes))
 
 
 @router.post("/snapshots/weekly")

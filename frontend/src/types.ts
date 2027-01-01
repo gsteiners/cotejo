@@ -1678,6 +1678,38 @@ export interface ChapterWords {
   rows: { id: number; name: string; variants: string[]; counts: Record<string, number>; before?: Before | null; sought?: string[] }[];
   against?: Against;
 }
+/** Somebody, a work or a source in the same paragraphs as a word: how many they share, in `counts` by chapter and in `shared`, and in how many they are, with it or not. */
+export interface Bearer {
+  key: string;
+  kind: 'person' | 'work' | 'source';
+  name: string;
+  author: string;
+  year: number;
+  /** The kind of a source, when its name does not say it. */
+  detail: string;
+  counts: Record<string, number>;
+  shared: number;
+  all: Record<string, number>;
+  total: number;
+}
+export interface Through {
+  /** With the word, and by chapter. `of` are all those of the dissertation. */
+  paragraphs: number;
+  counts: Record<string, number>;
+  of: number;
+  /** Times the word is in a heading, which is no paragraph. */
+  outside: number;
+  /** Paragraphs with nobody, and those with a source that has no name. */
+  alone: number;
+  nameless: number;
+  /** Paragraphs there must be for somebody to be the main one. */
+  least: number;
+  /** `without` are the chapters that have the word and not them with it; `neither`, those that have none of the two. */
+  main: { key: string; tied: string[]; without: string[]; neither: string[] } | null;
+  rows: Bearer[];
+}
+export interface MarkedText { text: string; mark: '' | 'word' | 'who' }
+export interface SharedParagraph { chapter: string; section: string; pieces: MarkedText[]; notes: { note: number; pieces: MarkedText[] }[] }
 export interface SupportWork {
   key: string;
   author: string;
