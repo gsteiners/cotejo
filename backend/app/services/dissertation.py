@@ -60,9 +60,9 @@ class Whole:
 
 
 def choices(conn: sqlite3.Connection) -> Dict[str, Any]:
-    """`off` are the files that are not chapters; `order`, how they were put. Of the people: `hidden`, `known` and `added`. `left` are the folders that were gone when another was chosen."""
+    """`off` are the files that are not chapters; `order`, how they were put. Of the people: `hidden`, `known`, `twice` and `added`. `left` are the folders that were gone when another was chosen."""
     row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (KEY,)).fetchone()
-    return {"folder": "", "order": [], "off": [], "hidden": [], "known": [], "added": [], "divide": "", "left": [], **(json.loads(row[0]) if row else {})}
+    return {"folder": "", "order": [], "off": [], "hidden": [], "known": [], "twice": [], "added": [], "divide": "", "left": [], **(json.loads(row[0]) if row else {})}
 
 
 def choose(conn: sqlite3.Connection, **change: Any) -> None:
@@ -76,7 +76,7 @@ def choose(conn: sqlite3.Connection, **change: Any) -> None:
         if folder != now:
             change = {**change, "order": [], "off": []}
         if now and Path(now) == EXAMPLE and folder != now:  # what was said of the people of the example is not about the dissertation
-            change = {**change, "hidden": [], "known": [], "added": []}
+            change = {**change, "hidden": [], "known": [], "twice": [], "added": []}
         change = {**change, "folder": folder}
         if now and folder != now and Path(now) != EXAMPLE and not Path(now).is_dir():  # it may be the same one in another place: see `snapshots.left`
             change["left"] = [*(f for f in choices(conn)["left"] if f != now), now]
@@ -231,6 +231,13 @@ def place(p: Paragraph, start: int, end: int) -> Place:
     a = p.text.find(" ", a, start) + 1 or a if a else 0
     b = p.text.rfind(" ", end, b) if b < len(p.text) and p.text.rfind(" ", end, b) > 0 else b
     return Place("" if p.section == p.text else p.section, p.note, ("…" if a else "") + p.text[a:start], p.text[start:end], p.text[end:b] + ("…" if b < len(p.text) else ""))
+
+
+def span(p: Paragraph, use: Use) -> Tuple[int, int]:
+    """Where a citation is, to show it: one between parentheses, with the whole parenthesis."""
+    start, end = use.start, max(use.end, use.start + 1)
+    opening, closing = p.text.rfind("(", 0, start + 1), p.text.find(")", end)
+    return (opening, closing + 1) if use.how == "parenthetical" and 0 <= opening and 0 <= closing and closing - opening < 400 else (start, end)
 
 
 # --------------------------------------------------------------------------- words and places

@@ -27,7 +27,7 @@ class Choice(BaseModel):
 
 class Say(BaseModel):
     name: str = Field(min_length=1, max_length=200)
-    what: Literal["hidden", "known", "added"]
+    what: Literal["hidden", "known", "twice", "added"]
     on: bool = True
 
 

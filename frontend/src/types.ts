@@ -1642,10 +1642,17 @@ export interface NamedPerson {
   told_at: number;
   told: Told;
   returns: { at: number; words: number }[];
+  /** How many times they are in the notes and citations of each chapter: `counts` and `total` are only of the text. */
+  apart: Record<string, number>;
+  /** Where the text says another time who they are, and where it had said it before, `words` ago. */
+  again: { at: number; first: number; words: number }[];
+  /** That this is no problem, as the user said it, or empty. */
+  twice: string;
   /** Only when a snapshot was asked for; null for who nobody looked for then. */
   before?: Before | null;
 }
-export interface People { chapters: Chapter[]; people: NamedPerson[]; added: string[]; far: number; against?: Against }
+/** `cited` are the authors who are only in notes and citations: with no count, no first time and no introduction. */
+export interface People { chapters: Chapter[]; people: NamedPerson[]; cited: NamedPerson[]; added: string[]; far: number; against?: Against }
 /** How much there was of each thing on a day: see services/snapshots.py. */
 export interface Snapshot { id: number; at: string; made_by: 'user' | 'program'; label: string; words: number }
 /** What a snapshot had of a row: by the chapters of now, and in all those of then. */
@@ -1662,6 +1669,8 @@ export interface Against {
   /** People who were in the text, and are not. */
   lost: { key: string; name: string; before: Before }[];
 }
+/** `apart` is empty in the text, which comes first: the places that `told_at`, `returns` and `again` speak of. */
+export interface PersonPlace extends ChapterPlace { told: Told; apart: '' | 'note' | 'citation' }
 export interface ChapterPlace { chapter: string; section: string; note: number; before: string; hit: string; after: string }
 export interface ChapterWords {
   chapters: Chapter[];

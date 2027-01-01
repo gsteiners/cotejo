@@ -439,3 +439,30 @@ class TestComparing(SnapshotCase):
         (self.folder / "2.docx").write_bytes(b"nada")
         self.assertNotIn("Pedro Amaral", self.people(then))  # in the first chapter there is only a surname, of nobody
         self.assertEqual(self.against["lost"], [])
+
+
+class TestOnlyCited(SnapshotCase):
+    """Who is only in the notes and citations is not in a snapshot, which is of the text."""
+
+    def test_it_is_not_kept_and_is_no_change(self):
+        self.chapter(3, "Os camarins", "Um (PRADO, 1998, p. 3).")
+        self.write("4.docx", *REFERENCES)
+        self.keep()
+        (text,), = self.sql("SELECT counts_json FROM dissertation_snapshots")
+        self.assertNotIn("Ana Prado", [p["name"] for p in json.loads(text)["people"]])
+        kept = self.sql("SELECT id FROM dissertation_snapshots")[0][0]
+        data = self.call(f"/people?against={kept}")
+        self.assertEqual([(p["name"], p["before"]) for p in data["cited"]], [("Ana Prado", {"counts": {}, "total": 0})])
+        self.assertEqual(data["against"]["lost"], [])
+
+    def test_who_left_the_text_and_is_still_cited(self):
+        self.chapter(3, "Os camarins", "Ana Prado e o tenente Gustavo Mota riram (PRADO, 1998, p. 3).")
+        self.write("4.docx", *REFERENCES)
+        kept = self.keep()
+        self.chapter(3, "Os camarins", "Um (PRADO, 1998, p. 3). Dois (MOTA, 1970).")
+        data = self.call(f"/people?against={kept}")
+        before = {p["name"]: p["before"] for p in data["cited"]}
+        self.assertEqual(before["Ana Prado"], {"counts": {"3.docx": 1}, "total": 1})
+        self.assertEqual(before["Rui da Mota"]["total"], 0, "the lieutenant is another one")
+        self.assertEqual([p["name"] for p in data["against"]["lost"]], ["Gustavo Mota"])
+        self.assertNotIn("Ana Prado", [p["name"] for p in data["people"]])

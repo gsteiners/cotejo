@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest import mock
 
 from app import db
-from app.services import dissertation, manuscript, people
+from app.services import dissertation, manuscript, people, same_people
 from tests import corpus, files
 from tests.corpus import PALCO, TEATROS, STAGE
 from tests.test_api import client
@@ -104,19 +104,22 @@ class TestFolder(WholeCase):
         self.addCleanup(setattr, dissertation, "EXAMPLE", before)
         self.call(method="PUT", body={"folder": str(example)})
         self.assertTrue(self.call()["is_example"])
-        self.call("/people", "POST", {"name": "Joaquim Nabuco", "what": "known"})
+        for what in ("known", "twice"):
+            self.call("/people", "POST", {"name": "Joaquim Nabuco", "what": what})
         self.use()
         with db.db_session() as conn:
-            self.assertEqual(dissertation.choices(conn)["known"], [])
+            self.assertEqual([dissertation.choices(conn)[what] for what in ("known", "twice")], [[], []])
 
 
-class TestPeople(WholeCase):
+class PeopleCase(WholeCase):
     def people(self, *chapters, notes=()):
         for n, paragraphs in enumerate(chapters, 1):
             self.write(f"{n}.docx", ("Heading1", f"Capítulo {n}"), *paragraphs, FILL, *REFERENCES, notes=notes)
         self.use()
         return {p["name"]: p for p in self.call("/people")["people"]}
 
+
+class TestPeople(PeopleCase):
     def test_who_is_a_person(self):
         found = self.people([
             "O general Osório partiu do Rio de Janeiro. O visconde de Taunay ficou. O soldado Zeferino fugiu da Guerra do Paraguai com José Mariano.",
@@ -154,6 +157,130 @@ class TestPeople(WholeCase):
         found = {p["name"]: p for p in self.call("/people")["people"]}
         self.assertEqual((found["Manuel Reis"]["known"], bool(found["Quincas"]["hidden"])), ("", True))
         self.call("/people/places?key=ninguem", status=404)
+
+
+class TestApart(PeopleCase):
+    """Who is only in the notes and in the citations."""
+
+    def cited(self):
+        return {p["name"]: p for p in self.call("/people")["cited"]}
+
+    def test_authors_who_are_only_cited(self):
+        found = self.people(
+            ["O general Joaquim Osório partiu (Prado, 1998, p. 3; Hale, 1990). Segundo Prado, não.^1^ Era cedo (Brasil, 1855)."], ["Nada (Prado, 1998). Outro (Ibidem, p. 4)."],
+            notes=["HALE, David. Comedy on Stage. London: Verso, 1990, p. 7."],
+        )
+        self.assertEqual({n: (p["counts"], p["apart"]) for n, p in found.items()}, {"Joaquim Osório": ({"1.docx": 1}, {}), "Ana Prado": ({"1.docx": 1}, {"1.docx": 1, "2.docx": 2})})
+        cited = self.cited()
+        self.assertEqual(list(cited), ["David Hale"], "neither who is in the text, nor who is only in the references, nor a country")
+        hale = cited["David Hale"]
+        self.assertEqual((hale["apart"]["1.docx"], hale["counts"], hale["total"], hale["first"], hale["told_at"], hale["is_author"]), (2, {}, 0, "", -1, True))
+        places = self.call(f"/people/places?key={hale['key']}")
+        self.assertEqual([(p["apart"], p["note"]) for p in places if p["chapter"] == "1.docx"], [("citation", 0), ("note", 1)])
+        self.assertEqual(places[0]["hit"], "(Prado, 1998, p. 3; Hale, 1990)")
+        prado = self.call("/people/places?key=ana prado")
+        self.assertEqual([p["apart"] for p in prado], ["", "citation", "citation", "citation"], "the text comes first, as `told_at` and `returns` count its places")
+
+    def test_others_count_in_a_note_only_if_the_text_names_them(self):
+        found = self.people(
+            ["O general Joaquim Osório partiu. O editor José Olímpio ficou. O tenente Barroso riu.^1^"], ["Nada.^1^"],
+            notes=["Osório discordou de Manuel Reis. Ver Antônio Barroso e, de novo, Barroso. LIMA, Rui. O palco. Rio de Janeiro: José Olímpio, 1950. O tenente Zeferino morreu em Santos."],
+        )
+        self.assertEqual({n: p["apart"] for n, p in found.items()}, {"Joaquim Osório": {"1.docx": 1, "2.docx": 1}, "José Olímpio": {}, "Barroso": {}})
+        self.assertNotIn("Manuel Reis", self.cited())
+        self.assertNotIn("Zeferino", self.cited())
+
+    def test_what_is_not_in_the_references(self):
+        """Publishers and cities look like a surname and a year: in a note, somebody must have a given name that is known."""
+        self.people(["Um (Barroso, 1990).^1^"], notes=["MELO, Pedro de. O palco. São Paulo: Graal, 1989, p. 5. Universidade de Campinas, 2003. MINISTÉRIO DA CULTURA. Relatório. Rio de Janeiro: Typographia Nacional, 1855."])
+        self.assertEqual(set(self.cited()), {"Barroso", "Pedro de Melo"})
+
+    def test_said_not_to_be_a_person(self):
+        self.people(["Um (Hale, 1990)."])
+        self.call("/people", "POST", {"name": "david hale", "what": "hidden"})
+        self.assertEqual(self.cited()["David Hale"]["hidden"], "david hale")
+
+    def test_names_that_the_user_joined(self):
+        self.write("1.docx", ("Heading1", "Capítulo 1"), "Um (Hale, 1990). Dois (Stone, 1995).", FILL, *REFERENCES, ("", "STONE, David. More Comedy. London: Verso, 1995."))
+        self.use()
+        self.assertEqual(set(self.cited()), {"David Hale", "David Stone"})
+        with db.db_session() as conn:
+            same_people.join(conn, "David Hale", "David Stone", "David Stone")
+        self.addCleanup(self.separate)
+        self.assertEqual({n: p["apart"] for n, p in self.cited().items()}, {"David Stone": {"1.docx": 2}})
+
+    def separate(self):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM same_people")
+
+
+class TestTwice(PeopleCase):
+    """Somebody introduced again a little later."""
+
+    def again(self, *chapters, **more):
+        return {n: [(a["first"], a["at"]) for a in p["again"]] for n, p in self.people(*chapters, **more).items() if p["again"]}
+
+    def test_introduced_twice_in_a_chapter(self):
+        found = self.people(["O jornalista Pedro Lima escreveu. Lima riu.", "No fim, Pedro Lima, jornalista de Recife, voltou."])["Pedro Lima"]
+        self.assertEqual([(a["first"], a["at"]) for a in found["again"]], [(0, 2)])
+        places = self.call(f"/people/places?key={found['key']}")
+        self.assertEqual([places[i]["hit"] for i in (0, 2)], ["Pedro Lima", "Pedro Lima"])
+        self.assertIn("jornalista de Recife", places[2]["after"])
+
+    def test_what_introduces_again(self):
+        for text in (
+            "José Dias (1849-1910) morreu. José Dias (1849-1910) morreu.",
+            "O historiador José Dias leu. O historiador norte-americano José Dias riu.",
+            "José Dias, secretário do teatro, leu. O médico José Dias riu.",
+            "José Dias, que fugiu do palco, leu. Dias, um dos mais importantes escritores do Recife, riu.",
+            "José Dias, filho de Ana, leu. Dias era o antigo ministro da Cultura.",
+            "José Dias, nascido em Olinda, leu. Dias, nascido em Olinda, riu.",
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.again([text]), {"José Dias": [(0, 1)]})
+
+    def test_what_does_not(self):
+        """Most are from real books: a mistake here blames who did nothing wrong."""
+        first = "José Dias, secretário do teatro, leu. "
+        for text in (
+            "Mota e Dias, cada um no seu palco, enfrentaram a falta de atores.",
+            "O general José Dias partiu. O general José Dias voltou.",
+            "O secretário Dias partiu. Dom José Dias voltou.",
+            "O historiador Dias partiu.",
+            "Estavam ali Dias, o general Osório e o resto.",
+            "Chegaram Dias, o imperador e o ministro.",
+            "Como escreveu Dias, o imperador hesitava diante da plateia.",
+            "Depois da morte de Dias, o ator da companhia, Genésio, fechou a cortina.",
+            "Sem ser como Dias, muitos outros políticos sonhavam com isso.",
+            "O ator escreveu a José Dias. O pai de José Dias riu.",
+            "Dias, que riu muito, saiu. Dias, muito cedo, voltou.",
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.again([first + text]), {})
+
+    def test_far_from_each_other(self):
+        said = "O jornalista Pedro Lima escreveu."
+        self.assertEqual(self.again([said], [said]), {"Pedro Lima": [(0, 1)]}, "another chapter, but near")
+        with mock.patch.object(people, "FAR", 50):
+            self.assertEqual(self.again([said], [said]), {})
+            self.assertEqual(self.again([said, FILL, FILL, said]), {"Pedro Lima": [(0, 1)]}, "far, but in the same chapter")
+
+    def test_what_does_not_introduce_is_no_first_time(self):
+        self.assertEqual(self.again(["Mota e José Dias, cada um no seu palco, saíram. Dias, secretário do teatro, riu."]), {})
+        self.assertEqual(self.again(["José Dias riu. Depois Dias, que riu de novo, saiu. Dias, secretário do teatro, leu."]), {})
+
+    def test_dismissed(self):
+        text = ["O jornalista Pedro Lima escreveu. O jornalista Pedro Lima riu."]
+        key = self.people(text)["Pedro Lima"]["key"]
+        say = lambda on: self.call("/people", "POST", {"name": key, "what": "twice", "on": on})
+        say(True)
+        found = self.people(text + ["Nada aqui."])["Pedro Lima"]
+        self.assertEqual((found["twice"], len(found["again"]), found["known"]), (key, 1, ""))
+        # With a fuller name the key is another, and what was said stays.
+        found = self.people(text + ["O velho Pedro Lima Prado morreu."])
+        self.assertEqual([(p["key"], p["twice"]) for p in found.values() if p["again"]], [("pedro lima prado", key)])
+        say(False)
+        self.assertEqual(self.people(text)["Pedro Lima"]["twice"], "")
 
 
 class TestWords(WholeCase):
@@ -240,7 +367,10 @@ class TestExample(WholeCase):
     def test_the_example_shows_something_in_every_part(self):
         told = self.call(method="PUT", body={"folder": str(dissertation.EXAMPLE)})
         self.assertEqual((len(told["chapters"]), [f["error"] for f in told["files"]]), (4, [""] * 5))
-        found = self.call("/people")["people"]
+        data = self.call("/people")
+        found = data["people"]
+        self.assertEqual([p["name"] for p in found if p["again"]], [], "two names and `cada um no seu…` introduce nobody")
+        self.assertTrue(data["cited"])
         self.assertTrue({"role", "after", ""} <= {p["told"] for p in found})
         self.assertTrue(any(p["returns"] for p in found))
         data = self.call("/support")

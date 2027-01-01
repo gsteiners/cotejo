@@ -6,6 +6,8 @@ Only numbers are kept, with the names of what was counted, and never the text no
   weekly  the one that the program makes by itself: once a week, if the counts changed
   beside  the counts of now with those of a snapshot, for the tables
 
+Of the people, what counts is the text: who is only in the notes and citations (`cited`, in `people.table`) is not kept, and was there 0 times.
+
 There are two kinds, told by `made_by` and not by the name, as the user may keep one without a name. To name one of the program makes it the user's.
 
 Only those of the folder of now are seen. When another is chosen and the old one is gone, it may be the same dissertation in another place, and the screen
@@ -319,14 +321,21 @@ def beside(conn: sqlite3.Connection, snapshot_id: int, kind: str, table: Row, no
             mine = _keys([p["key"], p["name"], *(f["form"] for f in p["forms"])])
             uncounted = p["key"] in unsure or p["key"] not in found and bool(mine & is_added - was_added)
             rows.append({**p, "before": None if uncounted else before(*(x["counts"] for x in found.get(p["key"], ())))})
+        left_text: Dict[str, Optional[Row]] = {}
         for p in gone:
             mine = _keys([p["key"], p["name"], *p["forms"]])
             had = before(p["counts"])
             # Of who was hidden since then, or is not looked for any more, it cannot be said that they left the text. Nor of who was also in a chapter that
             # cannot be read now: it may be there that the full name is, by which the surname alone is known in the others.
-            if had["total"] and not mine & _keys(said["hidden"]) and not mine & was_added - is_added and not unread & set(p["counts"]):
+            lost = had["total"] and not mine & _keys(said["hidden"]) and not mine & was_added - is_added and not unread & set(p["counts"])
+            # Who is now only in the notes and citations has a row there, and is not said to be gone. Only by the whole name: the surname may be somebody else's.
+            key = next((c["key"] for c in table["cited"] if c["key"] == p["key"] or _full(mine) & _full(_keys([c["key"], *(f["form"] for f in c["forms"])]))), "")
+            if key:
+                left_text[key] = had if lost else None
+            elif lost:
                 against["lost"].append({"key": p["key"], "name": p["name"], "before": had})
-        return {**table, "people": rows, "against": against}
+        cited = [{**c, "before": left_text.get(c["key"], {"counts": {}, "total": 0})} for c in table["cited"]]
+        return {**table, "people": rows, "cited": cited, "against": against}
 
     by_id, by_name = {e["id"]: e for e in then[kind]}, {_plain(e["name"]): e for e in then[kind]}
     rows = []

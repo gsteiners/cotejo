@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Sequence, Set, Tuple
 from app.language import exact, say
 from app.services import coded, maps, primary_sources
 from app.services.codebook import listed
-from app.services.dissertation import Chapter, Whole, choices, of_chapters, place, read
+from app.services.dissertation import Chapter, Whole, choices, of_chapters, place, read, span
 from app.services.groups import divisions, groups
 from app.services.manuscript import Reference, Use, _named, _Shelf
 from app.services.names import strip_accents
@@ -66,13 +66,8 @@ def _read_uses(chapter: Chapter) -> List[Use]:
 
 
 def _shown(chapter: Chapter, use: Use) -> Dict[str, Any]:
-    """The citation in its place; one between parentheses, with the whole parenthesis."""
     p = chapter.paragraphs[use.paragraph]
-    start, end = use.start, max(use.end, use.start + 1)
-    opening, closing = p.text.rfind("(", 0, start + 1), p.text.find(")", end)
-    if use.how == "parenthetical" and 0 <= opening and 0 <= closing and closing - opening < 400:
-        start, end = opening, closing + 1
-    return {"chapter": chapter.key, "page": use.page, **vars(place(p, start, end))}
+    return {"chapter": chapter.key, "page": use.page, **vars(place(p, *span(p, use)))}
 
 
 # --------------------------------------------------------------------------- what is asked
