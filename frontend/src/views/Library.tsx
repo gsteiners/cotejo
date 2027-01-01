@@ -3,7 +3,8 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
-import { FocusNote } from '../maps/shared';
+import { isWhole, Also, SamePerson } from '../components/SamePerson';
+import { FocusNote, whoIs } from '../maps/shared';
 import { useChanges } from '../sync';
 import { go, goInPlace, href, useRoute } from '../route';
 import { dayOf } from '../reader/Closing';
@@ -24,7 +25,7 @@ const SAMPLES = 'cotejo.amostras';
 const FILTERS = { author_id: '', work_type: '', sort: 'added', held: false, starred: false };
 
 export function Library() {
-  const { authors, bundles, counts, focus, reading, refresh } = useShared();
+  const { authors, bundles, counts, focus, people, reading, refresh } = useShared();
   const { id, params } = useRoute();
   const [q, setQ] = useState(params.get('q') ?? '');
   const [place, setPlace] = useState(() => placeIn(params.get('onde')));
@@ -41,7 +42,7 @@ export function Library() {
   const asked: Asked = { q: written, place: written ? place : '', wide: !!written && wide };
   const search = { ...asked, ...filters, sort: written ? order : filters.sort, bundle_id: bundleId, collection: focus?.key ?? '', samples: samples ? '' : 'false' };
   const key = JSON.stringify(search);
-  const { data, error, reload } = useData(() => api.works(search).then((d) => ({ ...d, key })), [key, counts.works, counts.citations, reading?.read]);
+  const { data, error, reload } = useData(() => api.works(search).then((d) => ({ ...d, key })), [key, counts.works, counts.citations, reading?.read, people]);
   const busy = !!q.trim() && !error && (q.trim() !== written || data?.key !== key);
   const inSearch = { q: written || null, onde: asked.place || null, tambem: asked.wide ? 1 : null };
   // The search stays while the user goes from one work to another, and is there when they come back from the Reader.
@@ -157,9 +158,9 @@ export function Library() {
         {help && <HowToSearch onTry={(example) => { setQ(example); document.getElementById('busca')?.focus(); }} />}
         {written && <div className="mt-2 -mb-1 text-xs"><Tabs value={place} options={PLACES} onChange={setPlace} /></div>}
         <div className="flex flex-wrap items-center gap-3 my-3 text-xs">
-          <select className="input max-w-48" aria-label={tr`Autor`} value={filters.author_id} onChange={(e) => set({ author_id: e.target.value })}>
+          <select className="input max-w-48" aria-label={tr`Autor`} value={whoIs(authors, Number(filters.author_id))?.id ?? ''} onChange={(e) => set({ author_id: e.target.value })}>
             <option value="">{tr`Todos os autores`}</option>
-            {authors.filter((a) => a.works && (!data || data.author_ids.includes(a.id) || String(a.id) === filters.author_id)).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            {authors.filter((a) => a.works && (!data || data.author_ids.includes(a.id) || a === whoIs(authors, Number(filters.author_id)))).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
           <select className="input" aria-label={tr`Tipo`} value={filters.work_type} onChange={(e) => set({ work_type: e.target.value })}>
             <option value="">{tr`Todos os tipos`}</option>
@@ -372,16 +373,23 @@ function FileRow({ file: d, onlyText }: { file: WorkFile; onlyText: boolean }) {
 }
 
 function AuthorPanel({ id }: { id: number }) {
-  const { data: a, error } = useData(() => api.author(id), [id]);
+  const { data: a, error } = useData(() => api.author(id), [id, useShared().people]);
+  const [joining, setJoining] = useState(false);
   if (!a) return <Loading error={error} />;
   return (
     <div className="space-y-4">
       <div>
         <h2 className="title">{a.name}</h2>
+        {a.also.length > 0 && <Also names={a.also} />}
+        {a.alike.length > 0 && <p className="text-muted text-xs">{tr`Nas obras, também escrito ${a.alike.join(', ')}`}</p>}
         {a.affiliation && <p className="text-muted text-xs">{a.affiliation}</p>}
         {a.currents.map((c) => <a key={c.id} className="link text-xs mr-2" href={href('mapas', 'correntes', { corrente: c.id })}>{c.name}</a>)}
       </div>
-      {a.most_cited.length > 0 && <a className="btn inline-block" href={href('mapas', 'citados', { a: a.id })}>{tr`Ver no mapa`}</a>}
+      <div className="flex flex-wrap gap-2">
+        {a.most_cited.length > 0 && <a className="btn" href={href('mapas', 'citados', { a: a.id })}>{tr`Ver no mapa`}</a>}
+        {isWhole(a.name) && <button className="btn" title={tr`Junta “${a.name}” a outro nome do mesmo autor, ou separa`} onClick={() => setJoining(true)}>{tr`É a mesma pessoa…`}</button>}
+      </div>
+      {joining && <SamePerson name={a.name} onClose={() => setJoining(false)} />}
       <section>
         <h3 className="font-semibold mb-1">{tr`Obras no acervo`}</h3>
         {a.works.map((w) => <p key={w.id}><a className="link" href={href('biblioteca', w.id)}>{w.title} ({yearLabel(w.year)})</a></p>)}
@@ -396,7 +404,7 @@ function AuthorPanel({ id }: { id: number }) {
       {a.cited_in.length > 0 && (
         <section>
           <h3 className="font-semibold mb-1">{tr`Citado em`}</h3>
-          {a.cited_in.map((c) => <p key={c.work_id}><a className="link" href={href('leitor', c.work_id, { q: a.name })}>{c.title} ({yearLabel(c.year)})</a> <span className="text-muted">{c.citations}×</span></p>)}
+          {a.cited_in.map((c) => <p key={c.work_id}><a className="link" href={href('leitor', c.work_id, { q: c.named })}>{c.title} ({yearLabel(c.year)})</a> <span className="text-muted">{c.citations}×</span></p>)}
         </section>
       )}
     </div>

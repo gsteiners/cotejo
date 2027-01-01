@@ -5,7 +5,7 @@ import type { MarkLink } from './reader/links';
 import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Side, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, SourceMatrix, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -228,7 +228,7 @@ export const api = {
   exportBundle: (id: number) => call<{ name: string; markdown: string; bibtex: string }>(`/api/bundles/${id}/export`),
 
   /** Those with citations, whom the maps of authors can start from. */
-  citingAuthors: (scope: Scope) => call<{ id: number; name: string; cites: number }[]>(`/api/universe?${query(scope)}`),
+  citingAuthors: (scope: Scope) => call<{ id: number; name: string; cites: number; ids?: number[] }[]>(`/api/universe?${query(scope)}`),
   universe: (id: number, limit: Scope) => call<Universe>(`/api/universe/${id}?${query(limit)}`),
   shared: (a: number, b: number, limit: Scope) => call<SharedUniverse>(`/api/universe/${a}/shared/${b}?${query(limit)}`),
   ledger: (source: number, target: { thinker_id: number | null; name: string }, limit: Scope) =>
@@ -267,6 +267,11 @@ export const api = {
   removeFromCurrent: (id: number, name: string) => call<CurrentDetail>(`/api/currents/${id}/members?${query({ name })}`, 'DELETE'),
   /** Cited authors with a name like this, and those with a work here. */
   findPeople: (q: string) => call<CitedPerson[]>(`/api/currents/people?${query({ q })}`),
+  /** The names already joined to this one, and those near it, which may be of somebody else. */
+  samePeople: (name: string) => call<{ name: string; also: string[]; near: CitedPerson[] }>(`/api/same-people?${query({ name })}`),
+  comparePeople: (a: string, b: string) => call<{ a: Signed; b: Signed }>(`/api/same-people/compare?${query({ a, b })}`),
+  joinPeople: (body: { a: string; b: string; shown: string }) => call<{ name: string; also: string[] }>('/api/same-people', 'POST', body),
+  separatePeople: (name: string) => call(`/api/same-people?${query({ name })}`, 'DELETE'),
   suggestedPeople: (id: number) => call<CitedPerson[]>(`/api/currents/${id}/suggestions`),
   citedTogether: (scope: Scope, by: 'author' | 'work', whole = false) => call<CitedTogether>(`/api/maps/cocitation?${query({ ...scope, by, whole })}`),
   crossCurrents: (a: number, b: number, scope: Scope) => call<CurrentsCrossed>(`/api/maps/currents?${query({ ...scope, a, b })}`),

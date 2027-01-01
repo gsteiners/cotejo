@@ -85,6 +85,8 @@ export const zoteroLink = (file: { zotero_key: string }, at: { page?: number; an
 export interface Author {
   id: number;
   name: string;
+  /** All the records of who has many names: an address may have any of them. */
+  ids?: number[];
   works: number;
   cites: number;
   cited_by: number;
@@ -653,6 +655,8 @@ export interface Bootstrap {
   /** Those with works, each after the one it is in. */
   collections: Collection[];
   authors: Author[];
+  /** Another whenever two names are joined or separated, and empty with none joined (`components/SamePerson.tsx`). */
+  people: string;
   bundles: Bundle[];
   ai: boolean;
   /** Whether there is a folder for the notes in Obsidian. */
@@ -685,6 +689,8 @@ export interface UniverseNode {
   stances: Record<string, number>;
   dominant_stance: string;
   top_work_title: string;
+  /** The other names of who has many. */
+  also?: string[];
   /** Only in the list of who an author cites. */
   back?: CitesBack | null;
 }
@@ -746,12 +752,16 @@ export interface Ledger {
 export interface AuthorDetail {
   id: number;
   name: string;
+  /** The names that the user joined to this one, and the ways of writing them that came along, as with initials. */
+  also: string[];
+  alike: string[];
   affiliation: string;
   works: Work[];
   coauthors: { id: number | null; name: string; works: number }[];
   currents: { id: number; name: string; color: string }[];
   most_cited: UniverseNode[];
-  cited_in: { work_id: number; title: string; year: number; citations: number }[];
+  /** `named` is how the work writes the name, to look for it there. */
+  cited_in: { work_id: number; title: string; year: number; citations: number; named: string }[];
   memos: Memo[];
 }
 
@@ -772,6 +782,16 @@ export interface CurrentDetail extends Omit<CurrentNode, 'authors' | 'children'>
 }
 
 /** An author there is to put in a current, and how many works cite them; in a suggestion, `with_it` of these also cite the current. */
+/** What there is under a name: the works here, the first of those that are cited, and how many citations, in how many works. */
+export interface Signed {
+  name: string;
+  names: string[];
+  here: MapWork[];
+  cited: { title: string; year: number; works: number; citations: number }[];
+  all_cited: number;
+  works: number;
+  citations: number;
+}
 export interface CitedPerson { name: string; works: number; citations: number; with_it?: number }
 
 /** Which works cite two currents: `sides` has whom each cites of the first and of the second. */
@@ -1449,7 +1469,8 @@ export interface CitedTogether {
   cited: { key: string; author: string; title: string; year: number; works: number }[];
   /** `a` and `b` are positions in `cited`; `citing`, the ids of the works; `places`, in how many notes or pages. */
   pairs: { a: number; b: number; citing: number[]; places: number; ids: number[] }[];
-  works: MapWork[];
+  /** `person` is the name to show of an author who signed it with another. */
+  works: (MapWork & { person?: string })[];
   reviewed: Reviewed;
 }
 

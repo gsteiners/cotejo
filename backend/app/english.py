@@ -398,6 +398,10 @@ ENGLISH: Dict[str, str] = {
     "Fora do Cotejo": "Outside Cotejo",
     " e ": " and ", " de ": " of ",
 
+    "Escreva o nome todo: só o sobrenome pode ser de várias pessoas.": "Write the whole name: the surname alone may be that of many people.",
+    "É o mesmo nome, escrito de dois modos.": "It is the same name, written in two ways.",
+    "O nome a mostrar tem de ser um dos que foram juntados.": "The name to show has to be one of those that were joined.",
+    "Este nome não está junto com nenhum outro.": "This name is not joined to any other.",
     "Há mais de um autor com este sobrenome no acervo: {}. Escreva o nome todo.": "More than one author in the library has this surname: {}. Write the whole name.",
     "Não há nenhuma obra de {} no acervo.": "There is no work by {} in the library.",
     "Para ir a uma página, escolha também o autor ou a obra.": "To go to a page, choose the author or the work too.",

@@ -31,8 +31,8 @@ function numbers(name: 'ids' | 'marks', part: unknown, found = new Set<number>()
   return found;
 }
 /** Only what `UniverseNode` says: the server sends more. */
-const person = ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, back }: UniverseNode): UniverseNode =>
-  ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, back });
+const person = ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, also, back }: UniverseNode): UniverseNode =>
+  ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, also, back });
 
 /** Asks for all that the map that is open may ask for, whatever is clicked in it. */
 export async function gather(map: string, title: string, params: URLSearchParams, scope: Scope, { texts, codes, collections }: With, say: (p: Progress) => void): Promise<Kept> {

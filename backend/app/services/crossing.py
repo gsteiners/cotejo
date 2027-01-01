@@ -1,10 +1,13 @@
 """Who cites the currents, and which works bring two of them together.
 
 The citations of a member of a current are found by the name, as most of what is cited has no other link to its author: every
-spelling that is surely the same person counts (`names.same_person`), and a bare surname does not.
+spelling that is surely the same person counts (`names.same_person`), and a bare surname does not. The names that the user joined are
+of one person (`same_people.py`), who comes under the one to show.
 
   detail       a current, its members and the works that cite them
   people       the cited authors to choose from
+  alike        those whose name is near another, and who may be the same person
+  signed       what there is under a name, for the user to see whose it is
   suggestions  who is cited by the works that cite a current
   cross        two currents, and which works cite both
   cites_back   of the people an author cites, who cites the author back
@@ -18,7 +21,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.services import maps
 from app.services.currents import FIELDS, key_of, members, named
-from app.services.names import name_tokens, same_person
+from app.services.names import name_tokens
+from app.services.same_people import People
 
 
 Authors = List[Tuple[Optional[int], str]]
@@ -32,8 +36,8 @@ def _wrote(conn: sqlite3.Connection) -> Dict[int, Authors]:
     return wrote
 
 
-def _is_by(authors: Iterable[Tuple[Optional[int], str]], member: Dict[str, Any]) -> bool:
-    return any((member["id"] and i == member["id"]) or same_person(n, member["name"]) for i, n in authors)
+def _is_by(people: People, authors: Iterable[Tuple[Optional[int], str]], member: Dict[str, Any]) -> bool:
+    return any((member["id"] and people.main(i) == people.main(member["id"])) or people.same(n, member["name"]) for i, n in authors)
 
 
 class _Cited:
@@ -43,7 +47,7 @@ class _Cited:
     """
 
     def __init__(self, conn: sqlite3.Connection, only: Optional[Set[int]] = None, events: Optional[Set[int]] = None, listed: bool = False):
-        self.wrote = _wrote(conn)
+        self.wrote, self.who = _wrote(conn), People(conn)
         # `IN_SCOPE` reads the whole table, as its limits may be none: said alone, the works are found by their index.
         few = "ce.citing_work_id IN (SELECT value FROM json_each(:only)) AND " if only is not None else ""
         self.rows = conn.execute(
@@ -53,26 +57,26 @@ class _Cited:
                 WHERE {few}ce.cited_kind = 'work' AND (:listed OR ce.where_loc != 'reference_list') AND {maps.IN_SCOPE} ORDER BY ce.id""",
             {**maps.limits(only, events), "listed": listed},
         ).fetchall()
-        self.by_id: Dict[int, List[sqlite3.Row]] = defaultdict(list)
+        self.by_id: Dict[int, List[sqlite3.Row]] = defaultdict(list)  # the record that stands for the author
         self.by_name: Dict[str, Dict[str, List[sqlite3.Row]]] = defaultdict(lambda: defaultdict(list))  # surname -> spelling -> citations
         surnames: Dict[str, str] = {}
         for r in self.rows:
             # The citation names one author, and a work that is here may have more.
-            for thinker_id in {r["cited_thinker_id"], *(i for i, _ in self.wrote.get(r["cited_work_id"], ()))} - {None}:
+            for thinker_id in {self.who.main(i) for i in (r["cited_thinker_id"], *(i for i, _ in self.wrote.get(r["cited_work_id"], ())))} - {None}:
                 self.by_id[thinker_id].append(r)
             name = r["author"]
             if name not in surnames:
-                surnames[name] = (name_tokens(name) or [""])[-1]
+                surnames[name] = self.who.surname(name)
             self.by_name[surnames[name]][name].append(r)
 
     def is_by(self, work_id: int, member: Dict[str, Any]) -> bool:
-        return _is_by(self.wrote.get(work_id, ()), member)
+        return _is_by(self.who, self.wrote.get(work_id, ()), member)
 
     def of(self, member: Dict[str, Any]) -> List[sqlite3.Row]:
         """The citations of an author, by other people."""
-        found = {r["id"]: r for r in self.by_id.get(member["id"], ())} if member["id"] else {}
-        for name, rows in self.by_name.get((name_tokens(member["name"]) or [""])[-1], {}).items():
-            if name == member["name"] or same_person(name, member["name"]):
+        found = {r["id"]: r for r in self.by_id.get(self.who.main(member["id"]), ())} if member["id"] else {}
+        for name, rows in self.by_name.get(self.who.surname(member["name"]), {}).items():
+            if name == member["name"] or self.who.same(name, member["name"]):
                 found.update((r["id"], r) for r in rows)
         own = {w for w in {r["work"] for r in found.values()} if self.is_by(w, member)}
         return [found[i] for i in sorted(found) if found[i]["work"] not in own]
@@ -85,14 +89,14 @@ class _Cited:
                 continue
             groups: List[Tuple[str, List[sqlite3.Row]]] = []
             for name, rows in sorted(self.by_name[surname].items(), key=lambda n: (-len({r["work"] for r in n[1]}), -len(n[1]), n[0])):
-                same = next((g for g in groups if same_person(g[0], name)), None)
+                same = next((g for g in groups if self.who.same(g[0], name)), None)
                 if same:
                     same[1].extend(rows)
                 else:
                     groups.append((name, list(rows)))
             for name, rows in groups:
                 own = {w for w in {r["work"] for r in rows} if self.is_by(w, {"id": None, "name": name})}
-                found.append((name, [r for r in rows if r["work"] not in own]))
+                found.append((self.who.shown(name), [r for r in rows if r["work"] not in own]))
         return found
 
     def people(self, surnames: Optional[Iterable[str]] = None) -> List[Dict[str, Any]]:
@@ -120,17 +124,52 @@ def people(conn: sqlite3.Connection, q: str, most: int = 12) -> List[Dict[str, A
     if not words:
         return []
 
-    def fits(name: str) -> bool:
-        tokens = name_tokens(name)
-        return all(any(t.startswith(w) for t in tokens) for w in words)
-
     cited = _Cited(conn)
+
+    def fits(name: str) -> bool:
+        who = cited.who.named(name)
+        return any(all(any(t.startswith(w) for t in name_tokens(n)) for w in words) for n in (who.names if who else (name,)))
+
     surnames = [s for s, names in cited.by_name.items() if any(fits(n) for n in names)]
     found = [{**p, "works": len(p["works"])} for p in cited.people(surnames) if fits(p["name"])]
     for r in conn.execute("SELECT name FROM thinkers ORDER BY name"):
-        if fits(r["name"]) and not any(same_person(p["name"], r["name"]) for p in found):
-            found.append({"name": r["name"], "works": 0, "citations": 0})
+        if fits(r["name"]) and not any(cited.who.same(p["name"], r["name"]) for p in found):
+            found.append({"name": cited.who.shown(r["name"]), "works": 0, "citations": 0})
     return sorted(found, key=lambda p: (-p["works"], -p["citations"], p["name"]))[:most]
+
+
+def alike(conn: sqlite3.Connection, name: str, most: int = 8) -> List[Dict[str, Any]]:
+    """
+    The authors, cited or with a work here, whose name does not exclude that they are this one: `Tito Lauro Lopes` and `Tito Lopes`. It says
+    nothing of whether they are, and only the user can. Only the initials of the given names, as `T. Lopes`, would be near too many.
+    """
+    cited = _Cited(conn)
+    there = {p["name"]: {**p, "works": len(p["works"])} for p in cited.people([cited.who.surname(name)])}
+    for r in conn.execute("SELECT name FROM thinkers ORDER BY name"):
+        there.setdefault(cited.who.shown(r["name"]), {"name": cited.who.shown(r["name"]), "works": 0, "citations": 0})
+    found = [p for n, p in there.items() if any(len(t) > 1 for t in name_tokens(n)[:-1]) and cited.who.may_be(n, name) and not cited.who.same(n, name)]
+    return sorted(found, key=lambda p: (-p["works"], -p["citations"], p["name"]))[:most]
+
+
+def signed(conn: sqlite3.Connection, name: str, most: int = 12) -> Dict[str, Any]:
+    """The works here by who has this name, and those of theirs that are cited, the ones most works cite first: two people of one name write about different things."""
+    cited = _Cited(conn)
+    member = {"id": None, "name": name}
+    who = cited.who.named(name)
+    titles: Dict[str, Counter] = defaultdict(Counter)
+    citing: Dict[str, Set[int]] = defaultdict(set)
+    rows = cited.of(member)
+    for r in rows:
+        titles[r["cited"]][r["title"], r["year"]] += 1
+        citing[r["cited"]].add(r["work"])
+    order = sorted(titles, key=lambda k: (-len(citing[k]), -sum(titles[k].values()), k))
+    named = {k: titles[k].most_common(1)[0][0] for k in order}
+    return {
+        "name": cited.who.shown(name), "names": list(who.names) if who else [name],
+        "here": maps._works(conn, [w for w in cited.wrote if cited.is_by(w, member)]),
+        "cited": [{"title": named[k][0], "year": named[k][1], "works": len(citing[k]), "citations": sum(titles[k].values())} for k in order[:most]],
+        "all_cited": len(order), "works": len({r["work"] for r in rows}), "citations": len(rows),
+    }
 
 
 def suggestions(conn: sqlite3.Connection, school_id: int, most: int = 12) -> List[Dict[str, Any]]:
@@ -149,7 +188,7 @@ def suggestions(conn: sqlite3.Connection, school_id: int, most: int = 12) -> Lis
     for p in cited.people() if weight else ():
         shared = p["works"] & weight.keys()
         # A single word is seldom a person: `Mrs`, or the name of a newspaper.
-        if len(shared) > 1 and len(name_tokens(p["name"])) > 1 and not any(same_person(p["name"], m["name"]) for m in inside):
+        if len(shared) > 1 and len(name_tokens(p["name"])) > 1 and not any(cited.who.same(p["name"], m["name"]) for m in inside):
             found.append((sum(weight[w] for w in shared) / (size * sqrt(len(p["works"]))), {"name": p["name"], "works": len(p["works"]), "with_it": len(shared), "citations": p["citations"]}))
     return [p for _, p in sorted(found, key=lambda f: (-f[0], f[1]["name"]))[:most]]
 
@@ -220,17 +259,22 @@ def _read(conn: sqlite3.Connection) -> Set[int]:
     return {r[0] for r in conn.execute("SELECT DISTINCT citing_work_id FROM citation_events")}
 
 
-def _writer(person: Dict[str, Any], writers: Dict[int, str]) -> Optional[Dict[str, Any]]:
+def _writer(people: People, person: Dict[str, Any], writers: Dict[int, str]) -> Optional[Dict[str, Any]]:
     """
     Which author with a work here a cited person is: by the link or, as most citations have none, by the name. None if nobody, or if two
     people may have that name: `Tito L. Lopes` is the one who has as many names, `Tito Lauro Lopes`, and not `Tito Lopes`.
     """
-    if person["id"] in writers:
-        return {"id": person["id"], "name": writers[person["id"]]}
+    if (known := people.main(person["id"])) in writers:
+        return {"id": known, "name": writers[known]}
     size = len(name_tokens(person["name"]))
-    found = sorted((abs(len(name_tokens(n)) - size), i) for i, n in writers.items() if same_person(n, person["name"]))
-    nearest = [i for far, i in found if far == found[0][0]]
-    if not nearest or not all(same_person(writers[nearest[0]], writers[i]) for i in nearest):
+
+    def far(name: str) -> int:
+        who = people.named(name)
+        return min(abs(len(name_tokens(n)) - size) for n in (who.names if who else (name,)))
+
+    found = sorted((far(n), i) for i, n in writers.items() if people.same(n, person["name"]))
+    nearest = [i for away, i in found if away == found[0][0]]
+    if not nearest or not all(people.same(writers[nearest[0]], writers[i]) for i in nearest):
         return None
     return {"id": nearest[0], "name": writers[nearest[0]]}
 
@@ -249,12 +293,12 @@ def cites_back(
       earlier     how many of these are older than all of the author's that are here, and so could not cite them
       outside     whether the author is cited or listed by them, but only beyond the limits: not to cite is another thing
     """
-    wrote = _wrote(conn)
-    own = {w for w, authors in wrote.items() if _is_by(authors, author)}
+    wrote, known = _wrote(conn), People(conn)
+    own = {w for w, authors in wrote.items() if _is_by(known, authors, author)}
     read = _read(conn) - own
-    writers = {i: n for w in read for i, n in wrote.get(w, ()) if i}
-    who = [_writer(p, writers) for p in people]
-    theirs = {m["id"]: {w for w in read if _is_by(wrote.get(w, ()), m)} for m in who if m}
+    writers = {known.main(i): known.shown(n) for w in read for i, n in wrote.get(w, ()) if i}
+    who = [_writer(known, p, writers) for p in people]
+    theirs = {m["id"]: {w for w in read if _is_by(known, wrote.get(w, ()), m)} for m in who if m}
     answers: Dict[int, List[sqlite3.Row]] = defaultdict(list)
     for r in _Cited(conn, set().union(*theirs.values()), listed=True).of(author):
         answers[r["work"]].append(r)
@@ -279,6 +323,6 @@ def cites_back(
 
 def between(conn: sqlite3.Connection, source: Dict[str, Any], target: Dict[str, Any], only: Optional[Set[int]] = None, events: Optional[Set[int]] = None) -> Tuple[Set[int], List[int]]:
     """The works of one person that were read, without those the two wrote together, and the citations of the other in them, also those of the bibliography."""
-    wrote = _wrote(conn)
-    works = {w for w in (_read(conn) if only is None else _read(conn) & only) if _is_by(wrote.get(w, ()), source) and not _is_by(wrote.get(w, ()), target)}
+    wrote, people = _wrote(conn), People(conn)
+    works = {w for w in (_read(conn) if only is None else _read(conn) & only) if _is_by(people, wrote.get(w, ()), source) and not _is_by(people, wrote.get(w, ()), target)}
     return works, [r["id"] for r in _Cited(conn, works, events, listed=True).of(target)]

@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 from app.services import maps
 from app.services.crossing import _Cited
-from app.services.names import compatible, name_tokens
+from app.services.names import name_tokens
 
 By = Literal["author", "work"]
 Place = Tuple[Any, ...]
@@ -46,7 +46,7 @@ def _works(cited: _Cited) -> List[Source]:
 
 
 def _by_others(cited: _Cited, rows: List[sqlite3.Row], name: str) -> List[sqlite3.Row]:
-    own = {w for w in {r["work"] for r in rows} if any(compatible(name, n) for _, n in cited.wrote.get(w, ()))}
+    own = {w for w in {r["work"] for r in rows} if any(cited.who.may_be(name, n) for _, n in cited.wrote.get(w, ()))}
     return [r for r in rows if r["work"] not in own]
 
 
@@ -67,9 +67,10 @@ def together(conn: sqlite3.Connection, by: By = "author", only: Optional[Set[int
             places[place][n].append(r["id"])
             work_of[place] = r["work"]
 
+    surnames = [cited.who.surname(s["author"]) for s, _ in sources]
+
     def one_person(a: int, b: int) -> bool:
-        x, y = sources[a][0], sources[b][0]
-        return by == "author" and x["key"].split()[-1] == y["key"].split()[-1] and compatible(x["author"], y["author"])
+        return by == "author" and surnames[a] == surnames[b] and cited.who.may_be(sources[a][0]["author"], sources[b][0]["author"])
 
     pairs: Dict[Tuple[int, int], List[Place]] = defaultdict(list)
     for place, here in places.items():
@@ -89,5 +90,6 @@ def together(conn: sqlite3.Connection, by: By = "author", only: Optional[Set[int
             {"a": index[a], "b": index[b], "citing": sorted(works), "places": len(shared), "ids": sorted(i for p in shared for n in (a, b) for i in places[p][n])}
             for (a, b), works, shared in given
         ],
-        "works": maps._works(conn, {w for _, works, _ in given for w in works}),
+        # `person` is who signed a work under another name, as two works of one person are not two opinions.
+        "works": [{**w, "person": who.name} if (who := cited.who.named(w["author"])) else w for w in maps._works(conn, {w for _, works, _ in given for w in works})],
     }

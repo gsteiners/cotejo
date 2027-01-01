@@ -18,6 +18,7 @@ from app.services import bridge, held, maps, primary_sources
 from app.services.codebook import above, has_codes, key_of, listed, order, under
 from app.services.codes import CODED, ONLY, codes_in
 from app.services.names import name_tokens
+from app.services.same_people import People
 
 Ids = Dict[str, Set[int]]  # the citations of each column
 Codes = Union[str, Sequence[str]]  # one, or many
@@ -114,7 +115,7 @@ def _works(conn: sqlite3.Connection, only: Optional[Set[int]], counted: Set[int]
             r = s.row()
             rows.append(_row(r["key"], r["title"], r["author"], r["works"], r["ids"], year=r["year"]))
     else:
-        people = bridge._people(sources)
+        people = bridge._people(sources, People(conn))
         if nameless := [s for s in sources if not name_tokens(s.name[0])]:
             people.append({"name": say("Sem autor indicado"), "sources": nameless})
         rows = [

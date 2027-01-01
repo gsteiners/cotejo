@@ -17,8 +17,9 @@ from app.db import db_session, json_loads
 from app.language import current, of, say
 from app.services import cited_place, maps
 from app.services.llm_provider import get_settings, stream_llm
-from app.services.names import name_tokens, same_person
+from app.services.names import name_tokens
 from app.services.pages import flow, load_pages, page_ref, pages_of
+from app.services.same_people import People
 from app.services.search import find_pages, find_passages
 
 SYSTEM = {"pt": (
@@ -65,19 +66,20 @@ class Where:
 def works_of(conn: sqlite3.Connection, author: str) -> Tuple[str, Set[int]]:
     """The works here by an author. A surname alone is enough when only one person here has it."""
     rows = conn.execute("SELECT work_id, author_name FROM work_authors ORDER BY work_id").fetchall()
-    found = [r for r in rows if same_person(r["author_name"], author)]
+    known = People(conn)
+    found = [r for r in rows if known.same(r["author_name"], author)]
     tokens = name_tokens(author)
     if not found and len(tokens) == 1:
         found = [r for r in rows if name_tokens(r["author_name"])[-1:] == tokens]
         people: List[str] = []
         for r in found:
-            if not any(same_person(r["author_name"], p) for p in people):
+            if not any(known.same(r["author_name"], p) for p in people):
                 people.append(r["author_name"])
         if len(people) > 1:
             raise ValueError(f"Há mais de um autor com este sobrenome no acervo: {'; '.join(people)}. Escreva o nome todo.")
     if not found:
         raise ValueError(f"Não há nenhuma obra de {author} no acervo.")
-    return max((r["author_name"] for r in found), key=len), {r["work_id"] for r in found}
+    return known.shown(max((r["author_name"] for r in found), key=len)), {r["work_id"] for r in found}
 
 
 def where(conn: sqlite3.Connection, collection: str = "", author: str = "", work_id: Optional[int] = None, page: str = "") -> Where:
@@ -108,7 +110,8 @@ def choices(conn: sqlite3.Connection, author: str = "") -> Dict[str, Any]:
         except ValueError as e:
             problem, only = str(e), set()
     readable = {r[0] for r in conn.execute("SELECT work_id FROM documents WHERE is_main = 1 AND status = 'read'")}
-    authors = {r[0] for r in conn.execute("SELECT DISTINCT author_name FROM work_authors WHERE work_id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(readable)),))}
+    known = People(conn)
+    authors = {known.shown(r[0]) for r in conn.execute("SELECT DISTINCT author_name FROM work_authors WHERE work_id IN (SELECT value FROM json_each(?))", (json.dumps(sorted(readable)),))}
     works = maps._works(conn, readable if only is None else readable & only)
     return {"authors": sorted(authors, key=lambda a: (name_tokens(a)[-1:], a)), "works": sorted(works, key=lambda w: w["title"].lower()), "problem": problem}
 

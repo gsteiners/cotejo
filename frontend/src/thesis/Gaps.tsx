@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { useShared } from '../App';
 import { tr } from '../lang';
 import { Checked, cut, ExportCsv, Filters, Passages, scopeKey, times, useEscape, useMap, useScope, WithPanel } from '../maps/shared';
 import { Empty, Loading, Tabs, useData } from '../ui';
@@ -21,7 +22,7 @@ export function Gaps() {
 function MissingWorks() {
   const scope = useScope();
   const { chosen, choose } = useMap();
-  const { data, error } = useData(() => api.gaps(scope), [scopeKey(scope)]);
+  const { data, error } = useData(() => api.gaps(scope), [scopeKey(scope), useShared().people]);
   useEscape(() => chosen && choose(null));
   const open = data?.sources.find((s) => s.key === chosen);
   const sheet = async () => [[tr`Autor`, tr`Título`, tr`Ano`, tr`Obras que citam`, tr`Citações`], ...(await api.gaps(scope, true)).sources.map((s) => [s.author, s.title, s.year || null, s.works, s.ids.length])];

@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { api } from '../api';
+import { useShared } from '../App';
 import { Row } from '../csv';
 import { CloseButton } from '../icons';
 import { tr } from '../lang';
@@ -28,7 +29,7 @@ const partOf = (a: CoveredAuthor): Part => { const n = share(a); return n === 1 
 export function Coverage() {
   const scope = useScope();
   const { params, chosen, choose, change } = useMap();
-  const { data, error } = useData(() => api.coverage(scope), [scopeKey(scope)]);
+  const { data, error } = useData(() => api.coverage(scope), [scopeKey(scope), useShared().people]);
   const [q, setQ] = useState('');
   const wanted = useDeferredValue(plain(q).split(/\s+/).filter(Boolean));
   const [most, setMost] = useState(AT_ONCE);

@@ -90,7 +90,7 @@ function AreaWindow({ area, outbox, onHelp }: { area: Alone; outbox: Outbox | nu
   // What was corrected in the Reader is not in the numbers that are here. They are only read again when asked, as something may be being written.
   const [old, setOld] = useState(false);
   const [turn, setTurn] = useState(0);
-  useChanges(({ what }) => { if (area !== 'codigos' && ['citations', 'marks', 'text'].includes(what)) setOld(true); });
+  useChanges(({ what }) => { if (area !== 'codigos' && ['citations', 'marks', 'text', 'people'].includes(what)) setOld(true); });
   useEffect(() => setOld(false), [id]);
   const update = async () => { await refresh(); setOld(false); setTurn(turn + 1); };
   return (
@@ -173,7 +173,7 @@ export default function App() {
   const loadCodes = useCallback((state?: CodeTree) => { (state ? Promise.resolve(state) : api.codes()).then(setCodes, () => {}); }, []);
   const watchCodes = useCallback((state?: CodeTree) => { loadCodes(state); announce({ what: 'codes' }); }, [loadCodes]);
   useEffect(() => loadCodes(), [loadCodes]);
-  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); else if (what === 'currents') reload(); });
+  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); else if (what === 'currents' || what === 'people' && !windowed) reload(); });
 
   const [exchanging, setExchanging] = useState<string[]>([]);
   const [exchanged, setExchanged] = useState(0);

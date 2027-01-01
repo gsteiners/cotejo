@@ -87,7 +87,7 @@ function Pairs({ data, marking }: { data: Data; marking: Marking }) {
   };
   /** Two works of one person, that may repeat a note, are not two opinions. */
   const by = (p: Pair) => {
-    const authors = new Set(p.citing.map((w) => works.get(w)!.author || w)).size;
+    const authors = new Set(p.citing.map((w) => works.get(w)!.person ?? (works.get(w)!.author || w))).size;
     return authors < p.citing.length ? tr`${inWorks(p.citing.length)}, de ${times(authors, tr`autor`, tr`autores`)}` : inWorks(p.citing.length);
   };
   return (

@@ -43,6 +43,9 @@ export const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, 
 export const shortWork = (w: MapWork) => `${surname(w.author) || cut(w.title, 18)} ${yearLabel(w.year)}`;
 /** For what is taken away, where there is room for all of it. */
 export const fullWork = (w: MapWork) => `${w.author || tr`Sem autor`}, ${w.title}${w.year ? ` (${w.year})` : ''}`;
+/** Somebody in a list, by any of their records. */
+export const whoIs = <T extends { id: number; ids?: number[] }>(list: T[], id: number) => list.find((x) => x.id === id || x.ids?.includes(id));
+
 export const times = (n: number, one = tr`citação`, many = tr`citações`) => `${n} ${n === 1 ? one : many}`;
 
 /** What the server calls each level of the tree of primary sources, as it is shown. */

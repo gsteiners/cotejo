@@ -21,7 +21,7 @@ from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from app.language import say
-from app.services import currents, primary_sources
+from app.services import currents, primary_sources, same_people
 from app.services.citations.notes import Line, lines_of
 from app.services.names import strip_accents
 from app.services.pages import Page, Position, load_pages
@@ -48,11 +48,8 @@ def scope(conn: sqlite3.Connection, current: int = 0, collection: str = "", year
         chosen = found if chosen is None else chosen & found
 
     if current:
-        only(
-            """SELECT wa.work_id FROM work_authors wa JOIN school_members sm ON sm.thinker_id = wa.thinker_id
-               WHERE sm.school_id IN (SELECT value FROM json_each(?))""",
-            (json.dumps(sorted(currents.descendants(conn, current))),),
-        )
+        of_each = currents.works(conn)
+        chosen = {w for school_id in currents.descendants(conn, current) for w in of_each.get(school_id, ())}
     if collection:
         only(
             """WITH RECURSIVE inside(key) AS (SELECT ? UNION SELECT c.key FROM collections c JOIN inside i ON c.parent_key = i.key)
@@ -392,6 +389,7 @@ def book(conn: sqlite3.Connection, work_id: int, by: str = "author", split: str 
     counted = [(e, row) for e, row in zip(every, all_rows) if events is None or e["id"] in events]
 
     placed = primary_sources.paths(every) if by == "primary" else {}
+    people = same_people.People(conn)
     columns: Dict[str, Dict[str, Any]] = {}
     cells: Dict[Tuple[int, str], List[int]] = defaultdict(list)
     stances: Dict[Tuple[int, str], Counter] = defaultdict(Counter)
@@ -402,6 +400,8 @@ def book(conn: sqlite3.Connection, work_id: int, by: str = "author", split: str 
             key, label, detail = strip_accents(label).lower(), primary_sources.shown(kind, label), say(kind)
         elif by == "work":
             key, label, detail = e["cited"], e["cited_title"], e["cited_author_name"]
+        elif who := people.of(e["cited_thinker_id"], e["cited_author_name"]):
+            key, label, detail = f"p{same_people.key_of(who.name)}", who.name, ""
         else:
             label = e["cited_author_name"]
             key, detail = f"a{e['cited_thinker_id']}" if e["cited_thinker_id"] else strip_accents(label).lower(), ""

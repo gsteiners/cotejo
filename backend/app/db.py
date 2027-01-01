@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS school_members (
     PRIMARY KEY (school_id, thinker_id)
 );
 
+-- The names that are of one person are in `same_people`, which a migration makes.
 -- Members of a current who are only cited: no work here is theirs, so they are not among the `thinkers`. `ingestor.ensure_thinker` moves them there when one arrives.
 CREATE TABLE IF NOT EXISTS school_names (
     school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -963,6 +964,17 @@ def _m22_some_pages_done_again(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (json.dumps({**json_loads(written, {}), "pages": json.loads(done)}), exchange_id))
 
 
+def _m23_same_people(conn: sqlite3.Connection) -> None:
+    """The names that the user said are of one person: see services/same_people.py. No other table points to it, nor it to any, as the records of authors are made again."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS same_people (
+               key TEXT PRIMARY KEY, -- the name as `names.name_tokens` reads it: each is of one person only
+               name TEXT NOT NULL, -- as it was written when it was joined
+               shown TEXT NOT NULL -- the key of the one to show, which tells the person: those with the same are one, and it is one of them
+           )"""
+    )
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -986,6 +998,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m20_corrections_of_notes,
     _m21_a_copy_after_another,
     _m22_some_pages_done_again,
+    _m23_same_people,
 ]
 
 

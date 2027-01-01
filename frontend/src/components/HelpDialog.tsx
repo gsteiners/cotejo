@@ -181,6 +181,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['▸', tr`Na matriz das Fontes primárias, abre os fundos e as séries de um arquivo. O número é o de citações, e a cor, a parte que elas são das fontes da coluna`],
       ['☐', tr`Em Citados juntos, marca os autores do par, para criar uma corrente com eles ou pô-los em uma que já existe. No desenho, clique no círculo de um autor para marcar só ele`],
       ['9×', tr`Em Quem cita quem, um clique no que está embaixo de um nome (“cita de volta 9×”) mostra as citações no sentido inverso, e um botão volta. Quem não tem obra lida no acervo não tem nada ali: não se sabe se cita`],
+      [tr`É a mesma pessoa…`, tr`Em Quem cita quem e na página do autor, junta dois nomes que são da mesma pessoa, depois de mostrar as obras de cada um. Separar desfaz`],
       [tr`Roda do mouse`, tr`Em Quem cita quem, aproxima ou afasta. Arrastar move o desenho`],
     ],
   },
@@ -217,7 +218,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
   },
   { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
   { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
-  { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`]] },
+  { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`], ['join', tr`É a mesma pessoa…`]] },
   { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
 ];
 

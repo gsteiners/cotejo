@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from typing import Any, Dict, List, Literal, Optional, Set, Tuple
 
 from app.language import say
+from app.services import currents
 from app.services.codebook import order
 
 By = Literal["collection", "current"]
@@ -23,7 +24,7 @@ def groups(conn: sqlite3.Connection, by: By, inside: str = "", only: Optional[Se
         belongs = conn.execute("SELECT collection_key, work_id FROM collection_works")
     else:
         rows = conn.execute("SELECT CAST(id AS TEXT) AS key, name, CAST(parent_id AS TEXT) AS parent FROM schools").fetchall()
-        belongs = conn.execute("SELECT CAST(sm.school_id AS TEXT), wa.work_id FROM school_members sm JOIN work_authors wa ON wa.thinker_id = sm.thinker_id")
+        belongs = [(str(school_id), work) for school_id, works in currents.works(conn).items() for work in works]
     for key, work in belongs:
         direct[key].add(work)
     names = {r["key"]: r["name"] for r in rows}
