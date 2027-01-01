@@ -93,6 +93,9 @@ class VoteTest(unittest.TestCase):
         heads = {n: [line(f"{'I2' if n == 3 else 9 + n} O PALCO"), line("e a plateia da cidade aplaudiu", 130)] for n in range(1, 8)}
         pages = {n: vote.settle(rows, by_windows(rows, I2="12")) for n, rows in heads.items()}
         self.assertEqual(vote.number_pages(pages), [(3, "I2", "12")])
+        alone = {3: vote.settle(heads[3], by_windows(heads[3], I2="12"))}  # a page done again by itself goes by the numbers that the others have already
+        self.assertEqual(vote.number_pages(alone), [])
+        self.assertEqual(vote.number_pages(alone, {n: str(9 + n) for n in heads if n != 3}), [(3, "I2", "12")])
 
 
 class HocrTest(unittest.TestCase):
@@ -207,12 +210,14 @@ class LayerTest(unittest.TestCase):
         doc = pymupdf.open(stream=files.scanned(BOOK, read=spoil), filetype="pdf")
         doc.insert_pdf(pymupdf.open(stream=files.pdf_pages([["Folha escrita no computador"]]), filetype="pdf"), start_at=0)
         source = self.file(doc.tobytes())
-        self.assertEqual(layer.look(source), (13, list(range(2, 14))))
+        self.assertEqual(layer.look(source), layer.Look(13, list(range(2, 14))))
+        self.assertEqual(layer.look(source, [1, 3, 99]), layer.Look(13, [3], {1: layer.NO_PICTURE.format(1)}))
 
     def test_what_is_refused(self):
         doc = pymupdf.open(stream=files.scanned(BOOK), filetype="pdf")
         doc[2].insert_text((60, 300), "CARIMBO", fontsize=30)
         locked = pymupdf.open(stream=files.scanned(BOOK), filetype="pdf").tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, owner_pw="x", user_pw="")
+        self.assertEqual((layer.look(self.file(doc.tobytes()), [2, 3])[1:]), ([2], {3: layer.VISIBLE.format(3)}))  # of pages that were chosen, only it is left out
         for content, why in ((doc.tobytes(), "se vê sobre a imagem, na página 3"), (locked, "protegido"), (BOOK, "não são imagens")):
             with self.subTest(why), self.assertRaisesRegex(layer.Refused, why):
                 layer.look(self.file(content))
@@ -316,8 +321,8 @@ class QueueCase(ZoteroCase):
             else:
                 self.fail("the queue did not finish")
 
-    def ask(self, with_model=False, status=200):
-        return self.call("POST", f"/api/works/{self.id}/ocr", {"with_model": with_model}, status=status)
+    def ask(self, with_model=False, status=200, pages=None):
+        return self.call("POST", f"/api/works/{self.id}/ocr", {"with_model": with_model, "pages": pages}, status=status)
 
     def now(self) -> dict:
         return self.call("GET", "/api/ocr")["works"].get(str(self.id))

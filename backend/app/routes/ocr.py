@@ -3,18 +3,20 @@
 import sqlite3
 from typing import Annotated, Any, Callable, Dict, List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.db import db_session
-from app.services.ocr import doubts, exchange, queue
+from app.services import pages
+from app.services.ocr import doubts, exchange, pagewise, queue
 
 router = APIRouter(prefix="/api", tags=["ocr"])
 
 
 class Ask(BaseModel):
     with_model: bool = False
+    pages: Optional[List[Annotated[int, Field(ge=1)]]] = Field(default=None, max_length=20000)  # without them, the whole book
 
 
 class Pause(BaseModel):
@@ -40,7 +42,7 @@ def status() -> Dict[str, Any]:
 
 @router.post("/works/{work_id}/ocr")
 def ask(work_id: int, req: Ask) -> Dict[str, Any]:
-    return _change(lambda conn: queue.ask(conn, work_id, req.with_model))
+    return _change(lambda conn: queue.ask(conn, work_id, req.with_model, req.pages))
 
 
 @router.post("/works/{work_id}/ocr/pause")
@@ -51,7 +53,12 @@ def pause(work_id: int, req: Pause) -> Dict[str, Any]:
 @router.delete("/works/{work_id}/ocr")
 def throw_away(work_id: int) -> Dict[str, Any]:
     gone: List[int] = []
-    _change(lambda conn: gone.append(queue.take_off(conn, work_id)))
+
+    def give_up(conn: sqlite3.Connection) -> None:
+        if document_id := queue.take_off(conn, work_id):
+            gone.append(document_id)
+
+    _change(give_up)
     queue.forget(gone)
     return status()
 
@@ -59,9 +66,24 @@ def throw_away(work_id: int) -> Dict[str, Any]:
 @router.get("/works/{work_id}/ocr")
 def offer(work_id: int) -> Dict[str, Any]:
     try:
-        return queue.offer(work_id)
+        found = queue.offer(work_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    with db_session() as conn:
+        try:
+            bad = pagewise.bad_ones(conn, work_id)
+        except ValueError:  # nothing is known of its pages
+            bad = []
+        labels = dict(conn.execute("SELECT p.page_num, p.printed_page FROM pages p JOIN documents d ON d.id = p.document_id WHERE d.work_id = ? AND d.is_main = 1 AND p.printed_page != ''", (work_id,)).fetchall())
+    return {**found, "bad": bad, "printed": labels}
+
+
+@router.get("/works/{work_id}/ocr/chosen")
+def chosen(work_id: int, said: str = Query(max_length=2000)) -> Dict[str, Any]:
+    """Which pages are those that the user names."""
+    with db_session() as conn:
+        found, unknown = pages.chosen(conn, work_id, said)
+    return {"pages": found, "unknown": unknown}
 
 
 @router.get("/works/{work_id}/ocr/copy")

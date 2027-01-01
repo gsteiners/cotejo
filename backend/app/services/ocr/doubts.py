@@ -6,6 +6,8 @@ again, compared with the original as the first time, and only then does the new 
 
 It goes on after the copy is in Zotero: what is said then waits in the copy of here until the user puts that one there too (`exchange.py`).
 
+A copy may have only some pages done again (`done_json`): the others are shown with the text that they have, and there nothing can be said.
+
 Nobody has to check it all. The doubts come in four groups, the ones that matter most first: in a highlight, in a note or a sentence that cites (`gain.py`) or
 over the number of a note that nothing calls, those in which the others read something else, and the rest.
 """
@@ -27,7 +29,8 @@ from app.services.pages import hyphened, load_pages, with_hyphens
 
 Row = Dict[str, Any]
 OUTDATED = "O arquivo do Zotero mudou depois desta cópia: refaça-a."
-NO_ORIGINAL = "O original desta obra não está mais guardado, ou mudou. Sem ele, não dá para corrigir mais o texto."
+NO_ORIGINAL = queue.NO_ORIGINAL
+NOT_REDONE = "O texto desta página não foi refeito."
 _texts: Dict[int, Tuple[Any, Dict[str, str]]] = {}  # by document, what is under its highlights in the copy, and of which copy that is
 
 
@@ -49,9 +52,14 @@ def _is_in_place(conn: sqlite3.Connection, document_id: int) -> bool:
     return bool(conn.execute(f"SELECT {queue.IN_PLACE} {queue.JOBS} WHERE d.id = ?", (document_id,)).fetchone()[0])
 
 
+def _late(job: sqlite3.Row, folder: Path, fixed: Dict[int, List[Fix]]) -> List[int]:
+    """The pages of the copy that do not have yet what the user said. What was said of one that is not done again any more, as the file changed, waits for it to be."""
+    return sorted(set(fixes.behind(folder, fixed)) & set(json_loads(job["done_json"], [])))
+
+
 def _behind(conn: sqlite3.Connection, job: sqlite3.Row, folder: Path, doc: sqlite3.Row, fixed: Dict[int, List[Fix]]) -> Row:
     """In how many pages what the user said is not yet in the copy (`behind`), nor in the one that is in Zotero (`unsent`)."""
-    return {"behind": len(fixes.behind(folder, fixed)), "unsent": len(queue.unsent(conn, doc["zotero_key"], job["sha256"], fixed)) if _is_in_place(conn, doc["id"]) else 0}
+    return {"behind": len(_late(job, folder, fixed)), "unsent": len(queue.unsent(conn, doc["zotero_key"], job, fixed)) if _is_in_place(conn, doc["id"]) else 0}
 
 
 def _marks(conn: sqlite3.Connection, document_id: int) -> List[Row]:
@@ -113,7 +121,7 @@ def _shown(fix: Fix, lost: Sequence[int] = ()) -> Row:
 
 
 def _lost(folder: Path, sha256: str, fixed: Mapping[int, Sequence[Fix]]) -> List[int]:
-    return [i for num, some in fixed.items() for i in fixes.over(fixes.rows_of(folder, num), some, sha256)]
+    return [i for num, some in fixed.items() for i in (fixes.over(fixes.rows_of(folder, num), some, sha256) if fixes.has_rows(folder, num) else [f.id for f in some])]
 
 
 def overview(conn: sqlite3.Connection, work_id: int) -> Row:
@@ -140,6 +148,7 @@ def overview(conn: sqlite3.Connection, work_id: int) -> Row:
         "title": conn.execute("SELECT title FROM works WHERE id = ?", (work_id,)).fetchone()[0], "document_id": doc["id"], "result": result,
         "pages": [[r["page_num"], r["printed_page"], r["width"], r["height"]] for r in conn.execute("SELECT page_num, printed_page, width, height FROM pages WHERE document_id = ? ORDER BY page_num", (doc["id"],))],
         "doubts": doubts, "fixes": [_shown(f, lost) for some in fixed.values() for f in some], "marks": len(marks), "in_place": _is_in_place(conn, doc["id"]),
+        "redone": json_loads(job["done_json"], []),
         **_behind(conn, job, folder, doc, fixed),
     }
 
@@ -147,12 +156,19 @@ def overview(conn: sqlite3.Connection, work_id: int) -> Row:
 def page(conn: sqlite3.Connection, work_id: int, num: int) -> Row:
     """The words of a page as they are now, line by line, with what the user said of them."""
     job, folder, doc = _job(conn, work_id)
+    if num not in json_loads(job["done_json"], []):  # it has the text of before
+        found = next(iter(load_pages(conn, doc["id"], num, num)), None)
+        if not found:
+            raise ValueError("Esta página não existe neste arquivo.")
+        words = [{"row": found.text.count("\n", 0, w.start), "box": [w.x0, w.y0, w.x1, w.y1], "text": found.text[w.start:w.end], "note": 0, "changed": False, "doubt": False, "fix": None} for w in found.words]
+        lost = fixes.of_document(conn, doc["id"]).get(num, [])
+        return {"page_num": num, "redone": False, "words": words, "fixes": [_shown(f, [f.id]) for f in lost]}
     some = fixes.of_document(conn, doc["id"]).get(num, [])
     rows = fixes.rows_of(folder, num)
     lost = fixes.over(rows, some, job["sha256"])
     doubtful = [b for d in _report(folder)[str(num)]["doubts"] for b in d["boxes"]]
     return {
-        "page_num": num,
+        "page_num": num, "redone": True,
         "words": [
             {
                 "row": n, "box": w.box, "text": w.text + w.after, "note": w.note, "changed": w.changed, "doubt": fixes.within(w.box, doubtful),
@@ -212,6 +228,8 @@ def marks_of(work_id: int) -> Row:
 def say(conn: sqlite3.Connection, work_id: int, num: int, boxes: Sequence[Box], text: str, note: Optional[int] = None) -> Row:
     """What the words in a place are, or, with the text that is there, that they are right. Without `note`, the number of the note after them stays as it is. Saying something else of the same place takes its place."""
     job, folder, doc = _job(conn, work_id)
+    if num not in json_loads(job["done_json"], []):
+        raise ValueError(NOT_REDONE)
     some = fixes.of_document(conn, doc["id"]).get(num, [])
     rows = fixes.rows_of(folder, num)
     fixes.over(rows, some, job["sha256"])
@@ -248,7 +266,7 @@ def _answer(conn: sqlite3.Connection, job: sqlite3.Row, folder: Path, doc: sqlit
     lost = _lost(folder, job["sha256"], {num: some})
     return {
         "page_num": num, "fix": fix_id, "fixes": [_shown(f, lost) for f in some], **_behind(conn, job, folder, doc, fixed),
-        "doubts": {f"{num}-{n}": _fix_of(d, some, lost) for n, d in enumerate(_report(folder)[str(num)]["doubts"])},
+        "doubts": {f"{num}-{n}": _fix_of(d, some, lost) for n, d in enumerate(_report(folder).get(str(num), {}).get("doubts", ()))},
     }
 
 
@@ -272,7 +290,7 @@ def up_to_date(work_id: int) -> Path:
         with db_session() as conn:
             job, folder = queue.ready(conn, work_id)
             copy, fixed = folder / "copia.pdf", fixes.of_document(conn, job["document_id"])
-            if not (behind := fixes.behind(folder, fixed)):
+            if not (behind := _late(job, folder, fixed)):
                 return copy
             _, _, doc = _job(conn, work_id)
             file, kept = documents.resolve_document(conn, doc), originals.kept(conn, doc["zotero_key"], job["sha256"])
@@ -285,7 +303,7 @@ def up_to_date(work_id: int) -> Path:
                 if not original:
                     raise ValueError(NO_ORIGINAL if kept else OUTDATED)
                 apart(layer.rewrite, original, copy, new, folder, {n: fixed.get(n, []) for n in behind}, job["sha256"], seconds=queue.BUILD_SECONDS)
-                problem = apart(layer.differences, original, new, json.loads(job["todo_json"]), set(behind), seconds=queue.BUILD_SECONDS)
+                problem = apart(layer.differences, original, new, json.loads(job["done_json"]), set(behind), seconds=queue.BUILD_SECONDS)
             if problem:
                 raise ValueError(f"A cópia não foi aceita: {problem}")
             try:

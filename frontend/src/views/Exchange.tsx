@@ -47,7 +47,7 @@ function Texts({ id }: { id: number }) {
   );
 }
 
-const pages = (n: number) => (n === 1 ? tr`1 página corrigida` : tr`${n} páginas corrigidas`);
+const pages = (n: number) => (n === 1 ? tr`1 página com texto novo` : tr`${n} páginas com texto novo`);
 
 /** What is in the way, what the user has to know, the last click and, after it, how it goes and what is left to do in Zotero. `onClose` says whether it was done. */
 export function ExchangeDialog({ id, back, again, known, onClose }: { id: number; back: boolean; /** The PDF there is already a copy of ours. */ again: boolean; known: Known; onClose: (done: boolean) => void }) {

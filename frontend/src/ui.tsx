@@ -27,6 +27,13 @@ export function useData<T>(load: () => Promise<T>, deps: DependencyList) {
   return { ...state, reload, set };
 }
 
+/** What is written, a moment after the last letter. */
+export function useSettled<T>(value: T, wait: number) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => { const timer = setTimeout(() => setSettled(value), wait); return () => clearTimeout(timer); }, [value, wait]);
+  return settled;
+}
+
 /** Runs a button's work, keeping it disabled meanwhile and holding on to the error. */
 export function useAction() {
   const [busy, setBusy] = useState(false);

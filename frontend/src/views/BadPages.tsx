@@ -1,10 +1,11 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { LOCALE, tr } from '../lang';
 import { useMap } from '../maps/shared';
-import { href } from '../route';
+import { go, href } from '../route';
 import { PageQuality, pageLabel } from '../types';
 import { Empty, ErrorNote, Loading, useData } from '../ui';
+import { AskRescan, canAsk, useRescans } from './Rescan';
 import { CheckingPages, percent, useTextQuality } from './TextQuality';
 
 const WHY: Record<Exclude<PageQuality['why'], ''>, string> = {
@@ -17,6 +18,8 @@ export function BadPages() {
   const { params, change } = useMap();
   const id = Number(params.get('obra'));
   const quality = useTextQuality();
+  const rescans = useRescans();
+  const [asking, setAsking] = useState(false);
   const done = quality.data?.by_page[id]?.check?.done;
   const { data, error } = useData(() => api.pagesByQuality(id), [id, done, !quality.data?.running]);
   const all = params.get('quais') === 'todas';
@@ -46,9 +49,11 @@ export function BadPages() {
                 <button className="btn" disabled={at <= 0} aria-label={tr`Página anterior da lista`} onClick={() => change({ p: shown[at - 1].page_num })}>←</button>
                 <button className="btn" disabled={at >= shown.length - 1} aria-label={tr`Página seguinte da lista`} onClick={() => change({ p: shown[at + 1].page_num })}>→</button>
                 <a className="link text-xs" href={href('leitor', id, { p: page.page_num })}>{tr`Abrir no Leitor`}</a>
+                {rescans.data && canAsk(rescans.data, id) && <button className="btn ml-auto" onClick={() => setAsking(true)}>{tr`Refazer o texto…`}</button>}
               </>
             )}
           </div>
+          {asking && <AskRescan id={id} page={page && !page.seems_bad ? page.page_num : undefined} known={rescans} onClose={(asked) => { setAsking(false); if (asked) go('biblioteca', id); }} />}
           {!page ? <Empty title={tr`Nenhuma página parece ilegível`}>{tr`Para comparar cada uma com a imagem, use “Verificar todas as páginas”.`}</Empty> : (
             <div className="grid gap-4 items-start lg:grid-cols-[170px_minmax(0,1fr)]">
               <ul className="card overflow-y-auto max-h-48 lg:max-h-[75vh] text-xs tabular-nums" aria-label={tr`Páginas, da pior para a melhor`}>

@@ -167,6 +167,36 @@ def place_of(printed: Mapping[str, int], said: str) -> int:
     return 0
 
 
+CHOSEN_RE = re.compile(rf"(\d+|{ROMAN_RE.pattern})(?:\s?[-–—]\s?(\d+|{ROMAN_RE.pattern}))?", re.I)
+OF_THE_FILE_RE = re.compile(r"\s*(?:do|in the|of the)?\s*pdf\b", re.I)
+
+
+def chosen(conn: Any, work_id: int, said: str) -> Tuple[List[int], List[str]]:
+    """The pages of the file that the user names as in `xii, 16-17, 110, p. 3 do PDF`: by the printed number or, when none is so called, by that of the PDF. Also
+    the names that are of no page."""
+    printed = printed_pages(conn, work_id)
+    last = conn.execute("SELECT MAX(p.page_num) FROM pages p JOIN documents d ON d.id = p.document_id WHERE d.work_id = ? AND d.is_main = 1", (work_id,)).fetchone()[0] or 0
+
+    def place(name: str, of_file: bool) -> int:
+        num = 0 if of_file else place_of(printed, name)
+        return num or (int(name) if name.isdigit() and 1 <= int(name) <= last else 0)
+
+    found, unknown = set(), []
+    for part in filter(None, (p.strip() for p in re.split(r"[,;\n]|\s+(?:e|and)\s+", said))):
+        bare, in_file = OF_THE_FILE_RE.subn("", part)
+        m = CHOSEN_RE.fullmatch(re.sub(r"^\W*pp?\b\W*", "", bare, flags=re.I).strip())
+        first = place(m[1], bool(in_file)) if m else 0
+        final = m and m[2]
+        if final and final.isdigit() and m[1].isdigit() and len(final) < len(m[1]):  # 145-7
+            final = m[1][:len(m[1]) - len(final)] + final
+        end = place(final, bool(in_file)) if final else first
+        if first and end >= first:
+            found.update(range(first, end + 1))
+        else:
+            unknown.append(part)
+    return sorted(found), unknown
+
+
 def save_pages(conn: Any, document_id: int, pages: Sequence[Page]) -> None:
     conn.execute("DELETE FROM pages WHERE document_id = ?", (document_id,))
     conn.execute("UPDATE documents SET readings = readings + 1 WHERE id = ?", (document_id,))

@@ -25,6 +25,9 @@ export const percent = (part: number) => `${Math.round(part * 100)}%`;
 
 export const isFaulty = (state?: TextState | '') => FAULTY.includes(state as Faulty);
 
+/** Whether its pages are pictures, whose text may be done again. */
+export const isScanned = (known: Known, id: number) => !['', 'digital'].includes(known.data?.works[id]?.state ?? '');
+
 /** Pages that seem bad count only in a book that has text: in one without it, that is already said. */
 const badOf = (work?: TextQuality, pages?: PagesOfWork) => (work?.state === 'none' ? 0 : pages?.seem_bad.length ?? 0);
 const seemBad = (n: number) => times(n, tr`página parece ilegível`, tr`páginas parecem ilegíveis`);

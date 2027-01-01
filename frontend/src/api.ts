@@ -73,7 +73,10 @@ export const api = {
   pausePages: (work: number, paused: boolean) => call<TextQualities>(`/api/works/${work}/text-quality/pages`, 'PATCH', { paused }),
   rescans: () => call<Rescans>('/api/ocr'),
   rescanOffer: (work: number) => call<RescanOffer>(`/api/works/${work}/ocr`),
-  rescan: (work: number, with_model: boolean) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model }),
+  /** Without `pages`, the whole book. */
+  rescan: (work: number, with_model: boolean, pages: number[] | null) => call<Rescans>(`/api/works/${work}/ocr`, 'POST', { with_model, pages }),
+  /** Which pages are those that the user names, as `16-17, 110`. */
+  pagesNamed: (work: number, said: string) => call<{ pages: number[]; unknown: string[] }>(`/api/works/${work}/ocr/chosen?${new URLSearchParams({ said })}`),
   pauseRescan: (work: number, paused: boolean) => call<Rescans>(`/api/works/${work}/ocr/pause`, 'POST', { paused }),
   dropRescan: (work: number) => call<Rescans>(`/api/works/${work}/ocr`, 'DELETE'),
   rescanned: (work: number) => `/api/works/${work}/ocr/copy`,

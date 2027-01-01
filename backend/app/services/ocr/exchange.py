@@ -258,7 +258,7 @@ def _look(conn: sqlite3.Connection, work_id: int, back: bool) -> Row:
                 kept = kept_ones.kept(conn, doc["zotero_key"], job["sha256"])
                 if not kept or _digest(kept) != job["sha256"]:
                     block("original", doubts.NO_ORIGINAL)
-                elif not queue.unsent(conn, doc["zotero_key"], job["sha256"], fixes.of_document(conn, doc["id"])):
+                elif not queue.unsent(conn, doc["zotero_key"], job, fixes.of_document(conn, doc["id"])):
                     block("same", NOTHING_NEW)
             elif digest not in ("", job["sha256"]):
                 block("changed", doubts.OUTDATED)
@@ -339,7 +339,7 @@ def _go(x: sqlite3.Row) -> None:
             raise ValueError(doubts.OUTDATED)
     copy, target, again = doubts.up_to_date(doc["work_id"]), Path(x["target"]), x["from_sha256"] != x["old_sha256"]
     with fixes.writing:  # what is noted of the copy is of this one
-        new, size, written = documents.sha256(copy), copy.stat().st_size, json.dumps(fixes.written(copy.parent))
+        new, size, written = documents.sha256(copy), copy.stat().st_size, queue.sent(copy.parent, job)
 
     kept = x["kept"] or f"{x['attachment_key']}-{x['old_sha256'][:16]} {target.stem[:60].strip()}.pdf"
     _note(x["id"], state="keeping", new_sha256=new, new_size=size, written_json=written, kept=kept)

@@ -8,21 +8,14 @@ import { useChanges } from '../sync';
 import { go, goInPlace, href, useRoute } from '../route';
 import { dayOf } from '../reader/Closing';
 import { Closed, FoundPlace, OldHighlights, WORK_TYPES, WorkFile, yearLabel, zoteroLink } from '../types';
-import { Dialog, ErrorNote, Fold, Loading, Tabs, download, fileName, useAction, useData } from '../ui';
+import { Dialog, ErrorNote, Fold, Loading, Tabs, download, fileName, useAction, useData, useSettled } from '../ui';
 import { Chosen } from './Chosen';
 import { ObsidianDialog } from './ObsidianNote';
 import { OldMarks, leftIn } from './OldMarks';
 import { Asked, Found, HowToSearch, PLACES, Parts, seeing, seen, stepResults } from './Found';
 import { Tablet, TabletOf, TabletSync, TabletTag, useTablet } from './Tablet';
 import { RescanOf, Rescans, isRescanned, saidOf, useRescans } from './Rescan';
-import { CheckingPages, Known, Qualities, QualityOf, Shown, faultOf, hasBadPages, isFaulty, isMeasured, textOf, useTextQuality } from './TextQuality';
-
-/** What is written, a moment after the last letter. */
-function useSettled<T>(value: T, wait: number) {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => { const timer = setTimeout(() => setSettled(value), wait); return () => clearTimeout(timer); }, [value, wait]);
-  return settled;
-}
+import { CheckingPages, Known, Qualities, QualityOf, Shown, faultOf, hasBadPages, isFaulty, isMeasured, isScanned, textOf, useTextQuality } from './TextQuality';
 
 const placeIn = (written?: string | null) => (written && written in PLACES ? written as FoundPlace : '');
 
@@ -271,7 +264,7 @@ function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }
   const after = async () => { await Promise.all([onChange(), reload()]); };
   const uploaded = w.documents.some((d) => d.source === 'upload' && d.found);
   const mainPdf = w.documents.find((d) => d.is_main);
-  const measured = quality.data?.works[id], faulty = isFaulty(measured?.state), rescan = rescans.data?.works[id];
+  const measured = quality.data?.works[id], faulty = isFaulty(measured?.state), scanned = isScanned(quality, id), rescan = rescans.data?.works[id];
   /** What is wrong with the new text shows also when its part is closed. */
   const stuck = !!rescans.data?.exchanges[id]?.problem || !!rescan && (rescan.outdated || rescan.state === 'failed' || rescan.state === 'refused');
   const lost = w.documents.some((d) => !d.found || d.status === 'error');
@@ -313,12 +306,12 @@ function WorkPanel({ id, closed, old, tablet, quality, rescans, turn, onChange }
             {mainPdf?.found && <button className="btn mt-2" onClick={() => setConfirming('reread')}>{w.reading_only ? tr`Ler as citações` : tr`Reler as citações`}</button>}
           </Fold>
         )}
-        {(isMeasured(quality, id) || isRescanned(rescans, id, faulty)) && (
+        {(isMeasured(quality, id) || isRescanned(rescans, id, scanned)) && (
           <Fold id="obra.texto" title={tr`Texto do PDF`} bad={stuck || faulty && !rescan} says={[textOf(quality, id), rescan && saidOf(rescan)].filter(Boolean).join(' · ')}>
             <div className="space-y-4">
               <QualityOf id={id} known={quality} />
               <CheckingPages id={id} known={quality} listed />
-              <RescanOf id={id} known={rescans} faulty={faulty} />
+              <RescanOf id={id} known={rescans} scanned={scanned} />
             </div>
           </Fold>
         )}

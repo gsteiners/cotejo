@@ -2,7 +2,8 @@
 
 Scanners hide the text in two ways: written in a mode that paints nothing, or painted first, with the picture over it. The second looks like any other
 text to who reads the file, so nothing here depends on how it was hidden: a page is drawn with its text and without it, and if the two are not the same,
-some of it is seen, and the file is refused (`look`). A page with no picture and its text in sight, as the cover that a library adds, is left as it is.
+some of it is seen, and the file is refused (`look`) or, when the user chose the pages, only that one is left out. A page with no picture and its text in sight,
+as the cover that a library adds, is left as it is.
 
 `make` writes the copy, `rewrite` puts in it what the user said of some words (`fixes.py`), and `differences` compares it with the original, object by object: nothing may have changed but the text of the pages done again.
 
@@ -35,6 +36,7 @@ OPERAND_RE = re.compile(rb"[-+.\d]|(?:true|false|null)$")
 INLINE_END_RE = re.compile(rb"[\0\t\n\f\r ]EI(?=[\0\t\n\f\r ]|$)")
 
 VISIBLE = "Este PDF tem texto que se vê sobre a imagem, na página {}. Tirar o texto antigo apagaria uma parte da página."
+NO_PICTURE = "A página {} não é uma imagem: o texto dela não veio de um OCR."
 STRANGE = "O texto da página {} está guardado de um modo que ainda não sei refazer."
 
 
@@ -45,6 +47,7 @@ class Refused(ValueError):
 class Look(NamedTuple):
     pages: int
     todo: List[int]  # the pages whose text is to be done again; the others stay as they are
+    left: Dict[int, str] = {}  # of those that were asked for, the ones that cannot be done, and why
 
 
 # --------------------------------------------------------------------------- the text a page has
@@ -118,24 +121,39 @@ def _hidden(page: Any) -> bool:
     return bool(modes) and modes <= {3}
 
 
-def look(file: Path) -> Look:
-    """Which pages can be done again. Raises `Refused` when the file cannot."""
+def _cannot(page: Any) -> str:
+    """Why the text of a page cannot be done again."""
+    doc, stream, num = page.parent, page.read_contents(), page.number + 1
+    if not _is_picture(page) and not (_shows_text(stream) and _hidden(page)):
+        return NO_PICTURE.format(num)
+    if any(_shows_text(doc.xref_stream(x[0]) or b"") for x in page.get_xobjects()):
+        return STRANGE.format(num)
+    if _shows_text(stream) and not _hidden(page) and not _covered(page):
+        return VISIBLE.format(num)
+    return ""
+
+
+def look(file: Path, asked: Optional[Sequence[int]] = None) -> Look:
+    """
+    Which pages can be done again: of the whole book or, with `asked`, of these alone. Raises `Refused` when the file cannot. In a whole book one page is enough
+    for that, but for those that are no picture, which stay as they are; of the pages that were chosen, only it is left out.
+    """
     with pdf._open(file) as doc, pdf._lock:
         if doc.metadata.get("encryption"):
             raise Refused("Este PDF está protegido, e uma cópia dele perderia a proteção.")
         if doc.get_sigflags() > 0:
             raise Refused("Este PDF tem uma assinatura digital, que qualquer mudança invalida.")
-        todo = []
-        for page in doc:
-            stream = page.read_contents()
-            scanned = _is_picture(page)
-            if not scanned and not (_shows_text(stream) and _hidden(page)):
-                continue
-            if any(_shows_text(doc.xref_stream(x[0]) or b"") for x in page.get_xobjects()):
-                raise Refused(STRANGE.format(page.number + 1))
-            if _shows_text(stream) and not _hidden(page) and not _covered(page):
-                raise Refused(VISIBLE.format(page.number + 1))
-            todo.append(page.number + 1)
+        todo, left = [], {}
+        for num in range(1, doc.page_count + 1) if asked is None else sorted(n for n in set(asked) if 1 <= n <= doc.page_count):
+            why = _cannot(doc[num - 1])
+            if not why:
+                todo.append(num)
+            elif asked is not None:
+                left[num] = why
+            elif why != NO_PICTURE.format(num):
+                raise Refused(why)
+        if asked is not None:
+            return Look(doc.page_count, todo, left)
         if not todo:
             raise Refused("As páginas deste PDF não são imagens: o texto dele não veio de um OCR.")
         return Look(doc.page_count, todo)
@@ -267,8 +285,9 @@ def _doubts(settled: vote.Page, scale: float) -> List[Dict[str, Any]]:
     return told
 
 
-def make(source: Path, folder: Path, target: Path, todo: Sequence[int], fixed: Mapping[int, Sequence[fixes.Fix]] = {}, sha256: str = "") -> Dict[str, Any]:
-    """Settles each word, puts over them what the user had said, and writes the copy. Says what was done, page by page."""
+def make(source: Path, folder: Path, target: Path, todo: Sequence[int], fixed: Mapping[int, Sequence[fixes.Fix]] = {}, sha256: str = "", printed: Mapping[int, str] = {}) -> Dict[str, Any]:
+    """Settles each word, puts over them what the user had said, and writes the copy. Says what was done, page by page. `printed` has the numbers of the pages
+    that stay as they are."""
     pages: Dict[int, vote.Page] = {}
     widths: Dict[int, int] = {}
     told: Dict[str, Any] = {"pages": {}, "windows": 0, "model": 0}
@@ -280,7 +299,7 @@ def make(source: Path, folder: Path, target: Path, todo: Sequence[int], fixed: M
         told["windows"] += windows is not None
         told["model"] += bool(model)
     numbered: Dict[int, List[Tuple[str, str]]] = {}
-    for num, was, now in vote.number_pages(pages):
+    for num, was, now in vote.number_pages(pages, printed):
         numbered.setdefault(num, []).append((was, now))
     with pdf._open(source) as doc, pdf._lock:
         font = doc.get_new_xref()

@@ -1008,6 +1008,8 @@ interface Agreement { score: number | null; notes: number | null; all: number | 
 
 interface TextCites { citations: number; sure: number; notes: number; called: number }
 
+export interface PageName { page_num: number; printed_page: string }
+
 /** The copy of a PDF with its text done again. */
 export interface RescanResult {
   pages: number;
@@ -1020,6 +1022,9 @@ export interface RescanResult {
   before: Agreement;
   after: Agreement;
   judge: 'model' | 'windows' | '';
+  /** Those whose new text came out worse, and that stayed as they were, and those that could not be done; not in a result of before this was looked at. */
+  worse?: PageName[];
+  left?: PageName[];
   marks: number;
   marks_placed: number;
   /** What the citation engine finds in the original and in the copy; none in a work that is only read. `missing` are the notes called nowhere, and the pages between which their numbers should be. */
@@ -1065,6 +1070,8 @@ export interface TextCheck {
   document_id: number;
   result: RescanResult;
   pages: [num: number, printed: string, width: number, height: number][];
+  /** The pages whose text is new; the others have that of before. */
+  redone: number[];
   doubts: Doubt[];
   fixes: TextFix[];
   /** The pages in which the copy does not have yet what the user said. */
@@ -1079,7 +1086,7 @@ export interface TextCheck {
 export interface TextAnswer { page_num: number; fix: number | null; fixes: TextFix[]; behind: number; unsent: number; doubts: Record<string, number | null> }
 
 export interface TextWord { row: number; box: Box; text: string; note: number; changed: boolean; doubt: boolean; fix: number | null }
-export interface CheckedPage { page_num: number; words: TextWord[]; fixes: TextFix[] }
+export interface CheckedPage { page_num: number; /** Without this, its words are those of before, and are only seen. */ redone: boolean; words: TextWord[]; fixes: TextFix[] }
 
 export interface TextMark {
   id: number;
@@ -1101,6 +1108,10 @@ export interface Rescan {
   state: 'waiting' | 'working' | 'ready' | 'refused' | 'failed';
   paused: boolean;
   problem: string;
+  /** Only some pages were asked for. */
+  chosen: boolean;
+  /** How many are done again in the copy that was accepted, which stays while others are asked for. */
+  copied: number;
   doing: '' | 'looking' | 'reading' | 'building' | 'checking' | 'counting';
   pages: number;
   done: number;
@@ -1157,8 +1168,16 @@ export interface RescanOffer {
   service: string;
   pages: number;
   size: number;
-  seconds: number;
-  seconds_with_model: number;
+  /** How long each page takes. */
+  page_seconds: number;
+  page_seconds_with_model: number;
+  /** And, whatever is read, the comparing of the whole copy with the original. */
+  rest_seconds: number;
+  /** The pages that seem bad, those that the copy has already, and those that were asked for and could not be done yet. */
+  bad: number[];
+  done: number[];
+  asked: number[];
+  printed: Record<number, string>;
 }
 
 export interface ObsidianMark {

@@ -306,6 +306,13 @@ def progress(conn: sqlite3.Connection) -> Row:
     return {**found, "by_page": works, "running": found["running"] or bool(_thread and _thread.is_alive())}
 
 
+def bad_ones(conn: sqlite3.Connection, work_id: int) -> List[int]:
+    """The pages of a scanned work that seem bad, by what is known of them until now."""
+    doc = _of_work(conn, work_id)
+    words, checks = _known(conn, doc)
+    return [num for num, in conn.execute("SELECT page_num FROM pages WHERE document_id = ? ORDER BY page_num", (doc["id"],)) if _seems_bad(checks.get(num), num in words)]
+
+
 def of_work(conn: sqlite3.Connection, work_id: int) -> Row:
     """Its pages, the worst first: those that seem bad and could not be compared, then the others by how much they agree with the picture, and last those that say nothing."""
     doc = _of_work(conn, work_id)

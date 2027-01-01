@@ -112,6 +112,7 @@ class TestMigrations(unittest.TestCase):
         conn.executemany("INSERT INTO pdf_exchanges (attachment_key, title, state, target, old_sha256, new_sha256, at) VALUES (?, 't', ?, '', ?, ?, '')", [
             ("A", "done", "a0", "a1"), ("B", "undone", "b0", "b1"), ("C", "done", "c0", "c1"), ("gone", "done", "d0", "d1"),
         ])
+        conn.executemany("INSERT INTO ocr_jobs (document_id, sha256, state, todo_json) VALUES (?, ?, ?, ?)", [(7, "a0", "ready", "[3, 4]"), (8, "b0", "failed", "[1]")])
         conn.commit()
         conn.close()
         for n in (7, 8):  # there is none of the third: nobody corrected anything in it
@@ -120,7 +121,8 @@ class TestMigrations(unittest.TestCase):
         db.init_db()
         with db.db_session() as conn:
             rows = [tuple(r) for r in conn.execute("SELECT from_sha256, written_json FROM pdf_exchanges ORDER BY id")]
-        self.assertEqual(rows, [("a0", '{"3": "x"}'), ("b0", "{}"), ("c0", "{}"), ("d0", "{}")])
+            self.assertEqual([tuple(r) for r in conn.execute("SELECT asked_json, done_json FROM ocr_jobs ORDER BY document_id")], [("", "[3, 4]"), ("", "[]")])
+        self.assertEqual(rows, [("a0", '{"3": "x", "pages": [3, 4]}'), ("b0", "{}"), ("c0", "{}"), ("d0", "{}")])
 
     def test_deleting_a_source_does_not_go_through_all_the_citations(self):
         self._old_database("")

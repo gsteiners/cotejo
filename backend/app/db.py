@@ -343,6 +343,8 @@ CREATE TABLE IF NOT EXISTS ocr_jobs (
     result_json TEXT DEFAULT '{}',
     asked_at TEXT DEFAULT '',
     ended_at TEXT DEFAULT ''
+    -- asked_json: the pages that the user asked for, all since the beginning; empty, the whole book
+    -- done_json: those done again in the copy that is there and was accepted, which stays as it is until another takes its place; [] when there is none
 );
 
 -- What the user said of the words of those copies, by their place in the page: see services/ocr/fixes.py. The same text means that it is right.
@@ -372,7 +374,7 @@ CREATE TABLE IF NOT EXISTS pdf_exchanges (
     beside TEXT DEFAULT '', -- the name, in the same folder, of the one that is to take its place
     kept TEXT DEFAULT '', -- the name of the original in `data/originais`; empty when it is not there, or the user deleted it
     old_sha256 TEXT NOT NULL, -- the original, which is what comes back. A migration adds `from_sha256`, the file that was there: the original or, from the second time on, an earlier copy
-    new_sha256 TEXT DEFAULT '', -- and `written_json`, what the new one has of the user, as `fixes.signs` says it
+    new_sha256 TEXT DEFAULT '', -- and `written_json`, what the new one has of the user, as `fixes.signs` says it, and in `pages` those that were done again
     old_size INTEGER DEFAULT 0,
     new_size INTEGER DEFAULT 0,
     last_edit INTEGER DEFAULT 0, -- the latest of `highlight_edits` when the original was taken from there: the updates of texts that are later are of our copies
@@ -952,6 +954,15 @@ def _m21_a_copy_after_another(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (noted.read_text("utf-8"), exchange_id))
 
 
+def _m22_some_pages_done_again(conn: sqlite3.Connection) -> None:
+    conn.execute("ALTER TABLE ocr_jobs ADD COLUMN asked_json TEXT DEFAULT ''")
+    conn.execute("ALTER TABLE ocr_jobs ADD COLUMN done_json TEXT DEFAULT '[]'")
+    conn.execute("UPDATE ocr_jobs SET done_json = todo_json WHERE state = 'ready'")
+    for sha256, done in conn.execute("SELECT sha256, done_json FROM ocr_jobs WHERE state = 'ready' AND sha256 != ''").fetchall():  # the copies that are in Zotero have them all
+        for exchange_id, written in conn.execute("SELECT id, written_json FROM pdf_exchanges WHERE old_sha256 = ? AND state = 'done'", (sha256,)).fetchall():
+            conn.execute("UPDATE pdf_exchanges SET written_json = ? WHERE id = ?", (json.dumps({**json_loads(written, {}), "pages": json.loads(done)}), exchange_id))
+
+
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m1_relative_pdf_paths,
     _m2_printed_page,
@@ -974,6 +985,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m19_index_of_where_a_source_was_read,
     _m20_corrections_of_notes,
     _m21_a_copy_after_another,
+    _m22_some_pages_done_again,
 ]
 
 
