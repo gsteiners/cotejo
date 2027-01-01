@@ -238,6 +238,44 @@ class TestSources(unittest.TestCase):
         self.assertEqual({k for k, v in found.items() if v}, {"Sem arquivo indicado", "The Papers", "Carta", "Outros relatórios", "Relatório"})
         self.assertLessEqual({"Prado Papers", "Miscellaneous Papers", "Caixa 7", "Page", "The State", "His Diary"}, set(found))
 
+    def test_the_reports_of_another_country_are_apart(self):
+        told = [primary_sources.path_of("report", "", said)[1].label for said in ("Relatório do Ministério da Guerra, 1870", "Report of the Secretary of War, 1870")]
+        self.assertEqual(told, ["Guerra", "Guerra dos EUA"])
+
+    def test_a_number_or_a_box_in_two_spellings_is_one(self):
+        same = primary_sources._same
+        for one, other in (("Decreto n. 2.040", "Decreto n. 2040"), ("III M 703", "IIIM-703"), ("IG1 12", "IG 1 12"), ("O Globo", "Globo")):
+            self.assertEqual(same(one), same(other), one)
+        self.assertNotEqual(same("III M 703"), same("III M 704"))
+        self.assertNotEqual(same("Decreto n. 2.040"), same("Decreto n. 2.041"))
+
+    def test_a_document_of_the_state(self):
+        def labels(text, year=0):
+            return [s.label for s in primary_sources.of_official(text, year)][:2]
+
+        self.assertEqual(labels("BRASIL. Ministério da Guerra. Relatório apresentado à Assembleia Geral. Rio de Janeiro, 1870."), ["Relatórios", "Guerra"])
+        self.assertEqual(labels("UNITED STATES. War Department. Report of the Secretary of War. Washington, 1862."), ["Relatórios", "Guerra dos EUA"])
+        self.assertEqual(labels("BRASIL. Comissão dos Teatros. Plano da cena. Recife, 1870."), ["Documentos oficiais", "Comissão dos Teatros"])
+        law = primary_sources.path_of("law", "", "Decreto n. 2.040, de 28 de setembro de 1871", 1871)
+        self.assertEqual(labels("BRASIL. Decreto n. 2.040, de 28 de setembro de 1871.")[0], law[0].label)
+        for not_one in ("BRASIL, Assis. O palco. Recife, 1900.", "BANCO DO BRASIL. Relatório. Rio, 1900.", "PRADO, Ana: U.S. Theatre in the South. New York, 1990."):
+            self.assertIsNone(primary_sources.STATE_RE.search(not_one), not_one)
+
+    def test_names_that_may_be_of_one_source(self):
+        papers = ("Gazeta da Tarde", "Gazeta da Manhã", "Jornal do Theatro", "O Ensaio", "Recife Stage Herald", "El Nacional")
+        tree = primary_sources.tree(self.rows(*((1, "newspaper", n, f"{n}, 3 maio 1910") for n in papers), (1, "archive", "Arquivo Nacional", "Arquivo Nacional, caixa 2")))
+        names = primary_sources.Names([n for n, _, depth in primary_sources.places(tree, vague=False) if not depth])
+
+        def like(kind, name):
+            there = primary_sources.tree(self.rows((1, kind, name, f"{name}, 3 maio 1910")))
+            return [n["label"] for n in names.like(there[0]["children"][0])]
+
+        self.assertEqual(like("newspaper", "Gazetta da Tarde"), ["Gazeta da Tarde"])
+        self.assertEqual(like("newspaper", "Jornal do Teatro"), ["Jornal do Theatro"])
+        self.assertEqual(like("newspaper", "Stage Herald"), ["Recife Stage Herald"])
+        self.assertEqual(like("newspaper", "A Cortina"), [])
+        self.assertEqual(like("archive", "Arquivo Nacional"), ["Arquivo Nacional"], "`El Nacional` is not it")
+
     def test_through_the_api(self):
         corpus.load()
         with db.db_session() as conn:

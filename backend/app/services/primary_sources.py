@@ -4,12 +4,17 @@
 A letter or a lawsuit whose reference names an archive goes under it too: what matters there is where the paper is. Pictures and diaries, which only the
 user tells apart, stay with those of their kind, and the archive that is named comes below: Imagens > Fotografias > Biblioteca Nacional > Marc Ferrez.
 Nothing is saved, so a better rule here needs no new reading of the books.
+
+`of_official` does the same for a document of the State that was read as a book (`BRASIL. Ministério da Marinha. Relatório…`), and `Names` tells which
+sources may be one written in two ways. It only tells: in the tree, two spellings are two sources.
 """
 
+import math
 import re
 from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 from functools import lru_cache
-from typing import Any, Dict, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Literal, Mapping, NamedTuple, Optional, Sequence, Set, Tuple
 
 from app.language import exact, say
 from app.services.names import strip_accents
@@ -32,8 +37,9 @@ KINDS = {
 }
 IMAGES = {"photograph": "Fotografias", "map": "Mapas e plantas", "painting": "Pinturas", "image": "Outras imagens"}
 UNPLACED = "Sem arquivo indicado"
+OFFICIAL, NO_BODY = "Documentos oficiais", "Órgão não indicado"  # only of the dissertation: the books have none of this kind
 # Labels that gather what the reference does not tell apart: two books under one of them do not share a source.
-VAGUE = {UNPLACED, "Outros", "Outros relatórios", "Outras atas", "Outros atos", "Arquivos e fontes oficiais", "Diary", "Journal Entry", "Log Entry", "Diary Entry", "Letter", "Ministério não indicado", *IMAGES.values()}
+VAGUE = {UNPLACED, "Outros", "Outros relatórios", "Outras atas", "Outros atos", "Arquivos e fontes oficiais", "Diary", "Journal Entry", "Log Entry", "Diary Entry", "Letter", "Ministério não indicado", NO_BODY, *IMAGES.values()}
 
 # Archives often cited by historians of the nineteenth century, by name and by the abbreviations historians use for them. The first that is found wins, so the
 # particular comes before the general. Small capitals often come out of a PDF in lower case: `an, Série Justiça, xm 1138`.
@@ -127,10 +133,12 @@ VOLUME_RE = re.compile(r"\b(?:vol\.?|volume|v\.|pt\.)\s*([IVXL\d]+)\b|\b(\d{1,3}
 
 REPEATS_RE = re.compile(r"\b(?:ibid|ibidem|idem|op\. ?cit)\b", re.I)
 YEAR_RE = re.compile(r"(?<![\d.])(1[4-9]\d\d|20[0-2]\d)(?!\d)")
-REPORTS = (
+REPORTS = (  # the United States first: their Navy and that of Brazil are not one source
+    (r"secretary of the navy|navy department|\bU\. ?S\. Navy\b", "Marinha dos EUA"),
+    (r"secretary of war|war department", "Guerra dos EUA"),
     (r"\bRPP\b|presidentes? d[ae]s? prov[íi]ncia|prov[íi]ncia d|president of the province", "Presidentes de província"),
-    (r"\bRMN?M\b|marinha|secretary of the navy|navy department", "Marinha"),
-    (r"\bRMG\b|guerra|secretary of war|war department", "Guerra"),
+    (r"\bRMN?M\b|marinha", "Marinha"),
+    (r"\bRMG\b|guerra", "Guerra"),
     (r"\bRMJ\b|justi[çc]a", "Justiça"),
     (r"\bRMI\b|(?:minist[ée]rio|ministro|neg[óo]cios) do imp[ée]rio", "Império"),
     (r"\bRMAC?\b|agricultura", "Agricultura"),
@@ -156,7 +164,7 @@ LAWS = (
 
 # Where the program gathers what the references say, in names of its own. Elsewhere only these are.
 GATHERED = {KINDS["report"], KINDS["law"], KINDS["parliament"]}
-OWN = {UNPLACED, "Outros", "Sem título", "Arquivos e fontes oficiais", "Processos judiciais", "Série I", "Série II", "Série III", "Série IV", *IMAGES.values()}
+OWN = {UNPLACED, OFFICIAL, NO_BODY, "Outros", "Sem título", "Arquivos e fontes oficiais", "Processos judiciais", "Série I", "Série II", "Série III", "Série IV", *IMAGES.values()}
 
 
 def shown(kind: str, label: str) -> str:
@@ -275,9 +283,46 @@ def path_of(kind: str, name: str, text: str, year: int = 0) -> Path:
     return (top, Step("título", sort), *([Step("ano", label)] if label else []))
 
 
+# `BRASIL. Ministério da Marinha`, and not `BRASIL, Assis.`, `BANCO DO BRASIL.` nor a book whose title begins with `U.S.`
+STATE = r"BRASIL|BRAZIL|IMP[ÉE]RIO DO BRA[SZ]IL|(?:REP[ÚU]BLICA DOS )?ESTADOS UNIDOS DO BRA[SZ]IL|UNITED STATES(?: OF AMERICA)?|ESTADOS UNIDOS(?: DA AM[ÉE]RICA)?"
+STATE_RE = re.compile(rf"(?:^\W*|[:;]\s+)(?:(?:{STATE})(?:\s*\([^)]*\))?\s*[.:]|(?<![:;]\s)U\. ?S\.)\s*")
+OFFICIAL_LAW = r"(?:lei|leis|decretos?|decreto-lei|alvar[áa]s?|avisos?|decis[ãa]o|decis[õo]es|instru[çc][õo]es|regulamentos?|regimentos?|c[óo]digo|\[?constitui[çc][ãa]o|cole[cç][cç]?[ãa]o d[aeo]s? (?:leis|decis)|carta r[ée]gia|act|statutes|constitution)\b"
+OFFICIAL_KINDS: Sequence[Tuple[Kind, str]] = (
+    ("law", rf"^{OFFICIAL_LAW}"), ("report", r"\brelat[óo]rios?\b|\breports?\b"),
+    ("parliament", r"\b(?:ana[ei]s|annaes|ac?tas|debates|di[áa]rios? (?:d[oa] )?(?:congresso|c[âa]mara)|congressional (?:globe|record)|annals|hansard)\b"), ("law", rf"[.;]\s+{OFFICIAL_LAW}"),
+)
+
+
+def of_official(text: str, year: int = 0) -> Path:
+    """
+    The path of a document of the State, from its reference. A report, a law or the minutes of a parliament goes where those that the books cite as such are;
+    any other is of the body that made it.
+    """
+    state = STATE_RE.search(text)
+    said = re.sub(rf"^\W*(?:{STATE}|U\. ?S\.|Brasil \(governo\))\s*[.,:]\s*", "", text[state.end():] if state else text, flags=re.I)
+    body = _clean(re.split(r"\.\s|[,;:|]\s", said, maxsplit=1)[0])[:80]
+    for kind, pattern in OFFICIAL_KINDS:
+        if re.search(pattern, said, re.I):
+            # Whose report it is, its body says better than its title: `Ministério da Marinha. Relatório apresentado à Assembleia`.
+            own = kind == "report" and _first(REPORTS, body, "")
+            return path_of(kind, body, body if own else said, year or next((int(m[1]) for m in YEAR_RE.finditer(said)), 0))
+    return (Step("tipo", OFFICIAL), Step("título", body if re.search(r"[^\W\d_]{3}", body) else NO_BODY))
+
+
+def said_alone(path: Path) -> Tuple[str, ...]:
+    """What a source is called away from the tree: the archive or newspaper or, as `Marinha` says little, the kind and the body."""
+    if path[0].label in GATHERED and path[1].label not in VAGUE:
+        return (path[0].label, path[1].label)
+    if path[0].label in GATHERED or path[1].label == NO_BODY:
+        return (path[2].label if len(path) > 2 and path[2].level == "título" else path[0].label,)
+    name = institution(path)
+    return (name,) if name else ()
+
+
 def _same(label: str) -> str:
-    """What makes two labels one: `O Globo` and `Globo`, `Relatório.` and `Relatório`."""
-    return re.sub(r"^(?:o|a|os|as|the|el|la|le) (?=\w)", "", _fold(label))
+    """What makes two labels one: `O Globo` and `Globo`, `Relatório.` and `Relatório`, `n. 2.040` and `n. 2040`, `III M 703`, `IIIM-703` and `IIIM 703`."""
+    plain = _fold(re.sub(r"(?<=\d)\.(?=\d{3}(?!\d))", "", label))
+    return re.sub(r"^(?:o|a|os|as|the|el|la|le) (?=\w)", "", re.sub(r"\b([ivx]+) ?([mjgn]) ?(?=\d)|\b(ig) ?(?=\d)", lambda m: f"{m[1] or ''}{m[2] or m[3]} ", plain))
 
 
 def paths(rows: Sequence[Mapping[str, Any]]) -> Dict[int, Path]:
@@ -392,3 +437,78 @@ def institution(path: Path) -> Optional[str]:
     if path[0].label == KINDS["image"] and len(path) > 2:  # who made it, or who keeps it, as all the photographs of a book are not one source
         return path[2].label
     return path[2].label if path[1].label == UNPLACED and len(path) > 2 else path[1].label
+
+
+# --------------------------------------------------------------------------- one source, written in two ways
+
+SMALL = set("o a os as um uma de da do das dos e em no na nos nas para por the of and for in on to el los las del le les du des y ministerio ministro".split())
+ALIKE, SHARE = 0.85, 0.5  # of the letters, or of the words, when all those of the shorter name are in the other
+
+
+def _spelled(word: str) -> str:
+    """As it is written today: `Commercio`, `Theatro`, `Annaes`."""
+    return re.sub(r"aes$", "ais", re.sub(r"(.)\1", r"\1", word.replace("ph", "f").replace("th", "t").replace("y", "i")))
+
+
+def _words(name: str) -> List[str]:
+    return [_spelled(w) for w in re.sub(r"\bn ?y\b", "new york", name).split() if w not in SMALL]
+
+
+def _near(word: str) -> Set[str]:
+    """Two words that have one of these in common are a letter apart at most, or nearly so, as scans make them: `Diário` and `Didrio`."""
+    return {word, *(word[:i] + word[i + 1:] for i in range(len(word)))} if len(word) > 4 and not word.isdigit() else {word}
+
+
+class Names:
+    """
+    The nodes of a tree by their names, to find those that may be a source written in another way. They are compared by their keys, which are in the language
+    of the source whatever that of the screen. A word that many of them have, as `nacional`, says little. The name of a series says nothing without its archive.
+    """
+
+    def __init__(self, nodes: Iterable[Mapping[str, Any]]):
+        self.nodes = [n for n in nodes if n["level"] != "série"]
+        self.words = [_words(name_key(n)) for n in self.nodes]
+        self.found: Dict[str, Set[int]] = defaultdict(set)
+        self.initials: Dict[str, Set[int]] = defaultdict(set)
+        self.many: Counter = Counter()
+        for i, words in enumerate(self.words):
+            self.many.update(set(words))
+            for word in words:
+                for near in _near(word):
+                    self.found[near].add(i)
+            if len(words) > 2:
+                self.initials["".join(w[0] for w in words)].add(i)
+
+    def _weight(self, words: Iterable[str]) -> float:
+        return sum(1 / (1 + math.log(1 + self.many[w])) for w in words)
+
+    def like(self, node: Mapping[str, Any]) -> List[Mapping[str, Any]]:
+        """The most alike first. The node itself is there too, if it is one of them."""
+        mine = _words(name_key(node))
+        near = {w: _near(w) for w in mine}
+        scores: Dict[int, float] = {}
+        if node["level"] == "série":
+            return []
+        for i in {i for keys in near.values() for key in keys for i in self.found.get(key, ())}:
+            theirs = self.words[i]
+            short, long = sorted((set(mine), set(theirs)), key=self._weight)
+            letters = SequenceMatcher(None, " ".join(mine), " ".join(theirs), autojunk=False).ratio()
+            inside = all(any(_near(w) & _near(x) for x in long) for w in short)
+            # `El Nacional` is no `Arquivo Nacional`: between kinds, the names must be nearer.
+            share = self._weight(short) / (self._weight(long) or 1) if inside else 0.0
+            if letters >= ALIKE or share > SHARE and (letters >= 0.7 or kind_key(node) == kind_key(self.nodes[i])):
+                scores[i] = letters + share
+        if re.fullmatch(r"[A-Z]{3,8}", node["label"]):
+            scores.update((i, 2) for i in self.initials.get(node["label"].lower(), ()))
+        elif len(mine) > 2 and (sigla := "".join(w[0] for w in mine)):
+            scores.update((i, 2) for i in self.found.get(sigla, ()) if self.nodes[i]["label"] == sigla.upper())
+        return [self.nodes[i] for i in sorted(scores, key=lambda i: (-scores[i], -len(self.nodes[i]["works"]), i))]
+
+
+def name_key(node: Mapping[str, Any]) -> str:
+    """Its name in its key, which is of the source and not of the screen, as the labels are."""
+    return node["key"].rsplit("/", 1)[-1]
+
+
+def kind_key(node: Mapping[str, Any]) -> str:
+    return node["key"].split("/", 1)[0]

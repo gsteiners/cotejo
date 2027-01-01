@@ -361,6 +361,7 @@ ENGLISH: Dict[str, str] = {
     "Documentos do Congresso dos EUA": "US Congressional documents",
     "Códigos": "Codes of law", "Coleção das Leis": "Collected Laws", "Constituição": "Constitution", "Decretos": "Decrees", "Alvarás": "Charters", "Avisos": "Notices",
     "Decisões": "Decisions", "Instruções": "Instructions", "Regulamentos": "Regulations", "Cartas régias": "Royal letters", "Leis": "Laws", "Leis dos EUA": "US laws",
+    "Marinha dos EUA": "US Navy", "Guerra dos EUA": "US War", "Órgão não indicado": "Body not indicated",
     "Série I": "Series I", "Série II": "Series II", "Série III": "Series III", "Série IV": "Series IV",
 
     # vocabulary

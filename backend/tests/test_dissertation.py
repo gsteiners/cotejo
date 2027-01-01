@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from app import db
+from app import db, language
 from app.services import dissertation, manuscript, names, people, same_people, support
 from tests import corpus, files
 from tests.corpus import PALCO, TEATROS, STAGE
@@ -491,6 +491,150 @@ class TestBalance(WholeCase):
 
 
 @unittest.skipUnless(dissertation.EXAMPLE.is_dir(), "there are no example chapters here")
+class TestSources(WholeCase):
+    """The sources of the chapters against those of the works that were read."""
+
+    CITED = [
+        (PALCO, "archive", "Arquivo Nacional", "Arquivo Nacional, Série Justiça, caixa 12"),
+        (PALCO, "newspaper", "Jornal do Commercio", "Jornal do Commercio, 3 maio 1910"),
+        (TEATROS, "archive", "AN", "AN, Série Justiça, caixa 40"),
+        (TEATROS, "archive", "AN", "AN, Série Guerra, caixa 3"),
+        (TEATROS, "newspaper", "Jornal do Comércio", "Jornal do Comércio, 5 maio 1911"),
+        (PALCO, "newspaper", "Gazeta da Tarde", "Gazeta da Tarde, 1 maio 1890"),
+        (TEATROS, "newspaper", "Gazeta da Tarde", "Gazeta da Tarde, 2 maio 1890"),
+        (TEATROS, "newspaper", "O Ensaio", "O Ensaio, 2 maio 1890"),
+        (TEATROS, "report", "", "Relatório do Ministério da Guerra, 1870"),
+        (STAGE, "report", "", "Report of the Secretary of War, 1870"),
+    ]
+
+    def setUp(self):
+        super().setUp()
+        with db.db_session() as conn:
+            conn.executemany(
+                """INSERT INTO citation_events (citing_work_id, cited_kind, cited_author_name, cited_title, cited_year, stance, engagement_depth, page_num)
+                   VALUES (?, ?, ?, ?, 0, 'evidence', 'supporting', 5)""", self.CITED)
+
+    def forget(self):
+        super().forget()
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM citation_events WHERE cited_kind != 'work' OR cited_title LIKE 'Relatório apresentado%'")
+
+    def compare(self, *notes, more="", chapters=()):
+        """A chapter with these notes, and others with one each."""
+        for n, said in enumerate([notes, *([c] for c in chapters)], 1):
+            self.write(f"{n}.docx", ("Heading1", f"Capítulo {n}"), "Foi assim" + "".join(f"^{i}^" for i in range(1, len(said) + 1)) + ".", FILL, notes=said)
+        self.use()
+        self.data = self.call(f"/support/sources?{more}")
+        return {part: {r["label"]: r for r in self.data[part]} for part in ("own", "both", "others")}
+
+    def works(self, row):
+        return {w["id"]: len(w["ids"]) for w in row["cited_by"]}
+
+    def test_the_three_parts(self):
+        found = self.compare("Arquivo Nacional. Série Justiça, caixa 99, 1861.", "Jornal do Commercio, Rio de Janeiro, 3 jan. 1866, p. 1.", "Arquivo Público Mineiro. Série Teatros, caixa 2.")
+        self.assertEqual({k: list(v) for k, v in found.items()}, {"own": ["Arquivo Público Mineiro"], "both": ["Arquivo Nacional", "Jornal do Commercio"], "others": ["Gazeta da Tarde"]})
+        self.assertEqual((self.data["read"], self.data["citations"], self.data["nameless"], self.data["total"]), (4, 3, [], 5))
+        national, paper = found["both"].values()
+        self.assertEqual((national["kind"], self.works(national)), ("Arquivos e coleções", {TEATROS: 2, PALCO: 1}))
+        self.assertEqual((paper["kind"], self.works(paper)), ("Jornais e revistas", {PALCO: 1}))
+        self.assertEqual(self.works(found["others"]["Gazeta da Tarde"]), {PALCO: 1, TEATROS: 1})
+        ids = [i for part in ("both", "others") for r in self.data[part] for w in r["cited_by"] for i in w["ids"]]
+        passages = client().post("/api/maps/passages", json={"ids": ids}).json()
+        self.assertEqual(len(ids), 6)
+        self.assertIn("Gazeta da Tarde", json.dumps(passages, ensure_ascii=False))
+
+    def test_how_deep_they_go_together(self):
+        national = self.compare("Arquivo Nacional. Série Justiça, caixa 99.", "Arquivo Nacional. Série Justiça, caixa 12.", "Arquivo Nacional. Série Educação, caixa 1.")["both"]["Arquivo Nacional"]
+        self.assertEqual(national["meets"], {"labels": ["Série Justiça", "Caixa 12"], "level": "caixa", "works": 1})
+        inside = {x["label"]: (x["depth"], x["at"], self.works(x)) for x in national["inside"]}
+        self.assertEqual(inside["Série Justiça"], (1, [0, 1], {PALCO: 1, TEATROS: 1}))
+        self.assertEqual((inside["Caixa 12"], inside["Caixa 99"], inside["Série Educação"]), ((2, [1], {PALCO: 1}), (2, [0], {}), (1, [2], {})))
+
+    def test_only_the_archive_in_common(self):
+        national = self.compare("Arquivo Nacional. Série Educação, caixa 1.")["both"]["Arquivo Nacional"]
+        self.assertEqual(national["meets"], {"labels": [], "level": "arquivo", "works": 2})
+
+    def test_another_spelling_is_never_alone_without_a_warning(self):
+        for said, like in (
+            ("Gazetta da Tarde, Rio de Janeiro, 1 maio 1890.", "Gazeta da Tarde"), ("Gazeta da Tardo, Rio de Janeiro, 1 maio 1890.", "Gazeta da Tarde"),
+            ("Arquivo Nacional do Rio de Janeiro. Série Justiça, caixa 1.", "Arquivo Nacional"),
+        ):
+            with self.subTest(said):
+                found = self.compare(said)
+                mine = [r for part in ("own", "both") for r in found[part].values()]
+                self.assertEqual(len(mine), 1)
+                self.assertTrue(mine[0]["label"] == like or like in [a["label"] for a in mine[0]["alike"]], mine[0])
+                if mine[0]["label"] != like:
+                    self.assertIn(mine[0]["label"], found["others"][like]["may_be"] if like in found["others"] else [mine[0]["label"]])
+
+    def test_two_spellings_in_the_library(self):
+        paper = self.compare("Jornal do Commercio, Rio de Janeiro, 3 jan. 1866, p. 1.")["both"]["Jornal do Commercio"]
+        self.assertEqual([(a["label"], self.works(a)) for a in paper["alike"]], [("Jornal do Comércio", {TEATROS: 1})])
+        every = self.compare("Jornal do Commercio, Rio de Janeiro, 3 jan. 1866, p. 1.", more="whole=true")["others"]
+        self.assertEqual(every["Jornal do Comércio"]["may_be"], ["Jornal do Commercio"], "nothing was joined")
+        self.assertEqual((every["O Ensaio"]["may_be"], len(every), self.data["total"]), ([], self.data["total"], len(every)))
+
+    def test_the_documents_of_the_state_by_body(self):
+        found = self.compare("BRASIL. Ministério da Guerra. Relatório apresentado à Assembleia Geral. Rio de Janeiro: Typographia Nacional, 1870.")
+        self.assertEqual([(r["label"], r["kind"], self.works(r)) for r in found["both"].values()], [("Guerra", "Relatórios", {TEATROS: 1})])
+        self.assertNotIn("Guerra", [r["label"] for r in self.data["others"]])
+        every = self.compare("BRASIL. Ministério da Guerra. Relatório apresentado à Assembleia Geral. Rio de Janeiro: Typographia Nacional, 1870.", more="whole=true")
+        self.assertEqual(self.works(every["others"]["Guerra dos EUA"]), {STAGE: 1}, "another Ministry")
+
+    def test_what_a_work_cites_as_a_book_is_offered(self):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM citation_events WHERE cited_kind = 'report'")
+            db.insert_row(conn, "citation_events", {
+                "citing_work_id": PALCO, "cited_kind": "work", "cited_author_name": "BRASIL", "cited_title": "Relatório apresentado à Assembleia", "cited_year": 1870, "stance": "evidence", "engagement_depth": "supporting",
+                "page_num": 5, "origins_json": json.dumps([{"raw": "BRASIL. Ministério da Guerra. Relatório apresentado à Assembleia. Rio de Janeiro, 1870."}]),
+            })
+        found = self.compare("BRASIL. Ministério da Guerra. Relatório apresentado à Assembleia Geral. Rio de Janeiro: Typographia Nacional, 1870.")
+        self.assertEqual([(a["label"], a["as_book"], self.works(a)) for r in found["own"].values() for a in r["alike"]], [("Guerra", True, {PALCO: 1})])
+
+    def test_by_author_and_date(self):
+        self.write("1.docx", ("Heading1", "Capítulo 1"), "Um (ARQUIVO NACIONAL, 1861). Dois (JORNAL DO COMMERCIO, 1866). Três (PRADO, 1998).", FILL, *REFERENCES)
+        self.use()
+        self.data = self.call("/support/sources")
+        self.assertEqual(([r["label"] for r in self.data["both"]], self.data["own"], self.data["citations"]), (["Arquivo Nacional", "Jornal do Commercio"], [], 2))
+
+    def test_the_archive_before_a_letter(self):
+        letter = "Ofícios do Diretor do Teatro ao Capitão do Porto, 1858, fl. 34."
+        for before, where in (
+            ("Arquivo Público Mineiro. ", "Arquivo Público Mineiro"), ("Ver Arquivo Nacional, Rio de Janeiro. ", "Arquivo Nacional"),
+            ("O Arquivo Público Mineiro tem outras cartas do diretor. ", None), ("", None),
+        ):
+            with self.subTest(before):
+                self.compare(before + letter)
+                label = next(r["label"] for part in ("own", "both") for r in self.data[part])
+                self.assertEqual(label == where, where is not None, label)
+
+    def test_one_chapter(self):
+        notes = "Arquivo Nacional. Série Justiça, caixa 12.", "Arquivo Público Mineiro. Série Teatros, caixa 2."
+        found = self.compare(*notes, chapters=["Gazeta da Tarde, Rio de Janeiro, 1 maio 1890."], more="chapter=2.docx")
+        self.assertEqual({k: list(v) for k, v in found.items()}, {"own": [], "both": ["Gazeta da Tarde"], "others": []}, "what another chapter cites is not only in the library")
+        found = self.compare(*notes, chapters=["Gazeta da Tarde, Rio de Janeiro, 1 maio 1890."])
+        self.assertEqual((found["both"]["Gazeta da Tarde"]["counts"], found["own"]["Arquivo Público Mineiro"]["counts"]), ({"2.docx": 1}, {"1.docx": 1}))
+
+    def test_a_source_that_says_nothing_is_counted_apart(self):
+        found = self.compare("Arquivo Nacional. Série Justiça, caixa 12.", "Caixa 7, fl. 2.", chapters=["Caixa 7, fl. 2."])
+        labels = [r["label"] for part in found.values() for r in part.values()]
+        self.assertNotIn("Sem arquivo indicado", labels)
+        self.assertEqual(self.data["citations"], sum(r["count"] for part in ("own", "both") for r in self.data[part]) + len(self.data["nameless"]))
+
+    def test_in_english(self):
+        self.addCleanup(language.use, "pt")
+        portuguese = self.compare("Arquivo Nacional. Série Justiça, caixa 12.", "BRASIL. Ministério da Guerra. Relatório apresentado. Rio de Janeiro, 1870.")
+        keys = [[r["key"] for r in self.data[part]] for part in ("own", "both", "others")]
+        language.use("en")
+        english = self.compare("Arquivo Nacional. Série Justiça, caixa 12.", "BRASIL. Ministério da Guerra. Relatório apresentado. Rio de Janeiro, 1870.")
+        self.assertEqual([[r["key"] for r in self.data[part]] for part in ("own", "both", "others")], keys)
+        self.assertEqual(([r["kind"] for r in portuguese["both"].values()], [(r["label"], r["kind"]) for r in english["both"].values()]), (["Arquivos e coleções", "Relatórios"], [("Arquivo Nacional", "Archives and collections"), ("War", "Reports")]))
+
+    def test_without_a_folder(self):
+        found = self.call("/support/sources")
+        self.assertEqual((found["chapters"], found["own"], found["both"], found["citations"]), ([], [], [], 0))
+
+
 class TestExample(WholeCase):
     def test_the_example_shows_something_in_every_part(self):
         told = self.call(method="PUT", body={"folder": str(dissertation.EXAMPLE)})
@@ -504,6 +648,22 @@ class TestExample(WholeCase):
         data = self.call("/support")
         self.assertTrue(any(s["citations"] >= data["lean"] and s["most"] * 2 >= s["citations"] for s in data["sections"]))
         self.assertTrue(any(s["words"] >= 300 and not s["citations"] for s in data["sections"]))
+
+    def test_its_sources_are_in_the_right_part(self):
+        self.addCleanup(self.drop_sources)
+        with db.db_session() as conn:
+            conn.executemany(
+                """INSERT INTO citation_events (citing_work_id, cited_kind, cited_author_name, cited_title, cited_year, stance, engagement_depth, page_num)
+                   VALUES (?, ?, ?, ?, 0, 'evidence', 'supporting', 5)""",
+                [(PALCO, "archive", "Arquivo Nacional", "Arquivo Nacional, Série Justiça, caixa 12"), (TEATROS, "newspaper", "Jornal do Commercio", "Jornal do Commercio, 3 maio 1866")])
+        self.call(method="PUT", body={"folder": str(dissertation.EXAMPLE)})
+        found = self.call("/support/sources")
+        self.assertEqual({r["label"] for r in found["both"]}, {"Arquivo Nacional", "Jornal do Commercio"})
+        self.assertEqual(found["citations"], sum(r["count"] for part in ("own", "both") for r in found[part]) + len(found["nameless"]))
+
+    def drop_sources(self):
+        with db.db_session() as conn:
+            conn.execute("DELETE FROM citation_events WHERE cited_kind != 'work'")
 
 
 if __name__ == "__main__":

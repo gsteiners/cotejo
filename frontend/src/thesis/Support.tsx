@@ -12,13 +12,14 @@ import { Support as Rests, SupportWork, yearLabel } from '../types';
 import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { AboutBalance, Balance, BalanceOf, isPart } from './Balance';
 import { ByChapter, many, named, OfDissertation, percent } from './Folder';
+import { AboutSources, isSource, SourceOf, Sources } from './Sources';
 
-const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, equilibrio: tr`Equilíbrio`, codigos: tr`Codificado e não usado` };
+const VIEWS = { '': tr`Obras`, secoes: tr`Seções`, equilibrio: tr`Equilíbrio`, fontes: tr`Fontes`, codigos: tr`Codificado e não usado` };
 const PLACES: Partial<Record<SupportWork['place'], string>> = { zotero: tr`só no Zotero`, missing: tr`nem no Cotejo nem no Zotero` };
 /** `Santos 2016`, as a section or a bar has little room. */
 const brief = (w: SupportWork) => (w.place === 'source' ? w.title : `${surname(w.author.split(';')[0]) || cut(w.title, 24)} ${yearLabel(w.year)}`);
 
-/** What each chapter rests on: the weight of each work and of each collection, how it is balanced, and what was coded and not cited. */
+/** What each chapter rests on: the weight of each work and of each collection, how it is balanced, which of its sources the library uses too, and what was coded and not cited. */
 export function Support() {
   return <OfDissertation>{(d) => <Loaded version={d.version} />}</OfDissertation>;
 }
@@ -29,6 +30,9 @@ function Loaded({ version }: { version: string }) {
   const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
   const weighing = view === 'equilibrio';
   const balance = useData(() => (weighing ? api.dissertationBalance() : Promise.resolve(null)), [version, weighing, useShared().people]);
+  const comparing = view === 'fontes';
+  const asked = params.get('cap') ?? '';
+  const sources = useData(() => (comparing ? api.dissertationSources(asked) : Promise.resolve(null)), [version, comparing, asked]);
   const { busy, error: refused, run } = useAction();
   useEscape(() => chosen && choose(null));
   if (!data) return <Loading error={error} />;
@@ -52,7 +56,8 @@ function Loaded({ version }: { version: string }) {
       </div>
       <ErrorNote>{refused}</ErrorNote>
       <WithPanel panel={work ? <OneWork work={work} data={data} chapter={chapter} /> : group ? <OneGroup id={group.key} label={group.label} data={data} count={count} chapter={chapter} color={colorOf(group.key)} />
-        : marked ? <Coded key={marked} chosen={marked} /> : weighing && balance.data ? (isPart(kind) ? <BalanceOf key={chosen} what={kind} id={key} data={balance.data} rests={data} /> : <AboutBalance data={balance.data} />) : <About data={data} />}>
+        : marked ? <Coded key={marked} chosen={marked} /> : weighing && balance.data ? (isPart(kind) ? <BalanceOf key={chosen} what={kind} id={key} data={balance.data} rests={data} /> : <AboutBalance data={balance.data} />)
+        : comparing && sources.data ? (isSource(kind) ? <SourceOf data={sources.data} chapter={chapter} /> : <AboutSources data={sources.data} />) : <About data={data} />}>
         <div className="min-w-0">
           <section className="card p-4 mb-4">
             <h2 className="font-semibold mb-3">{tr`De onde vêm as citações`}</h2>
@@ -77,6 +82,7 @@ function Loaded({ version }: { version: string }) {
             <div className="mb-2"><Tabs value={view} options={VIEWS} onChange={(v) => change({ ver: v || null, s: null })} /></div>
             {view === '' ? <Works data={data} count={count} colorOf={colorOf} open={work} part={!!chapter} onPick={(k) => choose(`o\n${k}`)} />
               : weighing ? (balance.data ? <Balance data={balance.data} chapter={chapter} /> : <Loading error={balance.error} />)
+              : comparing ? (sources.data ? <Sources data={sources.data} chapter={chapter} /> : <Loading error={sources.error} />)
               : view === 'secoes' ? <Sections data={data} chapter={chapter} onPick={(k) => choose(`o\n${k}`)} /> : <Codes chapter={chapter} version={version} open={marked} onPick={(k) => choose(`m\n${k}`)} />}
           </section>
         </div>

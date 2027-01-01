@@ -334,13 +334,23 @@ function usePassages(ids: number[]) {
 
 /** What is behind a point of a map: its citations, by the work they are in. */
 export function Passages({ title, note, ids, onBack, back }: { title: ReactNode; note?: ReactNode; ids: number[]; onBack: () => void; back?: string }) {
-  const { groups, error } = usePassages(ids);
   return (
     <>
       <IconButton picture={back ? 'back' : 'close'} name={back ?? tr`Fechar`} className="float-right ml-2" onClick={onBack} />
       <h2 className="title">{title}</h2>
       <p className="text-muted text-xs mt-1">{times(ids.length)}{note && <> · {note}</>}</p>
-      {!groups ? <Loading error={error} /> : groups.map(({ work, passages }) => (
+      <PassagesOf ids={ids} />
+    </>
+  );
+}
+
+/** The passages themselves, by work, for a panel that has a heading of its own. */
+export function PassagesOf({ ids }: { ids: number[] }) {
+  const { groups, error } = usePassages(ids);
+  if (!groups) return <Loading error={error} />;
+  return (
+    <>
+      {groups.map(({ work, passages }) => (
         <section key={work.id} className="mt-4">
           {groups.length > 1 && <h3 className="font-semibold mb-2">{work.title} <span className="text-muted font-normal">({yearLabel(work.year)})</span></h3>}
           <Some key={ids.join()} passages={passages} first={groups.length > 3 ? 3 : 15} />

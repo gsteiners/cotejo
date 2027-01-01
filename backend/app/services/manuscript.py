@@ -74,6 +74,7 @@ class Use:
     raw: str
     sure: bool = True
     primary: bool = False
+    kind: str = ""  # of a primary source: one of `primary_sources.Kind`
     reference: Optional[Reference] = None
     via: Optional["Use"] = None  # apud: where it was read
     is_ibid: bool = False  # `(Ibidem, p. 5)` in the text
@@ -361,7 +362,7 @@ def _uses(paragraphs: Sequence[Paragraph], skip: Set[int], references: Sequence[
         c = f.citation
         page = next((page for x, page in said[i, f.raw] if _surnames(x.authors) & _surnames(c.authors)), None)
         add(
-            Use(i, start, start + len(f.raw), list(c.authors), c.year, c.letter, c.title, page_in_note(f.raw, c.year) if page is None else page, "note", f.raw, f.level > LOW and c.sure, c.kind == "primary"),
+            Use(i, start, start + len(f.raw), list(c.authors), c.year, c.letter, c.title, page_in_note(f.raw, c.year) if page is None else page, "note", f.raw, f.level > LOW and c.sure, c.kind == "primary", c.primary_type if c.kind == "primary" else ""),
             c,
         )
     for use, via in vias:

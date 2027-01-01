@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Coded
-from app.services import dissertation, people, snapshots, support
+from app.services import dissertation, maps, people, snapshots, support
 
 router = APIRouter(prefix="/api/dissertation", tags=["dissertation"])
 
@@ -130,6 +130,16 @@ def rests_on() -> Dict[str, Any]:
 @router.get("/support/balance")
 def balance() -> Dict[str, Any]:
     return _answer(support.balance)
+
+
+@router.get("/support/sources")
+def sources(chapter: str = "", whole: bool = False) -> Dict[str, Any]:
+    """`whole` also brings the sources that a single work cites."""
+    def work(conn: sqlite3.Connection) -> Dict[str, Any]:
+        drawn = support.sources(conn, chapter, None if whole else support.SHARED)
+        return {**drawn, "reviewed": maps.checked(conn, drawn)}
+
+    return _answer(work)
 
 
 @router.get("/support/codes")

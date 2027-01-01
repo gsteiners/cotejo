@@ -1735,6 +1735,38 @@ export interface BalanceSection extends BalanceRow {
 export interface BalanceChapter extends BalanceRow { key: string; sections: BalanceSection[] }
 /** With the limits: `lean` citations to have a percentage, `much` per cent, `row` citations of an author, and the words of a passage and of a block. */
 export interface Balance { chapters: BalanceChapter[]; lean: number; much: number; row: number; short: number; short_block: number }
+/** The citations of a source in a work of the library. */
+export interface CitedBy { id: number; ids: number[] }
+interface NamedSource { key: string; label: string; kind: string; level: string }
+/** A name of the library that may be the same source: `inside` what it is, when not at the top, and whether it was cited as a book is. */
+export interface AlikeSource extends NamedSource { inside: string; as_book: boolean; cited_by: CitedBy[] }
+export interface OwnSource extends NamedSource { count: number; counts: Record<string, number>; places: ChapterPlace[]; alike: AlikeSource[] }
+export interface SharedSource extends OwnSource {
+  /** Its key in the tree of the library. */
+  tree: string;
+  cited_by: CitedBy[];
+  /** The funds, series, boxes and years that the dissertation cites in it; `at` are the `places` of each. */
+  inside: { label: string; level: string; depth: number; at: number[]; cited_by: CitedBy[] }[];
+  /** The deepest level that some work has too. With no labels, they only have the name in common. */
+  meets: { labels: string[]; level: string; works: number };
+}
+/** `may_be` are the names in the dissertation that are like this one. */
+export interface OtherSource extends NamedSource { count: number; cited_by: CitedBy[]; may_be: string[] }
+export interface SourceSides {
+  chapters: Chapter[];
+  /** Those that cite sources, of the `read` that have citations. */
+  works: MapWork[];
+  read: number;
+  /** Of sources, in the dissertation, also the `nameless`, which are in no part. */
+  citations: number;
+  nameless: ChapterPlace[];
+  own: OwnSource[];
+  both: SharedSource[];
+  others: OtherSource[];
+  /** Of `others`, also those that did not come. */
+  total: number;
+  reviewed: Reviewed;
+}
 export interface UnusedCodes { total: number; used: number; works: (MapWork & { used: number[]; left: number[]; cited: number })[] }
 
 export interface Excerpt {

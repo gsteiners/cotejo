@@ -185,6 +185,7 @@ const SHORTCUTS: { title: string; areas?: Area[]; items: Shortcut[] }[] = [
       ['○', tr`Em Dissertação inteira, a pessoa só está em nota ou citação naquele capítulo. O filtro Só nas notas e citações mostra os autores que o texto nunca nomeia`],
       [tr`Dispensar o aviso`, tr`Em Dissertação inteira, no painel de quem é apresentado duas vezes: as duas passagens ficam lado a lado, e a pessoa sai do filtro Apresentadas duas vezes. Avisar de novo desfaz`],
       [tr`Equilíbrio`, tr`Em Em que se apoia, abre cada capítulo em seções e mostra quantas citações são de fontes, de que décadas são as obras e quanto do texto é citação direta. Em laranja, o que passa dos limites escritos ali. Cada número abre o que foi contado`],
+      [tr`Fontes`, tr`Em Em que se apoia, compara as fontes dos capítulos com as das obras lidas: as que só a dissertação cita, com os nomes parecidos para conferir, as que estão nos dois lados, até que nível coincidem, e as que só as obras citam. Cada uma abre os trechos dos dois lados`],
       [tr`Guardar retrato`, tr`Em Dissertação inteira e Em que se apoia, guarda quantas vezes cada coisa aparece em cada capítulo, para comparar depois. O programa também guarda um por semana, se algo mudou: estão em Retratos, e dar nome a um deles o passa para os seus`],
       ['3 → 13', tr`Em Dissertação inteira, com um retrato em Comparar com: quantas vezes aparecia e quantas aparece. “–” é o que o retrato não contou, e não o que não havia`],
       [tr`Roda do mouse`, tr`Em Quem cita quem, aproxima ou afasta. Arrastar move o desenho`],
