@@ -31,8 +31,8 @@ function numbers(name: 'ids' | 'marks', part: unknown, found = new Set<number>()
   return found;
 }
 /** Only what `UniverseNode` says: the server sends more. */
-const person = ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title }: UniverseNode): UniverseNode =>
-  ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title });
+const person = ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, back }: UniverseNode): UniverseNode =>
+  ({ key, thinker_id, name, events, texts_count, works_cited, first_year, deepest_engagement, stances, dominant_stance, top_work_title, back });
 
 /** Asks for all that the map that is open may ask for, whatever is clicked in it. */
 export async function gather(map: string, title: string, params: URLSearchParams, scope: Scope, { texts, codes, collections }: With, say: (p: Progress) => void): Promise<Kept> {
@@ -64,17 +64,25 @@ export async function gather(map: string, title: string, params: URLSearchParams
   /** What the AI wrote may quote the passages. */
   const written = (memo: Memo | null) => (texts ? memo : null);
   // The three answers about authors come with passages that no screen shows: of them, only what the types say is kept.
-  const ledgers = (source: number, people: { thinker_id: number | null; name: string }[], limit: Scope) => each(people, async ({ thinker_id, name }) => {
-    const l = await api.ledger(source, { thinker_id, name }, limit);
-    answers[nameOf('ledger', [source, { thinker_id, name }, limit])] = {
-      source: l.source, target_name: l.target_name, total_events: l.total_events, cited_back: l.cited_back, memo: written(l.memo),
-      texts: l.texts.map((t) => ({
-        work_id: t.work_id, title: t.title, year: t.year,
-        events: t.events.map(({ id, cited_title, cited_year, stance, page_num, printed_page, quote_passage, explanation }) =>
-          ({ id, cited_title, cited_year, stance, page_num, printed_page, quote_passage: texts ? quote_passage : absent, explanation: texts ? explanation : '' })),
-      })),
-    } satisfies Ledger;
+  const ledger = (l: Ledger): Ledger => ({
+    source: { id: l.source.id, name: l.source.name }, target_name: l.target_name, total_events: l.total_events, listed: l.listed, cited_back: l.cited_back, answer: l.answer, read: l.read, memo: written(l.memo),
+    texts: l.texts.map((t) => ({
+      work_id: t.work_id, title: t.title, year: t.year,
+      events: t.events.map(({ id, cited_title, cited_year, stance, page_num, printed_page, quote_passage, explanation }) =>
+        ({ id, cited_title, cited_year, stance, page_num, printed_page, quote_passage: texts ? quote_passage : absent, explanation: texts ? explanation : '' })),
+    })),
   });
+  const ledgers = async (source: number, people: { thinker_id: number | null; name: string }[], limit: Scope) => {
+    const back = new Set<number>();
+    await each(people, async ({ thinker_id, name }) => {
+      const l = await api.ledger(source, { thinker_id, name }, limit);
+      answers[nameOf('ledger', [source, { thinker_id, name }, limit])] = ledger(l);
+      if (l.cited_back) back.add(l.cited_back.thinker_id);
+    });
+    // The panel turns to the other way, and the list may say of somebody what the panel of another spelling does not.
+    for (const p of people as UniverseNode[]) if (p.back) back.add(p.back.thinker_id);
+    await each([...back], async (id) => { answers[nameOf('ledgerBack', [id, source, limit])] = ledger(await api.ledgerBack(id, source, limit)); });
+  };
   const citation: Scope = { code, match, reviewed, stance };
 
   if (map === 'rede') {

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useShared } from '../App';
 import { AreaNav, Groups } from '../components/AreaNav';
 import { Currents } from '../components/Currents';
-import { Ledger } from '../components/Ledger';
+import { Ledger, saysBack } from '../components/Ledger';
 import { MemoBox } from '../components/MemoBox';
 import { PolarUniverseChart } from '../components/PolarUniverseChart';
 import { SharedUniverseChart } from '../components/SharedUniverseChart';
@@ -96,7 +96,7 @@ function OfAuthors({ map }: { map: string }) {
   const collection = useCollection();
   const { data: citing, error } = useData(() => api.citingAuthors({ collection }), [collection, counts.citations]);
   const limit: Scope = { ...useCitationLimit(), collection };
-  const [ledger, setLedger] = useState<{ source: number; target: Person } | null>(null);
+  const [ledger, setLedger] = useState<{ source: number; target: Person; back: number | null } | null>(null);
 
   if (!citing) return <Loading error={error} />;
   const [a, b] = authorsOf(citing, params);
@@ -123,15 +123,15 @@ function OfAuthors({ map }: { map: string }) {
         <CitationFilters />
       </div>
       {map === 'comparar' ? (
-        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setLedger({ source: side === 'a' ? a : b, target })} />
+        b ? <Compare a={a} b={b} limit={limit} onSelect={(side, target) => setLedger({ source: side === 'a' ? a : b, target, back: null })} />
           : <Empty title={tr`É preciso um segundo autor`}>{collection ? tr`Só um autor desta coleção tem citações lidas.` : tr`Importe outra obra com citações para comparar.`}</Empty>
-      ) : <One key={a} id={a} limit={limit} selected={ledger?.target ?? null} onSelect={(target) => setLedger({ source: a, target })} />}
-      {ledger && <Ledger sourceId={ledger.source} target={ledger.target} limit={limit} onClose={() => setLedger(null)} />}
+      ) : <One key={a} id={a} limit={limit} selected={ledger?.target ?? null} onSelect={(target, back) => setLedger({ source: a, target, back: back ?? null })} />}
+      {ledger && <Ledger key={ledger.back} sourceId={ledger.source} target={ledger.target} back={ledger.back} onTurn={(back) => setLedger({ ...ledger, back })} limit={limit} onClose={() => setLedger(null)} />}
     </>
   );
 }
 
-function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; selected: Person | null; onSelect: (p: Person) => void }) {
+function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; selected: Person | null; onSelect: (p: Person, back?: number) => void }) {
   const { data, error, reload } = useData(() => api.universe(id, limit), [id, scopeKey(limit)]);
   if (!data) return <Loading error={error} />;
   if (!data.summary.texts_held && limit.collection) return <Empty title={tr`Nenhuma obra nesta coleção`}>{tr`${data.thinker.name} não tem obras na coleção escolhida acima. Escolha outro autor ou outra coleção.`}</Empty>;
@@ -140,17 +140,17 @@ function One({ id, limit, selected, onSelect }: { id: number; limit: Scope; sele
     <div className="with-panel grid xl:grid-cols-[minmax(0,1fr)_340px] gap-4 items-start">
       <div>
         <PolarUniverseChart author={data.thinker.name} texts={data.summary.texts_held} total={data.summary.total_persons} nodes={data.nodes}
-          selectedKey={data.nodes.find((n) => n.name === selected?.name)?.key} onSelect={onSelect} />
+          selectedKey={data.nodes.find((n) => n.name === selected?.name)?.key} onSelect={(n) => onSelect(n)} />
         <Checked of={{ citations: data.summary.total_events, checked: data.summary.checked_events }} />
         {/* What the model writes is about the whole map. */}
         {!isLimited(limit) && <MemoBox memo={data.essay} request={{ kind: 'universe_essay', source_thinker_id: id }} onSaved={reload} />}
       </div>
-      <NodeTable nodes={data.nodes} onSelect={onSelect} />
+      <NodeTable author={data.thinker.name} nodes={data.nodes} first={data.summary.shown_persons} onSelect={onSelect} />
     </div>
   );
 }
 
-function NodeTable({ nodes, onSelect }: { nodes: UniverseNode[]; onSelect: (n: UniverseNode) => void }) {
+function NodeTable({ author, nodes, first, onSelect }: { author: string; nodes: UniverseNode[]; first: number; onSelect: (n: UniverseNode, back?: number) => void }) {
   return (
     <div className="card max-h-[80vh] overflow-y-auto">
       <table className="w-full text-xs">
@@ -158,14 +158,19 @@ function NodeTable({ nodes, onSelect }: { nodes: UniverseNode[]; onSelect: (n: U
 <tr><th className="p-2 font-normal">{tr`Autor`}</th><th className="p-2 font-normal text-right">{tr`Citações`}</th></tr>
         </thead>
         <tbody>
-          {nodes.map((n) => (
-            <tr key={n.key} className="border-t border-line hover:bg-raised">
+          {nodes.map((n, i) => (
+            <Fragment key={n.key}>
+            {i === first && <tr className="border-t border-line"><td colSpan={2} className="p-2 text-muted">{tr`Depois dos ${first} principais, só quem tem obra lida no acervo:`}</td></tr>}
+            <tr className="border-t border-line hover:bg-raised">
               <td className="p-2">
                 <button className="link" onClick={() => onSelect(n)}>{n.name}</button>
                 <div className="flex gap-3 text-muted mt-0.5">{DEPTHS[n.deepest_engagement]?.label}<Stance value={n.dominant_stance} /></div>
+                {/* Nothing for who has no work read: whether they cite back is not known. */}
+                {n.back && <button className="link text-left mt-0.5" onClick={() => onSelect(n, n.back!.thinker_id)}>{saysBack(n.back, author)}</button>}
               </td>
               <td className="p-2 text-right tabular-nums">{n.events}</td>
             </tr>
+            </Fragment>
           ))}
         </tbody>
       </table>

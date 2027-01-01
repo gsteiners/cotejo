@@ -222,6 +222,8 @@ export const api = {
   shared: (a: number, b: number, limit: Scope) => call<SharedUniverse>(`/api/universe/${a}/shared/${b}?${query(limit)}`),
   ledger: (source: number, target: { thinker_id: number | null; name: string }, limit: Scope) =>
     call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: target.thinker_id, target_author_name: target.name, ...limit })}`),
+  /** The same the other way: who was cited, by the `thinker_id` of `CitesBack`, and the author they may cite back. */
+  ledgerBack: (source: number, author: number, limit: Scope) => call<Ledger>(`/api/ledger/${source}?${query({ target_thinker_id: author, by_name: 'true', ...limit })}`),
   streamMemo: (body: { kind: string; source_thinker_id: number; target_thinker_id?: number | null }, on: (ev: StreamEvent) => void, signal: AbortSignal) =>
     stream('/api/memos/stream', body, on, signal),
 

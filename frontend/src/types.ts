@@ -667,6 +667,12 @@ export interface Memo {
   updated_at: string;
 }
 
+/**
+ * Whether who an author cites has cited the author back, in `works` of theirs that were read. `earlier` of these are older than all of the
+ * author's; `listed` are only in the final bibliography; `outside`, they do cite, but nothing passes the filters. None: it is not known.
+ */
+export interface CitesBack { thinker_id: number; events: number; listed: number; works: number; earlier: number; outside: boolean }
+
 export interface UniverseNode {
   key: string;
   thinker_id: number | null;
@@ -679,11 +685,14 @@ export interface UniverseNode {
   stances: Record<string, number>;
   dominant_stance: string;
   top_work_title: string;
+  /** Only in the list of who an author cites. */
+  back?: CitesBack | null;
 }
 
 export interface Universe {
   thinker: { id: number; name: string };
-  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; texts_held: number };
+  /** `shown_persons` are the first ones of `nodes`. After them come, of the others, only those of whom `back` is known. */
+  summary: { total_events: number; checked_events: number; total_references: number; total_persons: number; shown_persons: number; texts_held: number };
   nodes: UniverseNode[];
   essay: Memo | null;
 }
@@ -718,13 +727,19 @@ export interface Ledger {
   source: { id: number; name: string };
   target_name: string;
   total_events: number;
+  /** How many of these are only in the final bibliography. */
+  listed: number;
   texts: {
     work_id: number;
     title: string;
     year: number;
     events: { id: number; cited_title: string; cited_year: number; stance: string; page_num: number; printed_page: string; quote_passage: string; explanation: string }[];
   }[];
-  cited_back: { events: number };
+  /** Of the other way. */
+  cited_back: CitesBack | null;
+  /** Of this one, when it is the way back, with the works that were read. */
+  answer: CitesBack | null;
+  read: { id: number; title: string; year: number }[];
   memo: Memo | null;
 }
 
