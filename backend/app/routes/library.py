@@ -8,7 +8,7 @@ from fastapi import APIRouter, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app import language
+from app import language, system
 from app.db import db_session, resolve_upload
 from app.services import ai_review, answers, corrections, documents, finder, highlights, maps, obsidian, redo
 from app.services.citation_engine import as_one, get_citation_universe
@@ -80,7 +80,7 @@ def _authors(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
 
 @router.get("/bootstrap")
 def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[str, Any]:
-    """What every screen needs: the language, totals, those of the collection in focus, the authors, the collections, the reading sets, whether AI is on, and whether there is a folder for the notes in Obsidian."""
+    """What every screen needs: the language, the system, totals, those of the collection in focus, the authors, the collections, the reading sets, whether AI is on, and whether there is a folder for the notes in Obsidian."""
     with db_session() as conn:
         def count(sql: str, *params: Any) -> int:
             return conn.execute(f"SELECT COUNT(*) FROM {sql}", params).fetchone()[0]
@@ -88,6 +88,7 @@ def bootstrap(collection: str = "", accept_language: str = Header("")) -> Dict[s
         inside = maps.scope(conn, collection=collection)
         return {
             "language": language.begin(conn, accept_language),
+            "system": system.NAME,
             "outdated": _newest() > _LOADED,
             "counts": {
                 "works": count("works"),

@@ -89,7 +89,7 @@ def check(raw: str) -> str:
         return ""
     folder = Path(path)
     if not folder.is_absolute() or not folder.is_dir():
-        raise ObsidianError("Não encontrei a pasta das notas do Obsidian. Copie o endereço dela no Explorador de Arquivos.")
+        raise ObsidianError("Não encontrei a pasta das notas do Obsidian. Confira o endereço dela.")
     if not vault_of(folder):
         raise ObsidianError("Esta pasta não está em um cofre do Obsidian. Escolha uma que esteja dentro do cofre.")
     return str(folder)

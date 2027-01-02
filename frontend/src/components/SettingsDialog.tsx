@@ -33,7 +33,8 @@ function Themes() {
 export type SettingsPart = 'translator' | 'text';
 
 export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: () => void }) {
-  const { refresh, watchReview } = useShared();
+  const { refresh, system, watchReview } = useShared();
+  const linux = system === 'linux';
   const { data, error: loadError } = useData(api.settings, []);
   const { data: models } = useData(api.aiModels, []);
   const { data: quality } = useData(api.textQuality, []);
@@ -176,9 +177,9 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
               <div className="space-y-3">
                 <label className="block">
                   <span className="label">{tr`Pasta das notas no Obsidian (opcional)`}</span>
-                  <input className="field" name="obsidian_dir" defaultValue={data.obsidian_dir} placeholder={tr`C:\\Users\\...\\Cofre\\Leituras`} />
+                  <input className="field" name="obsidian_dir" defaultValue={data.obsidian_dir} placeholder={linux ? tr`/home/.../Cofre/Leituras` : tr`C:\\Users\\...\\Cofre\\Leituras`} />
                 </label>
-                <p className="text-muted text-xs">{tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.`}</p>
+                <p className="text-muted text-xs">{linux ? tr`Uma pasta de dentro do seu cofre. Abra-a no gerenciador de arquivos, aperte Ctrl+L, copie o endereço e cole aqui.` : tr`Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui.`} {tr`Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.`}</p>
               </div>
             </Fold>
             <Fold id="config.texto" shown={at === 'text'} title={tr`Texto dos PDFs`} says={now('text_quality') !== '1' ? tr`Sem medir a qualidade` : quality?.problem ? (quality.folder ? tr`Faltam os idiomas do Tesseract` : tr`Falta instalar o Tesseract`) : tr`Medindo a qualidade`}>
@@ -191,7 +192,14 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
                   <span className="label">{tr`Pasta dos idiomas do Tesseract (opcional)`}</span>
                   <input className="field" name="tessdata_dir" defaultValue={data.tessdata_dir} placeholder={tr`Em branco, uso a que veio com ele`} />
                 </label>
-                {quality && (quality.problem && quality.folder ? (
+                {quality && (quality.problem && linux ? (
+                  <div className="text-muted text-xs space-y-1">
+                    <p>{quality.problem} {quality.folder ? tr`Instale os idiomas que usa e depois clique em Salvar.` : tr`É um programa gratuito, que roda neste computador. Instale-o com os idiomas que usa e depois clique em Salvar.`}</p>
+                    <p>Ubuntu, Mint, Debian: <code>sudo apt install tesseract-ocr tesseract-ocr-por tesseract-ocr-eng</code></p>
+                    <p>Fedora: <code>sudo dnf install tesseract tesseract-langpack-por tesseract-langpack-eng</code></p>
+                    <p>Arch: <code>sudo pacman -S tesseract tesseract-data-por tesseract-data-eng</code></p>
+                  </div>
+                ) : quality.problem && quality.folder ? (
                   <p className="text-muted text-xs">{quality.problem} {tr`Para instalar os idiomas pelo Scoop, rode no terminal e depois clique em Salvar:`} <code>scoop install tesseract-languages</code></p>
                 ) : quality.problem ? (
                   <p className="text-muted text-xs">{quality.problem} {tr`É um programa gratuito, que roda neste computador. Para instalá-lo com os idiomas pelo Scoop, rode no terminal:`} <code>scoop install tesseract tesseract-languages</code>. {tr`Sem o Scoop, use este, que traz só o inglês, e indique acima uma pasta com os outros idiomas:`} <code>winget install UB-Mannheim.TesseractOCR</code>. {tr`Depois, clique em Salvar.`}</p>

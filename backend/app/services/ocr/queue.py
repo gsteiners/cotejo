@@ -36,6 +36,7 @@ from pathlib import Path
 from statistics import mean
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
+from app import system
 from app.db import DB_PATH, db_session, json_loads
 from app.services import documents, highlights, pdf, translation
 from app.services.llm_provider import AIError, AIUnavailable, Model, get_settings, model_for, model_named, sees_pictures, wake
@@ -55,7 +56,10 @@ WORSE = 0.02  # and how much worse a page may be: in 800 pages of three real boo
 JUDGES = 8  # words that the judge has to have read in a page. In a table there are few
 
 NO_ORIGINAL = "O original desta obra não está mais guardado, ou mudou. Sem ele, não dá para corrigir mais o texto."
-NO_JUDGE = "Para refazer só algumas páginas é preciso o leitor do Windows ou um modelo que leia imagens: sem eles, não há quem diga se cada uma ficou melhor."
+NO_JUDGE = (
+    "Para refazer só algumas páginas é preciso o leitor do Windows ou um modelo que leia imagens: sem eles, não há quem diga se cada uma ficou melhor."
+    if system.WINDOWS else "Para refazer só algumas páginas é preciso um modelo que leia imagens: sem ele, não há quem diga se cada uma ficou melhor."
+)
 NONE_BETTER = "O texto refeito destas páginas ficou pior que o do PDF, e elas ficaram como estavam."
 
 Row = Dict[str, Any]

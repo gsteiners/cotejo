@@ -653,6 +653,8 @@ export interface Collection { key: string; name: string; level: number; works: n
 export interface Bootstrap {
   /** That of the program. A server from before there were two says nothing, and is in Portuguese. */
   language?: Language;
+  /** Where the program runs, for the instructions that are of each. A server from before there were two says nothing, and is on Windows. */
+  system?: 'windows' | 'linux';
   /** The program was changed since the server started. A server from before this was told says nothing. */
   outdated?: boolean;
   counts: { works: number; held: number; citations: number; hypotheses: number };

@@ -7,8 +7,10 @@ from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from typing import Any, Callable, Dict, Generator, Iterable, List, Optional
 
+from app import system
+
 ROOT_DIR = Path(__file__).resolve().parents[2]
-DATA_DIR = Path(os.environ.get("COTEJO_DATA_DIR", str(ROOT_DIR / "data")))
+DATA_DIR = Path(os.environ.get("COTEJO_DATA_DIR", str(system.data_folder(ROOT_DIR))))
 PDF_DIR = DATA_DIR / "pdfs"
 DB_PATH = Path(os.environ.get("COTEJO_DB_PATH", str(DATA_DIR / "meu_acervo.db")))
 
@@ -1094,7 +1096,31 @@ def _backup_before_migrating(conn: sqlite3.Connection, version: int) -> None:
         target.close()
 
 
+class NewerDatabase(RuntimeError):
+    """The library was already opened by a later version, and this one would read it wrong. It is said in both languages, as the one chosen is inside it."""
+
+    def __init__(self, version: int):
+        super().__init__(
+            f"Este acervo já foi aberto por uma versão mais nova do Cotejo ({version}; esta vai até {len(MIGRATIONS)}). Nada foi mudado nele: atualize o programa. / "
+            f"This library was already opened by a newer version of Cotejo ({version}; this one goes up to {len(MIGRATIONS)}). Nothing in it was changed: update the program. [{DB_PATH}]"
+        )
+
+
+def _refuse_newer() -> None:
+    """Before anything is written: even opening it as usual would already change it."""
+    if not DB_PATH.is_file():
+        return
+    conn = sqlite3.connect(f"{DB_PATH.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+    try:
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+    finally:
+        conn.close()
+    if version > len(MIGRATIONS):
+        raise NewerDatabase(version)
+
+
 def init_db() -> None:
+    _refuse_newer()
     with db_session() as conn:
         conn.executescript(SCHEMA_SQL)
         version = conn.execute("PRAGMA user_version").fetchone()[0]

@@ -1,5 +1,6 @@
 import { FormEvent, ReactNode, useEffect, useState } from 'react';
 import { api } from '../api';
+import { useShared } from '../App';
 import { LOCALE, tr } from '../lang';
 import { cut, times } from '../maps/shared';
 import { OPENS, useOpening } from '../reader/opening';
@@ -39,6 +40,7 @@ export function OfDissertation({ children, always }: { children: (d: Dissertatio
 
 function FolderForm({ value, onChange, label }: { value: string; onChange: (d: Dissertation) => void; label: string }) {
   const { busy, error, run } = useAction();
+  const linux = useShared().system === 'linux';
   const send = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const folder = String(new FormData(e.currentTarget).get('folder'));
@@ -46,8 +48,8 @@ function FolderForm({ value, onChange, label }: { value: string; onChange: (d: D
   };
   return (
     <form onSubmit={send}>
-      <div className="flex gap-2"><input className="field" name="folder" required defaultValue={value} placeholder={tr`C:\\Users\\...\\Dissertação`} aria-label={tr`Pasta da dissertação`} /><button className="btn btn-primary whitespace-nowrap" disabled={busy}>{label}</button></div>
-      <p className="text-xs text-muted mt-2">{tr`No Explorador de Arquivos, clique na pasta com o botão direito, escolha “Copiar como caminho” e cole aqui.`}</p>
+      <div className="flex gap-2"><input className="field" name="folder" required defaultValue={value} placeholder={linux ? tr`/home/.../Dissertação` : tr`C:\\Users\\...\\Dissertação`} aria-label={tr`Pasta da dissertação`} /><button className="btn btn-primary whitespace-nowrap" disabled={busy}>{label}</button></div>
+      <p className="text-xs text-muted mt-2">{linux ? tr`Abra a pasta no gerenciador de arquivos, aperte Ctrl+L, copie o endereço e cole aqui.` : tr`No Explorador de Arquivos, clique na pasta com o botão direito, escolha “Copiar como caminho” e cole aqui.`}</p>
       <ErrorNote>{error}</ErrorNote>
     </form>
   );

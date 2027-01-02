@@ -20,6 +20,7 @@ from functools import cached_property
 from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
+from app import system
 from app.services.codebook import NOTE_TAG, PREFIX
 from app.services.ingestor import strip_accents
 
@@ -36,14 +37,30 @@ class Folders(NamedTuple):
     attachments: Optional[Path]  # base of the linked files
 
 
+def _installs() -> List[Tuple[Path, Path]]:
+    """Where a Zotero may keep its profiles in this system, and the folder that is the home of the user for it."""
+    home = Path.home()
+    if system.WINDOWS:
+        return [(Path(os.environ.get("APPDATA", "")) / "Zotero" / "Zotero" / "Profiles", home)]
+    # That of zotero.org and of the packages made from it, Flatpak and Snap: the last two give it a home of its own.
+    homes = [home, home / ".var" / "app" / "org.zotero.Zotero", home / "snap" / "zotero-snap" / "common"]
+    return [(own / ".zotero" / "zotero", own) for own in homes]
+
+
 def _preferences() -> Dict[str, str]:
-    """The folders of the first Zotero profile on this computer that has any."""
-    profiles = Path(os.environ.get("APPDATA", "")) / "Zotero" / "Zotero" / "Profiles"
-    for file in sorted(profiles.glob("*/prefs.js")):
-        found = re.findall(r'^user_pref\("extensions\.zotero\.(dataDir|baseAttachmentPath)", (".*")\);', file.read_text("utf-8", "replace"), re.M)
-        if found:
-            return {name: json.loads(value) for name, value in found}
-    return {}
+    """The folders of the first Zotero profile on this computer that has any, and whose library is there, if there is one."""
+    seen = []
+    for profiles, home in _installs():
+        for file in sorted(profiles.glob("*/prefs.js")):
+            found = re.findall(r'^user_pref\("extensions\.zotero\.(dataDir|baseAttachmentPath)", (".*")\);', file.read_text("utf-8", "replace"), re.M)
+            prefs = {name: json.loads(value) for name, value in found}
+            own = home / "Zotero"
+            # Flatpak puts a folder of its own in the place of ~/Zotero, and the preferences have the name that Zotero sees.
+            if home != Path.home() and Path(prefs.get("dataDir") or own) in (own, Path.home() / "Zotero") and own.is_dir():
+                prefs["dataDir"] = str(own)
+            if prefs:
+                seen.append(prefs)
+    return next((p for p in seen if p.get("dataDir") and (Path(p["dataDir"]) / "zotero.sqlite").is_file()), seen[0] if seen else {})
 
 
 def folders(settings: Dict[str, str]) -> Folders:

@@ -580,7 +580,7 @@ class TestPieces(unittest.TestCase):
         (profile / "prefs.js").write_text(
             'user_pref("extensions.zotero.dataDir", "D:\\\\bib\\\\_zotero");\nuser_pref("extensions.zotero.baseAttachmentPath", "D:\\\\bib\\\\anexos");\n', "utf-8"
         )
-        with mock.patch.dict("os.environ", {"APPDATA": str(ROOT)}):
+        with mock.patch.dict("os.environ", {"APPDATA": str(ROOT)}), mock.patch.object(zotero.system, "WINDOWS", True):
             self.assertEqual(zotero.folders({"zotero_dir": "", "zotero_attachments": ""}), (Path("D:\\bib\\_zotero"), Path("D:\\bib\\anexos")))
             self.assertEqual(zotero.folders({"zotero_dir": "C:\\z", "zotero_attachments": ""}).data, Path("C:\\z"))
 

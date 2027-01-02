@@ -26,7 +26,7 @@ async function send(url: string, method: string, body?: unknown, signal?: AbortS
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new Error(tr`O programa não respondeu. Veja se a janela do start.ps1 continua aberta.`);
+    throw new Error(tr`O programa não respondeu. Veja se o Cotejo continua aberto.`);
   }
   if (!res.ok) {
     const { detail } = await res.json().catch(() => ({ detail: null }));

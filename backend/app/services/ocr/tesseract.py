@@ -14,14 +14,16 @@ import sys
 import threading
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import FrozenSet, List, NamedTuple, Sequence, Set, Tuple
+from typing import FrozenSet, Iterator, List, NamedTuple, Sequence, Set, Tuple
 
 log = logging.getLogger(__name__)
 SECONDS = 180  # a page takes from 2 to 15
 MISSING = "Não encontrei o Tesseract neste computador."
 NO_LANGUAGES = "O Tesseract está instalado, mas sem nenhum idioma. Indique a pasta deles nas Configurações."
 SCOOP = Path.home() / "scoop" / "apps"
+SHARES = () if sys.platform == "win32" else (Path("/usr/share"), Path("/usr/local/share"))
 CODES = {"PT": "por", "EN": "eng", "ES": "spa", "FR": "fra", "DE": "deu", "IT": "ita"}
 
 _lock = threading.Lock()
@@ -81,14 +83,42 @@ def languages_in(folder: Path) -> FrozenSet[str]:
     return frozenset(f.stem for f in folder.glob("*.traineddata")) - {"osd"}  # which only knows how a page is turned
 
 
+@lru_cache(maxsize=4)
+def _asked(program: str, when: float) -> str:
+    """The folder of its languages as it says it, from version 5 on. `when` is the date of the program, so that one installed again is asked again."""
+    try:
+        said = subprocess.run(
+            [program, "--list-langs"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=20,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    found = re.search(r'in "([^"\n]+)"', said.decode("utf-8", "replace"))
+    return found[1] if found else ""
+
+
+def _usual(program: str) -> Iterator[Path]:
+    """Where the languages may be, the surest first."""
+    if told := os.environ.get("TESSDATA_PREFIX"):
+        yield Path(told)
+    yield Path(program).parent / "tessdata"
+    yield SCOOP / "tesseract-languages" / "current"  # `scoop install tesseract-languages` says it in a variable that a server already open does not know
+    try:
+        asked = _asked(program, Path(program).stat().st_mtime)
+    except OSError:
+        asked = ""
+    if asked:
+        yield Path(asked)
+    for share in SHARES:  # version 4 does not say it: Debian and Ubuntu, Arch, Fedora
+        yield from (*sorted((share / "tesseract-ocr").glob("*/tessdata"), reverse=True), share / "tessdata", share / "tesseract" / "tessdata")
+
+
 def find(chosen: str = "") -> Tool:
     """What there is to read with; `chosen` is the folder of the languages in the settings."""
     program = _program()
     if not program:
         return Tool()
-    # The last one is that of `scoop install tesseract-languages`, which says it in a variable that a server already open does not know.
-    folders = [Path(chosen)] if chosen else [Path(f) for f in (os.environ.get("TESSDATA_PREFIX"), Path(program).parent / "tessdata", SCOOP / "tesseract-languages" / "current") if f]
-    folder = next((f for f in folders if languages_in(f)), folders[0])
+    folder = Path(chosen) if chosen else next((f for f in _usual(program) if languages_in(f)), next(_usual(program)))
     return Tool(program, str(folder), languages_in(folder))
 
 

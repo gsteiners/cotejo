@@ -2,7 +2,7 @@
 export const EN: Record<string, string> = {
 
   // api.ts
-  'O programa não respondeu. Veja se a janela do start.ps1 continua aberta.': 'The program did not answer. Check that the start.ps1 window is still open.',
+  'O programa não respondeu. Veja se o Cotejo continua aberto.': 'The program did not answer. Check that Cotejo is still open.',
   'O pedido falhou (erro {0}).': 'The request failed (error {0}).',
 
   // ui.tsx
@@ -454,8 +454,11 @@ export const EN: Record<string, string> = {
   'Pasta dos anexos vinculados do Zotero': 'Folder of Zotero\'s linked attachments',
   'Pasta das notas no Obsidian (opcional)': 'Folder of the notes in Obsidian (optional)',
   'C:\\Users\\...\\Cofre\\Leituras': 'C:\\Users\\...\\Vault\\Readings',
-  'Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui. Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.':
-    'A folder inside your vault. In File Explorer, right-click it, choose “Copy as path” and paste it here. With it, the Library and the Reader make a note for each work, with the highlights you choose. The Reader also shows in which drawings and notes of the vault each highlight is, and for that it reads its files. Nothing is written in the vault unless you ask for it.',
+  '/home/.../Cofre/Leituras': '/home/.../Vault/Readings',
+  'Uma pasta de dentro do seu cofre. No Explorador de Arquivos, clique nela com o botão direito, escolha “Copiar como caminho” e cole aqui.': 'A folder inside your vault. In File Explorer, right-click it, choose “Copy as path” and paste it here.',
+  'Uma pasta de dentro do seu cofre. Abra-a no gerenciador de arquivos, aperte Ctrl+L, copie o endereço e cole aqui.': 'A folder inside your vault. Open it in the file manager, press Ctrl+L, copy the address and paste it here.',
+  'Com ela, a Biblioteca e o Leitor criam uma nota por obra, com os destaques que você escolher. O Leitor também mostra em quais esquemas e notas do cofre cada destaque está, e para isso lê os arquivos dele. Nada é escrito no cofre sem você pedir.':
+    'With it, the Library and the Reader make a note for each work, with the highlights you choose. The Reader also shows in which drawings and notes of the vault each highlight is, and for that it reads its files. Nothing is written in the vault unless you ask for it.',
 
   // views/ObsidianNote.tsx
   'Nota no Obsidian': 'Note in Obsidian',
@@ -1679,6 +1682,8 @@ export const EN: Record<string, string> = {
   // thesis/Folder.tsx
   'Nenhum capítulo com texto nos arquivos marcados.': 'No chapter with text in the ticked files.',
   'C:\\Users\\...\\Dissertação': 'C:\\Users\\...\\Dissertation',
+  '/home/.../Dissertação': '/home/.../Dissertation',
+  'Abra a pasta no gerenciador de arquivos, aperte Ctrl+L, copie o endereço e cole aqui.': 'Open the folder in the file manager, press Ctrl+L, copy the address and paste it here.',
   'Pasta da dissertação': 'Dissertation folder',
   'No Explorador de Arquivos, clique na pasta com o botão direito, escolha “Copiar como caminho” e cole aqui.': 'In File Explorer, right-click the folder, choose “Copy as path” and paste it here.',
   'A pasta não está mais no lugar': 'The folder is no longer in its place',
@@ -3290,6 +3295,8 @@ export const EN: Record<string, string> = {
   'Depois da leitura, em segundo plano: relê cinco páginas da imagem de cada livro com o Tesseract e compara com o texto do PDF. A Biblioteca mostra os que têm um texto ruim. Nada muda nos arquivos.': 'After the reading, in the background: it reads five pages of each book again from the picture, with Tesseract, and compares them with the text of the PDF. The Library shows those with a bad text. Nothing changes in the files.',
   'Pasta dos idiomas do Tesseract (opcional)': 'Folder of Tesseract\'s languages (optional)',
   'Em branco, uso a que veio com ele': 'Left blank, I use the one that came with it',
+  'É um programa gratuito, que roda neste computador. Instale-o com os idiomas que usa e depois clique em Salvar.': 'It is a free program that runs on this computer. Install it with the languages you use and then click Save.',
+  'Instale os idiomas que usa e depois clique em Salvar.': 'Install the languages you use and then click Save.',
   'É um programa gratuito, que roda neste computador. Para instalá-lo com os idiomas pelo Scoop, rode no terminal:': 'It is a free program that runs on this computer. To install it with its languages through Scoop, run in the terminal:',
   'Sem o Scoop, use este, que traz só o inglês, e indique acima uma pasta com os outros idiomas:': 'Without Scoop, use this one, which only brings English, and give above a folder with the other languages:',
   'Para instalar os idiomas pelo Scoop, rode no terminal e depois clique em Salvar:': 'To install the languages through Scoop, run in the terminal and then click Save:',
@@ -3583,6 +3590,8 @@ export const EN: Record<string, string> = {
   'página já refeita continua na cópia, com o que você corrigiu nela.': 'page already redone stays in the copy, with what you corrected in it.',
   'páginas já refeitas continuam na cópia, com o que você corrigiu nelas.': 'pages already redone stay in the copy, with what you corrected in them.',
   'O leitor do Windows não está neste computador. Para refazer só algumas páginas, é preciso ele ou o modelo: sem um deles, não há quem diga se cada uma ficou melhor.': 'The reader of Windows is not on this computer. To redo only some pages, it or the model is needed: without one of them, there is nothing to tell whether each came out better.',
+  'Para refazer só algumas páginas, é preciso um modelo que leia imagens: sem ele, não há quem diga se cada uma ficou melhor.': 'To redo only some pages, a model that reads pictures is needed: without it, there is nothing to tell whether each came out better.',
+  'Só o Tesseract vai ler as páginas, e não há quem confira.': 'Only Tesseract will read the pages, and there is nothing to check them.',
   'O Tesseract lê as páginas, e o leitor do Windows confere.': 'Tesseract reads the pages, and the reader of Windows checks them.',
   'O Tesseract lê as páginas, e o modelo confere.': 'Tesseract reads the pages, and the model checks them.',
   'As imagens destas páginas são enviadas ao {0}, e cada página é um pedido pago.': 'The pictures of these pages are sent to {0}, and each page is a paid request.',

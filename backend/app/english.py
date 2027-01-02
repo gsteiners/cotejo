@@ -137,6 +137,7 @@ ENGLISH: Dict[str, str] = {
     "Estas páginas não existem neste PDF.": "These pages are not in this PDF.",
     "A página {} não é uma imagem: o texto dela não veio de um OCR.": "Page {} is not a picture: its text did not come from OCR.",
     "O texto refeito destas páginas ficou pior que o do PDF, e elas ficaram como estavam.": "The redone text of these pages came out worse than that of the PDF, and they stayed as they were.",
+    "Para refazer só algumas páginas é preciso um modelo que leia imagens: sem ele, não há quem diga se cada uma ficou melhor.": "To redo only some pages, a model that reads pictures is needed: without it, there is nothing to tell whether each came out better.",
     "Para refazer só algumas páginas é preciso o leitor do Windows ou um modelo que leia imagens: sem eles, não há quem diga se cada uma ficou melhor.": "To redo only some pages, the reader of Windows or a model that reads pictures is needed: without them, there is nothing to tell whether each came out better.",
     "Estas palavras não estão mais assim na página. Abra-a de novo.": "These words are no longer like this on the page. Open it again.",
     "O texto da cópia não aceita estas letras: {}": "The text of the copy does not take these letters: {}",
@@ -410,7 +411,7 @@ ENGLISH: Dict[str, str] = {
     "REFERÊNCIAS": "REFERENCES",
     "O documento passa de {} MB.": "The document is over {} MB.",
     "Passa de {} MB.": "It is over {} MB.",
-    "Não encontrei esta pasta. Copie o endereço dela no Explorador de Arquivos.": "I could not find this folder. Copy its address from File Explorer.",
+    "Não encontrei esta pasta. Confira o endereço dela.": "I could not find this folder. Check its address.",
     "Não há nenhum documento do Word (.docx) nesta pasta.": "There is no Word document (.docx) in this folder.",
     "Não consegui abrir. Se ele está aberto em outro programa, feche-o.": "I could not open it. If it is open in another program, close it.",
     "Não consegui abrir.": "I could not open it.",
@@ -563,7 +564,7 @@ ENGLISH: Dict[str, str] = {
     "O envio ao Zotero falhou: {}": "Sending to Zotero failed: {*}",
 
     # Obsidian; the last ones are written in the note
-    "Não encontrei a pasta das notas do Obsidian. Copie o endereço dela no Explorador de Arquivos.": "I could not find the folder of the Obsidian notes. Copy its address in File Explorer.",
+    "Não encontrei a pasta das notas do Obsidian. Confira o endereço dela.": "I could not find the folder of the Obsidian notes. Check its address.",
     "Esta pasta não está em um cofre do Obsidian. Escolha uma que esteja dentro do cofre.": "This folder is not in an Obsidian vault. Choose one that is inside the vault.",
     "Escolha nas Configurações a pasta das notas do Obsidian.": "Choose the folder of the Obsidian notes in the Settings.",
     "Não consegui ler a nota “{}”.": "I could not read the note “{}”.",

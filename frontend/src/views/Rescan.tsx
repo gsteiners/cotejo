@@ -159,6 +159,7 @@ export function AskRescan({ id, page, known, onClose }: { id: number; page?: num
 }
 
 function Choice({ id, o, page, known, onClose }: { id: number; o: RescanOffer; page?: number; known: Known; onClose: (asked: boolean) => void }) {
+  const linux = useShared().system === 'linux';
   const job = known.data?.works[id];
   const nameOf = (n: number) => pageLabel({ page_num: n, printed_page: o.printed[n] });
   const bad = o.bad.filter((n) => !o.done.includes(n));
@@ -210,8 +211,8 @@ function Choice({ id, o, page, known, onClose }: { id: number; o: RescanOffer; p
       </fieldset>
       <p>{tr`O programa lê de novo as imagens destas páginas e escreve o texto numa cópia do PDF, que ocupa cerca de ${mb(o.size)}. A página que sair pior fica com o texto antigo. O arquivo do Zotero não é tocado, e nada muda na obra.`}</p>
       {o.done.length > 0 && which !== 'whole' && <p>{times(o.done.length, tr`página já refeita continua na cópia, com o que você corrigiu nela.`, tr`páginas já refeitas continuam na cópia, com o que você corrigiu nelas.`)}</p>}
-      {alone ? <p className="text-bad">{tr`O leitor do Windows não está neste computador. Para refazer só algumas páginas, é preciso ele ou o modelo: sem um deles, não há quem diga se cada uma ficou melhor.`}</p>
-        : <p>{o.windows ? tr`O Tesseract lê as páginas, e o leitor do Windows confere.` : withModel ? tr`O Tesseract lê as páginas, e o modelo confere.` : tr`Só o Tesseract vai ler as páginas: o leitor do Windows não está neste computador, e não há quem confira.`}</p>}
+      {alone ? <p className="text-bad">{linux ? tr`Para refazer só algumas páginas, é preciso um modelo que leia imagens: sem ele, não há quem diga se cada uma ficou melhor.` : tr`O leitor do Windows não está neste computador. Para refazer só algumas páginas, é preciso ele ou o modelo: sem um deles, não há quem diga se cada uma ficou melhor.`}</p>
+        : <p>{o.windows ? tr`O Tesseract lê as páginas, e o leitor do Windows confere.` : withModel ? tr`O Tesseract lê as páginas, e o modelo confere.` : linux ? tr`Só o Tesseract vai ler as páginas, e não há quem confira.` : tr`Só o Tesseract vai ler as páginas: o leitor do Windows não está neste computador, e não há quem confira.`}</p>}
       {o.model ? (
         <label className="flex gap-2 items-start">
           <input type="checkbox" className="mt-1" checked={withModel} onChange={(e) => setWithModel(e.target.checked)} />

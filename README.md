@@ -18,21 +18,27 @@ The library in the picture is invented.
 
 This is a personal project, made for one piece of research and published as it is. Citations are extracted by rules, from footnotes, endnotes, author-date and numeric systems, and **they contain errors**: check them in the Reader before you cite.
 
-It has only been tested on Windows, with Zotero 10.
+It is used every day on Windows, with Zotero 10. On Linux it was only tried with an invented library: if something does not work there, please say so.
 
 ## Install and open
 
-You need [uv](https://docs.astral.sh/uv/), for Python, and [bun](https://bun.sh/), for the interface. Download the project and, in PowerShell, in its folder:
+You need [uv](https://docs.astral.sh/uv/), for Python, and [bun](https://bun.sh/), for the interface. Download the project and, in its folder, run in PowerShell, on Windows:
 
 ```powershell
 .\start.ps1
 ```
 
-The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. If Windows does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
+or in a terminal, on Linux:
 
-To open it with one click, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`.
+```bash
+bash start.sh
+```
 
-The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`.
+The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. On Windows, if it does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
+
+To open it with one click on Windows, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`.
+
+The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`, or `bash start.sh other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`. An older version refuses to open a library that a newer one has already opened, and leaves it as it is.
 
 ## Language
 
@@ -56,7 +62,7 @@ The works themselves can be in any language: no rule for finding citations depen
 Two screens depend on other programs by the author. Without them, the screens say that they were not found, and the rest works as usual:
 
 - **Tablet**, which sends works to a reader for Android: it needs [cotejo-android](https://github.com/gsteiners/cotejo-android) in a folder beside this one, with that name, and a Koofr account.
-- **MAXQDA**, which takes coded works to a MAXQDA project: the program that does it has not been published yet.
+- **MAXQDA**, which takes coded works to a MAXQDA project: the program that does it has not been published yet. There is no MAXQDA for Linux, and the screen does not appear there.
 
 ## Origin and credits
 

@@ -9,7 +9,7 @@ This file has what the code does not say by itself: boundaries, rules that hold 
 ## Commands
 
 ```powershell
-.\start.ps1                                          # 127.0.0.1:8000 on data\meu_acervo.db
+.\start.ps1                                          # 127.0.0.1:8000 on data\meu_acervo.db; ./start.sh on Linux
 cd backend; uv run python -m unittest                # all tests; they use a temporary folder and a fake Ollama
 cd backend; uv run python -m unittest tests.test_api
 cd backend; uv run python -m app.measure             # reads again the works the user checked and compares; exit 1 if one got worse
@@ -28,7 +28,7 @@ bash scripts/check.sh                                # all of these but `measure
 
 | Variable | For a copy | Without it |
 |---|---|---|
-| `COTEJO_DATA_DIR` | the copy (database, `pdfs/`, `backups/`) | the real `data/` |
+| `COTEJO_DATA_DIR` | the copy (database, `pdfs/`, `backups/`) | the real `data/`, or the folder of the system when `instalado` is beside `backend` (`system.data_folder`) |
 | `COTEJO_DB_PATH` | unset, or inside the copy; it overrides the database alone | the one in `COTEJO_DATA_DIR` |
 | `COTEJO_ZOTERO_URL` | an address where nothing listens, or a test server | the real Zotero, at port 23119 |
 | `COTEJO_KOOFR_URL` | the same | the user's Koofr, with the stored password |
@@ -37,7 +37,7 @@ bash scripts/check.sh                                # all of these but `measure
 | `COTEJO_OPENALEX_URL` | the same | OpenAlex, with the stored key if there is one, which spends the limit of the day |
 | `COTEJO_OBSIDIAN_DIR` | empty, or a folder of an invented vault | the vault of the settings |
 
-The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
+In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSIDIAN_DIR` to an invented vault, or the real one is used. The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
 
 - **Zotero** is the user's library. Read only: never write to `zotero.sqlite`, and never move, change or delete a file there, with the one exception below. The program changes only two things in it, on the user's action and by asking Zotero itself (`zotero_write.py`): highlights with their codes, and the reading notes made here. The notes the user made there are only shown.
 - **The one file of Zotero that is changed** is a linked PDF whose text was done again (`ocr/exchange.py`): one work at each click, never many at once, by a copy that `doubts.up_to_date` gave, with the original kept in `data/originais`. The same work may be exchanged again, as the user goes on correcting it: each time is a click of theirs, the copy is always written from the first original, and only that one is kept. Attachments inside Zotero (`storage:`) are refused, as it synchronises them itself. Nothing else may write there, and widening this is the user's decision.
@@ -46,6 +46,12 @@ The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says 
 - **The chapters** of the dissertation are read where they are, in a folder of the user: never write there. A chapter given to review is not kept, only its findings.
 - **Tesseract** and its languages are installed by the user: the program downloads nothing, and says how in the settings.
 - Delete a file of a work only through `db.resolve_upload`, which accepts nothing outside `data/pdfs`: the others belong to Zotero.
+
+### Windows and Linux (`system.py`)
+
+- What depends on the system asks `system.WINDOWS`, and the screen `system` of `useShared()`: no instruction may teach the other one. Each has its own whole text, and not pieces put together. The tests of one must pass in the other, which the CI runs: to try Windows there, change `system.WINDOWS` and not `sys.platform`.
+- Without the fonts of Windows, `pdf._digit_models` has only the three of PyMuPDF, and it is enough: over 39 scanned books, 7,463 calls of notes were found with them and 7,464 without.
+- `db.init_db` refuses a library of a later version before it writes anything. Keep that first.
 
 ### Local-only guard (`security.py`)
 

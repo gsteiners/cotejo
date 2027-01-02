@@ -71,7 +71,7 @@ def choose(conn: sqlite3.Connection, **change: Any) -> None:
     if "folder" in change:
         folder = str(change["folder"]).strip().strip('"').strip()
         if folder and not Path(folder).is_dir():
-            raise ValueError("Não encontrei esta pasta. Copie o endereço dela no Explorador de Arquivos.")
+            raise ValueError("Não encontrei esta pasta. Confira o endereço dela.")
         if folder and not _files(Path(folder)):
             raise ValueError("Não há nenhum documento do Word (.docx) nesta pasta.")
         now = choices(conn)["folder"]

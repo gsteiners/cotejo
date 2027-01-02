@@ -25,7 +25,7 @@ const SAMPLES = 'cotejo.amostras';
 const FILTERS = { author_id: '', work_type: '', sort: 'added', held: false, starred: false };
 
 export function Library() {
-  const { authors, bundles, counts, focus, people, reading, refresh } = useShared();
+  const { authors, bundles, counts, focus, people, reading, refresh, system } = useShared();
   const { id, params } = useRoute();
   const [q, setQ] = useState(params.get('q') ?? '');
   const [place, setPlace] = useState(() => placeIn(params.get('onde')));
@@ -144,9 +144,13 @@ export function Library() {
         <p className="text-xs text-muted mt-1">{tr`Enviar várias obras de uma vez, e ver as que já estão lá.`}</p>
         {!!tablet.data?.asked && <a className="link text-xs block mt-1" href={href('biblioteca', 'tablet')}><b>{tablet.data.asked === 1 ? tr`1 correção feita no tablet` : tr`${tablet.data.asked} correções feitas no tablet`}</b> {tr`para aplicar`}</a>}
         <div className="mt-2"><TabletSync tablet={tablet} /></div>
-        <h2 className="font-semibold mt-6 mb-1">MAXQDA</h2>
-        <a className="link" href={href('biblioteca', 'maxqda')}>{tr`Levar as obras fechadas`}</a>
-        <p className="text-xs text-muted mt-1">{tr`Com códigos, memos, comentários e o que cada trecho cita.`}</p>
+        {system !== 'linux' && ( // there is no MAXQDA for it
+          <>
+            <h2 className="font-semibold mt-6 mb-1">MAXQDA</h2>
+            <a className="link" href={href('biblioteca', 'maxqda')}>{tr`Levar as obras fechadas`}</a>
+            <p className="text-xs text-muted mt-1">{tr`Com códigos, memos, comentários e o que cada trecho cita.`}</p>
+          </>
+        )}
       </aside>
 
       <section ref={list} className="p-4 overflow-y-auto" onKeyDown={stepResults} onScroll={(e) => { if (ready) seen.top = e.currentTarget.scrollTop; }}>

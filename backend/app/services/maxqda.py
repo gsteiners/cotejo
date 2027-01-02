@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
+from app import system
 from app.db import DATA_DIR, ROOT_DIR, db_session, insert_row
 from app.language import say
 from app.services import abnt, checking, codes, excerpts, maps
@@ -497,7 +498,7 @@ def _export(conn: sqlite3.Connection, export_id: int) -> Tuple[sqlite3.Row, Path
 def open_folder(export_id: int) -> None:
     with db_session() as conn:
         _, folder = _export(conn, export_id)
-    os.startfile(folder)
+    system.open_folder(folder)
 
 
 def projects(conn: sqlite3.Connection) -> List[Row]:
