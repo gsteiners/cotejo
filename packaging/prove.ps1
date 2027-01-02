@@ -106,6 +106,8 @@ $fake = "$env:TEMP\github"
 New-Item -ItemType Directory -Force $fake | Out-Null
 Copy-Item $Newer $fake
 robocopy "$app\python" "$env:TEMP\python" /E /XD site-packages /NFL /NDL /NJH /NJS /NP | Out-Null
+if ($LASTEXITCODE -ge 8) { throw "The Python of the fake GitHub was not copied" }
+$global:LASTEXITCODE = 0  # it gives 1 when it copies, and GitHub takes the last number of a program for that of the whole step
 $number = (Get-Item $Newer).BaseName -replace "^Cotejo-Setup-"
 $server = Start-Process "$env:TEMP\python\python.exe" -ArgumentList "-E -s `"$PSScriptRoot\github.py`" `"$fake`" $number 8099" -WindowStyle Hidden -PassThru
 for ($n = 0; $n -lt 50; $n++) { try { Invoke-RestMethod "$env:COTEJO_UPDATES_URL/repos/gsteiners/cotejo/releases/latest" | Out-Null; break } catch { Start-Sleep -Milliseconds 200 } }

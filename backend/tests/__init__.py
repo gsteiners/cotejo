@@ -14,7 +14,7 @@ import time
 if "app.db" in sys.modules:
     raise RuntimeError(f"`app.db` was imported before `tests`, and the tests would run on {sys.modules['app.db'].DB_PATH}: import `tests` first")
 
-FOLDER = tempfile.mkdtemp(prefix="cotejo_test_")
+FOLDER = os.path.realpath(tempfile.mkdtemp(prefix="cotejo_test_"))  # Windows may give it with a short name (`RUNNER~1`), and the program says whole ones
 os.environ["COTEJO_DATA_DIR"] = FOLDER
 
 

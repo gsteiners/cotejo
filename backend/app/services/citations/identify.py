@@ -113,7 +113,7 @@ def zotero_index(conn: sqlite3.Connection, keep: float = KEEP_SECONDS) -> Option
     global _zotero
     if not conn.execute("SELECT 1 FROM works WHERE zotero_key != '' LIMIT 1").fetchone():
         return None
-    if _zotero[1] is None or time.monotonic() - _zotero[0] > keep:
+    if _zotero[1] is None or time.monotonic() - _zotero[0] >= keep:  # with 0 it is always asked, also in the same tick of the clock
         try:
             library = zotero.open_library(get_settings(conn))
         except zotero.ZoteroError:

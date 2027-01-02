@@ -258,7 +258,8 @@ class TestIndexOfZotero(unittest.TestCase):
 
         conn = mock.Mock()
         before = library("Comedy on Stage")
-        with mock.patch.object(identify, "_zotero", (0, None, None)), mock.patch("app.services.llm_provider.get_settings", return_value={}), mock.patch("app.services.zotero.open_library", return_value=before) as opened:
+        # The clock does not move: in some versions of Python, that of Windows goes by 15 ms at a time.
+        with mock.patch.object(identify.time, "monotonic", lambda: 1.0), mock.patch.object(identify, "_zotero", (0, None, None)), mock.patch("app.services.llm_provider.get_settings", return_value={}), mock.patch("app.services.zotero.open_library", return_value=before) as opened:
             first = identify.zotero_index(conn, keep=0)
             self.assertIs(identify.zotero_index(conn, keep=0), first)
             opened.return_value = library("More Comedy")
