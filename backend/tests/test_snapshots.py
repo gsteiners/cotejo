@@ -122,6 +122,55 @@ class TestKeeping(SnapshotCase):
         self.assertEqual(self.sql("SELECT * FROM dissertation_snapshots"), [])
 
 
+class TestCurve(SnapshotCase):
+    """The sums of each snapshot, for the curve of all of them."""
+
+    SUMS = ("citations", "primary_citations", "bib_citations")
+
+    def cite(self):
+        self.chapter(3, "Os camarins", "Um (PRADO, 1998, p. 3).^1^", "Dois (PRADO, 1998; HALE, 1990).", notes=["Arquivo Nacional. Série Justiça, XM 541, 1861."])
+        self.write("4.docx", *REFERENCES)
+
+    def test_the_sums_of_each(self):
+        self.keep("Sem citações")
+        self.age(30)
+        self.cite()
+        self.keep("Com citações")
+        last, first = self.weekly()
+        self.assertEqual([first[k] for k in self.SUMS], [0, 0, 0])  # chapters that cite nothing were counted: it is not a gap
+        self.assertEqual([last[k] for k in self.SUMS], [4, 1, 3])
+        self.assertEqual(last["words"], sum(c["words"] for c in self.call()["chapters"]))
+        self.assertGreater(last["words"], first["words"])
+
+    def test_now_is_counted_as_a_snapshot_is(self):
+        self.cite()
+        self.keep()
+        kept = self.weekly()[0]
+        self.assertEqual(self.call("/snapshots/now"), {k: kept[k] for k in ("words", *self.SUMS)})
+        self.assertEqual(len(self.weekly()), 1)  # and nothing was kept because of it
+
+    def test_those_kept_before_the_curve(self):
+        """As the first version wrote them, with a mark in `cited`; and one without what is counted now."""
+        old = {
+            "chapters": [{"key": "1.docx", "name": "As estreias", "file": "1.docx", "words": 900, "noted": 40, "cited": "da39a3ee5e6b"}, {"key": "2.docx", "name": "Os ensaios", "file": "2.docx", "words": 100, "noted": 0, "cited": "0"}],
+            "people": [], "added": [], "term": [], "place": [],
+            "works": [{"author": "Ana Prado", "title": "Maestros do palco", "year": 1998, "work_id": None, "zotero_key": "", "counts": {"1.docx": 7, "2.docx": 1}}],
+            "sources": [{"name": "Arquivo Nacional", "counts": {"1.docx": 2}}],
+        }
+        self.keep()
+        self.sql("UPDATE dissertation_snapshots SET counts_json = ?", json.dumps(old))
+        self.assertEqual([self.weekly()[0][k] for k in ("words", *self.SUMS)], [1000, 10, 2, 8])
+        self.sql("UPDATE dissertation_snapshots SET counts_json = ?", json.dumps({k: v for k, v in old.items() if k != "sources"}))
+        self.assertEqual([self.weekly()[0][k] for k in ("words", *self.SUMS)], [1000, None, None, 8])
+
+    def test_there_is_no_now_when_it_would_lack_a_chapter(self):
+        self.keep()
+        (self.folder / "3.docx").write_bytes(b"nada")
+        self.assertIsNone(self.call("/snapshots/now"))
+        self.call(method="PUT", body={"off": ["1.docx", "2.docx", "3.docx"]})
+        self.assertIsNone(self.call("/snapshots/now"))
+
+
 class TestWeekly(SnapshotCase):
     def test_once_a_week_and_only_if_something_changed(self):
         self.assertEqual(len(self.weekly()), 1)  # the first is what the others are compared with

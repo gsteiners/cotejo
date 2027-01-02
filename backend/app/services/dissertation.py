@@ -8,6 +8,7 @@ of the people (`KEY` in `app_settings`). A file is read again only when it chang
   support.py what each chapter rests on
   words      the user's words and places (`vocabulary.py`) in each chapter
   through.py who is in the same paragraphs as one of these
+  score.py   in which sections each of all these is, from the first to the last
   snapshots.py  how much there was of each of these on a day, to compare
 
 The list of references may be in each chapter or in a file of its own: the entries of all the files are taken together.

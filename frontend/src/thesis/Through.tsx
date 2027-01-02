@@ -14,7 +14,7 @@ const FIRST = 8;
 const paragraphs = (n: number) => times(n, tr`parágrafo`, tr`parágrafos`);
 const inChapters = (n: number) => times(n, tr`capítulo`, tr`capítulos`);
 /** `Prado, Maestros do palco (1998)`: a title by itself may be of anybody. */
-const nameOf = (r: Bearer, most = 1000) => (r.kind === 'work' ? `${[surname(r.author.split(';')[0]), cut(r.name, most)].filter(Boolean).join(', ')} (${yearLabel(r.year)})` : r.name);
+export const nameOf = (r: Pick<Bearer, 'kind' | 'name' | 'author' | 'year'>, most = 1000) => (r.kind === 'work' ? `${[surname(r.author.split(';')[0]), cut(r.name, most)].filter(Boolean).join(', ')} (${yearLabel(r.year)})` : r.name);
 
 interface Asked { id: number; name: string; kind: VocabularyKind; chapter: string; notes: boolean; version: string; chapters: Chapter[] }
 

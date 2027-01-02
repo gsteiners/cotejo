@@ -496,15 +496,15 @@ def places(conn: sqlite3.Connection, key: str) -> List[Dict[str, Any]]:
     return [{**shown(s), "told": s.told, "apart": ""} for s in (people[key].said if key in people else ())] + [{**shown(a), "told": "", "apart": a.how} for a in apart.get(key, ())]
 
 
-def everywhere(conn: sqlite3.Connection, whole: Whole) -> List[Dict[str, Any]]:
+def everywhere(conn: sqlite3.Connection, whole: Whole, aside: bool = True) -> List[Dict[str, Any]]:
     """
-    Each person with all their `places`, in the text, in the notes and in the citations: chapter, paragraph, start and end. Without who the user said is not a
-    person, and with the names that they joined as one, also when the text has both.
+    Each person with all their `places`, in the text and, with `aside`, in the notes and in the citations: chapter, paragraph, start and end. Without who the user
+    said is not a person, and with the names that they joined as one, also when the text has both.
     """
     chosen = choices(conn)
     names, joined = _Names(conn, whole, chosen["added"]), People(conn)
     people = _find(whole, names)
-    apart, others = _apart(conn, whole, names, people)
+    apart, others = _apart(conn, whole, names, people) if aside else ({}, {})
     rows: Dict[str, Dict[str, Any]] = {}
     for key, p in {**people, **others}.items():
         if _said_of(key, p, chosen["hidden"]):

@@ -1,12 +1,13 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
+import * as d3 from 'd3';
 import { api } from '../api';
 import { IconButton } from '../icons';
 import { LOCALE, tr, trn } from '../lang';
-import { cut, times, useMap } from '../maps/shared';
+import { cut, LINE, MUTED, SURFACE, times, useMap, useWidth } from '../maps/shared';
 import { dayOf } from '../reader/Closing';
 import { href, useRoute } from '../route';
-import { Against, Before, Chapter, Dissertation, Snapshot } from '../types';
-import { ErrorNote, Fold, useAction } from '../ui';
+import { Against, Before, Chapter, DaySums, Dissertation, Snapshot } from '../types';
+import { ErrorNote, Fold, Loading, Tabs, useAction, useData } from '../ui';
 
 // The snapshots of the dissertation: keeping and naming them, and what the tables show when one is compared with. What is in one: services/snapshots.py.
 
@@ -17,6 +18,13 @@ const isMine = (s: Snapshot) => s.made_by === 'user';
 export function snapshotName(s: Snapshot, all: Snapshot[]) {
   const name = (x: Snapshot) => `${x.label || (isMine(x) ? tr`Guardado por você` : tr`Automático`)} · ${dayOf(x.at)}`;
   return all.some((x) => x.id !== s.id && name(x) === name(s)) ? `${name(s)}, ${s.at.slice(11, 16)}` : name(s);
+}
+
+/** The tables, compared with a snapshot: that which is open, or the first one when it cannot be compared, as the score. */
+function useCompareHref() {
+  const { id, params } = useRoute();
+  const now = id === 'inteira' ? Object.fromEntries(params) : {};
+  return (s: Snapshot) => href('dissertacao', 'inteira', { ...now, ver: now.ver === 'partitura' ? null : now.ver ?? null, com: s.id, s: null });
 }
 
 // --------------------------------------------------------------------------- keeping them
@@ -62,7 +70,7 @@ export function LeftSnapshots({ left, onChange }: { left: NonNullable<Dissertati
 }
 
 function OneSnapshot({ snapshot: s, all, onChange }: { snapshot: Snapshot; all: Snapshot[]; onChange: Changed }) {
-  const { id, params } = useRoute();
+  const compare = useCompareHref();
   const [naming, setNaming] = useState(false);
   const { busy, error, run } = useAction();
   const name = snapshotName(s, all);
@@ -83,7 +91,7 @@ function OneSnapshot({ snapshot: s, all, onChange }: { snapshot: Snapshot; all: 
         ) : (
           <>
             <span className="flex-1 min-w-48 break-words">{name}<span className="text-muted"> · {tr`${many(s.words)} palavras`}</span></span>
-            <a className="link" href={href('dissertacao', 'inteira', { ...(id === 'inteira' && Object.fromEntries(params)), com: s.id, s: null })}>{tr`Comparar`}</a>
+            <a className="link" href={compare(s)}>{tr`Comparar`}</a>
             <IconButton picture="pencil" name={tr`Dar nome a ${name}`} disabled={busy} onClick={() => setNaming(true)} />
             <IconButton picture="trash" name={tr`Apagar ${name}`} disabled={busy} onClick={() => confirm(tr`Apagar o retrato “${name}”? Ele não pode ser refeito. Os capítulos não são tocados.`) && run(async () => onChange(await api.deleteSnapshot(s.id)))} />
           </>
@@ -102,6 +110,7 @@ export function SnapshotList({ all, onChange }: { all: Snapshot[]; onChange: Cha
   const row = (s: Snapshot) => <OneSnapshot key={s.id} snapshot={s} all={all} onChange={onChange} />;
   return (
     <div className="mt-3 pt-3 border-t border-line">
+      {all.length > 0 && <Curve all={all} />}
       <h3 className="font-semibold mb-1">{tr`Guardados por você`}</h3>
       {mine.length ? <ul className="max-w-3xl">{mine.map(row)}</ul> : <p className="text-muted mb-2">{tr`Nenhum ainda. Guarde um antes de entregar uma versão, como a da qualificação.`}</p>}
       {own.length > 0 && (
@@ -116,6 +125,104 @@ export function SnapshotList({ all, onChange }: { all: Snapshot[]; onChange: Cha
         </Fold>
       )}
     </div>
+  );
+}
+
+// --------------------------------------------------------------------------- the curve of all of them
+
+interface Point { at: Date; name: string; sums: DaySums; /** The text of now has none. */ snapshot?: Snapshot }
+type Reading = 'palavras' | 'densidade' | 'lados';
+const decimal = (n: number) => n.toLocaleString(LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const READINGS: Record<Reading, string> = { palavras: tr`Palavras`, densidade: tr`Citações por mil palavras`, lados: tr`Fontes e bibliografia` };
+const SERIES: Record<Reading, { name: string; color: string; of: (s: DaySums) => number | null }[]> = {
+  palavras: [{ name: tr`Palavras`, color: 'var(--series-1)', of: (s) => s.words }],
+  densidade: [{ name: tr`Citações por mil palavras`, color: 'var(--series-1)', of: (s) => (s.citations == null || !s.words ? null : (1000 * s.citations) / s.words) }],
+  lados: [{ name: tr`Fontes primárias`, color: 'var(--series-2)', of: (s) => s.primary_citations }, { name: tr`Bibliografia`, color: 'var(--series-1)', of: (s) => s.bib_citations }],
+};
+/** What a point says, in words: the numbers it has, and of the two sides also the part that is of sources. */
+function saysOf(sums: DaySums, reading: Reading) {
+  if (reading === 'palavras') return [tr`${many(sums.words)} palavras`];
+  if (sums.citations == null) return [tr`as citações não foram contadas`];
+  if (reading === 'densidade') return [sums.words ? tr`${decimal((1000 * sums.citations) / sums.words)} citações por mil palavras` : tr`sem texto`, tr`${times(sums.citations)} em ${many(sums.words)} palavras`];
+  const part = sums.citations ? Math.round((100 * sums.primary_citations!) / sums.citations) : 0;
+  return [tr`${times(sums.primary_citations!)} de fontes primárias`, tr`${times(sums.bib_citations!)} da bibliografia`, ...(sums.citations ? [tr`${part}% são de fontes`] : [])];
+}
+
+const HEIGHT = 170, AT = { left: 52, right: 20, top: 14, bottom: 24 };
+const DAY = 24 * 60 * 60 * 1000;
+
+/** How the text grew: a point for each snapshot, by its day, and one for now. Each one of a snapshot leads to the comparison with it. */
+function Curve({ all }: { all: Snapshot[] }) {
+  const [reading, setReading] = useState<Reading>('palavras');
+  const [ref, width] = useWidth<HTMLDivElement>();
+  const [over, setOver] = useState<number | null>(null);
+  const compare = useCompareHref();
+  const now = useData(async () => ({ sums: await api.snapshotNow(), at: new Date() }), [all]);
+  const points = useMemo((): Point[] => [
+    ...[...all].reverse().map((s) => ({ at: new Date(s.at.replace(' ', 'T')), name: snapshotName(s, all), sums: s, snapshot: s })),
+    ...(now.data?.sums ? [{ at: now.data.at, name: tr`Agora`, sums: now.data.sums }] : []),
+  ], [all, now.data]);
+  if (!now.data && !now.error) return <Loading />;
+
+  const series = SERIES[reading];
+  const values = series.flatMap((s) => points.map((p) => s.of(p.sums))).filter((n) => n != null);
+  const [low, high] = [d3.min(values) ?? 0, d3.max(values) ?? 0];
+  const room = Math.max(high - low, high * 0.1, 1) * 0.2; // so that three words more are not a mountain
+  const y = d3.scaleLinear([Math.max(0, low - room), high + room], [HEIGHT - AT.bottom, AT.top]).nice(3);
+  const ticks = y.ticks(3);
+  const [from, to] = [points[0].at, points[points.length - 1].at];
+  const x = d3.scaleTime([from, to], [AT.left + 10, Math.max(AT.left + 11, width - AT.right)]);
+  const days = (to.getTime() - from.getTime()) / DAY;
+  const day = (d: Date) => d.toLocaleDateString(LOCALE, days > 330 ? { month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+  const dates = days < 3 ? [from] : x.ticks(Math.max(2, Math.min(6, Math.floor(width / 130))));
+  const path = d3.line<Point>().x((p) => x(p.at));
+  const said = over == null ? undefined : points[over];
+
+  const mark = (p: Point, color: string, cy: number) => {
+    const cx = x(p.at);
+    if (!p.snapshot) return <circle cx={cx} cy={cy} r={4.5} fill={SURFACE} stroke={color} strokeWidth={2} />;
+    return isMine(p.snapshot) ? <path d={`M${cx},${cy - 7}l7,7l-7,7l-7,-7Z`} fill={color} stroke="var(--color-strong)" strokeWidth={1.5} /> : <circle cx={cx} cy={cy} r={3} fill={color} stroke={SURFACE} strokeWidth={1} />;
+  };
+  return (
+    <section className="mb-4 max-w-3xl" aria-label={tr`A escrita ao longo do tempo`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h3 className="font-semibold">{tr`A escrita ao longo do tempo`}</h3>
+        <Tabs value={reading} options={READINGS} onChange={setReading} />
+      </div>
+      <div ref={ref} className="relative mt-1" style={{ height: HEIGHT }}>
+        {width > 0 && (values.length ? (
+          <svg width={width} height={HEIGHT} className="block" role="group" aria-label={tr`${READINGS[reading]}, em ${times(points.length, tr`ponto`, tr`pontos`)}`} fontSize="11" onMouseLeave={() => setOver(null)}>
+            {ticks.map((t) => <g key={t}><line x1={AT.left} x2={width - AT.right + 8} y1={y(t)} y2={y(t)} stroke={LINE} /><text x={AT.left - 8} y={y(t) + 4} textAnchor="end" fill={MUTED}>{t.toLocaleString(LOCALE)}</text></g>)}
+            {dates.map((d) => <text key={d.getTime()} x={x(d)} y={HEIGHT - 6} textAnchor={x(d) < AT.left + 30 ? 'start' : x(d) > width - 40 ? 'end' : 'middle'} fill={MUTED}>{day(d)}</text>)}
+            {series.map((s) => {
+              const line = path.defined((p) => s.of(p.sums) != null).y((p) => y(s.of(p.sums)!));
+              const kept = points.filter((p) => p.snapshot);
+              return <g key={s.name} fill="none" stroke={s.color} strokeWidth={2} strokeLinejoin="round"><path d={line(kept) ?? ''} />{kept.length < points.length && <path d={line(points.slice(-2)) ?? ''} strokeDasharray="4 4" />}</g>;
+            })}
+            {points.map((p, i) => {
+              const label = `${p.name}: ${saysOf(p.sums, reading).join(', ')}`;
+              const heights = series.flatMap((s) => { const n = s.of(p.sums); return n == null ? [] : [{ s, cy: y(n) }]; });
+              const inside = <>{over === i && <line x1={x(p.at)} x2={x(p.at)} y1={AT.top - 6} y2={HEIGHT - AT.bottom} stroke="var(--color-edge)" />}{heights.map(({ s, cy }) => <g key={s.name}><circle cx={x(p.at)} cy={cy} r={11} fill="transparent" />{mark(p, s.color, cy)}</g>)}</>;
+              const at = { onMouseEnter: () => setOver(i), onFocus: () => setOver(i), onBlur: () => setOver(null) };
+              if (!heights.length) return null;
+              return p.snapshot ? <a key={p.snapshot.id} href={compare(p.snapshot)} aria-label={tr`${label}. Comparar com ele`} {...at}>{inside}</a> : <g key="now" tabIndex={0} role="img" aria-label={label} {...at}>{inside}</g>;
+            })}
+          </svg>
+        ) : <p className="text-muted py-6">{tr`Estes retratos não contaram as citações.`}</p>)}
+        {said && values.length > 0 && (
+          <div className="absolute top-0 z-10 card bg-raised px-2 py-1 pointer-events-none w-max max-w-64" style={x(said.at) > width / 2 ? { right: width - x(said.at) + 14 } : { left: x(said.at) + 14 }}>
+            <strong className="font-medium break-words">{said.name}</strong>{saysOf(said.sums, reading).map((t) => <span key={t} className="block text-muted">{t}</span>)}
+          </div>
+        )}
+      </div>
+      <p className="text-muted flex flex-wrap gap-x-4 gap-y-1 mt-1">
+        {series.length > 1 && series.map((s) => <span key={s.name}><svg className="inline-block mr-1.5" width="14" height="8" aria-hidden><line x1="0" x2="14" y1="4" y2="4" stroke={s.color} strokeWidth="2.5" /></svg>{s.name}</span>)}
+        <span><svg className="inline-block mr-1" width="14" height="14" aria-hidden><path d="M7,1l6,6l-6,6l-6,-6Z" fill="currentColor" stroke="var(--color-strong)" strokeWidth="1.5" /></svg>{tr`guardado por você`}</span>
+        <span><svg className="inline-block mr-1" width="8" height="8" aria-hidden><circle cx="4" cy="4" r="3" fill="currentColor" /></svg>{tr`automático`}</span>
+        {now.data?.sums ? <span><svg className="inline-block mr-1" width="12" height="12" aria-hidden><circle cx="6" cy="6" r="4.5" fill="none" stroke="currentColor" strokeWidth="2" /></svg>{tr`agora`}</span> : <span>{tr`Falta o ponto de agora, porque um arquivo não pôde ser lido.`}</span>}
+        {ticks[0] > 0 && <span>{tr`A escala não começa em zero.`}</span>}
+      </p>
+    </section>
   );
 }
 

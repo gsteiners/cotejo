@@ -4,8 +4,8 @@ import type { MarkLink } from './reader/links';
 
 import type { PagesByQuality } from './types';
 import type {
-  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, GoalParagraph, GoalSaid, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, DaySums, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, GoalParagraph, GoalSaid, GroupBy, Highlight,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, Score, ScoreOf, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
 /** The server refused what was asked. */
@@ -328,6 +328,8 @@ export const api = {
   dissertationPeople: (against = 0) => call<People>(`/api/dissertation/people?${query({ against })}`),
   /** The snapshots there are, after the program keeps that of the week, if it is time. */
   snapshots: () => call<Snapshot[]>('/api/dissertation/snapshots/weekly', 'POST'),
+  /** The same sums for the text of now; null when a file cannot be read. */
+  snapshotNow: () => call<DaySums | null>('/api/dissertation/snapshots/now'),
   keepSnapshot: (label: string) => call<Snapshot[]>('/api/dissertation/snapshots', 'POST', { label }),
   renameSnapshot: (id: number, label: string) => call<Snapshot[]>(`/api/dissertation/snapshots/${id}`, 'PUT', { label }),
   bringSnapshots: (folder: string, on: boolean) => call<Dissertation>('/api/dissertation/snapshots/bring', 'POST', { folder, on }),
@@ -347,6 +349,8 @@ export const api = {
   dissertationWordPlaces: (id: number, chapter: string, notes: boolean) => call<{ chapter: string; places: ChapterPlace[] }[]>(`/api/dissertation/words/${id}?${query({ chapter, notes: String(notes) })}`),
   dissertationThrough: (id: number, chapter: string, notes: boolean) => call<Through>(`/api/dissertation/words/${id}/through?${query({ chapter, notes: String(notes) })}`),
   dissertationSharedParagraphs: (id: number, by: string, chapter: string, notes: boolean) => call<SharedParagraph[]>(`/api/dissertation/words/${id}/through/paragraphs?${query({ by, chapter, notes: String(notes) })}`),
+  dissertationScore: (of: ScoreOf, notes: boolean) => call<Score>(`/api/dissertation/score?${query({ of, notes: String(notes) })}`),
+  dissertationScorePlaces: (of: ScoreOf, key: string, section: string, notes: boolean) => call<ChapterPlace[]>(`/api/dissertation/score/places?${query({ of, key, section, notes: String(notes) })}`),
   dissertationSupport: () => call<Support>('/api/dissertation/support'),
   dissertationBalance: () => call<Balance>('/api/dissertation/support/balance'),
   dissertationSources: (chapter: string, whole = false) => call<SourceSides>(`/api/dissertation/support/sources?${query({ chapter, whole: whole ? 'true' : '' })}`),

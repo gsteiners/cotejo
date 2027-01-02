@@ -5,6 +5,7 @@ Only numbers are kept, with the names of what was counted, and never the text no
   count   what is kept: the words of each chapter and, in each, how many times the people, the terms, the places, the works and the sources are
   weekly  the one that the program makes by itself: once a week, if the counts changed
   beside  the counts of now with those of a snapshot, for the tables
+  totals  the sums of a snapshot, for the curve of all of them
 
 Of the people, what counts is the text: who is only in the notes and citations (`cited`, in `people.table`) is not kept, and was there 0 times.
 
@@ -65,6 +66,30 @@ def count(conn: sqlite3.Connection, whole: Whole) -> Row:
     }
 
 
+def totals(counts: Row) -> Row:
+    """
+    The sums of a day: the words without the notes, and the citations, of sources (`primary_citations`) and of works (`bib_citations`). Each citation is in one
+    row of `works` or of `sources`, so the two add up to them all; `cited`, in the chapters, is a mark of what they cite, and not a number. What a snapshot did
+    not count is None, and not 0. A document that is in Zotero counts as a work only while Zotero is open, so a few may go from one side to the other.
+    """
+    def cited(rows: Optional[Sequence[Row]]) -> Optional[int]:
+        return None if rows is None else sum(n for r in rows for n in r["counts"].values())
+
+    primary, bib = cited(counts.get("sources")), cited(counts.get("works"))
+    return {"words": sum(c["words"] for c in counts["chapters"]), "citations": None if primary is None or bib is None else primary + bib, "primary_citations": primary, "bib_citations": bib}
+
+
+def now(conn: sqlite3.Connection) -> Optional[Row]:
+    """The same sums of the text of now. None when they would not be of all of it, as with a file that cannot be read."""
+    whole, files = read(conn)
+    if not whole.chapters or any(f["error"] for f in files):
+        return None
+    rows = support.cited(conn, whole)[0]
+    return totals({
+        "chapters": [{"words": c.words} for c in whole.chapters], "sources": [r for r in rows if r["place"] == "source"], "works": [r for r in rows if r["place"] != "source"],
+    })
+
+
 def _folder(folder: str) -> str:
     """One way of writing for each folder: Windows takes `C:\\Tese` and `c:\\tese\\` for the same."""
     return os.path.normcase(os.path.normpath(folder)) if folder else ""
@@ -92,11 +117,9 @@ def _one(conn: sqlite3.Connection, snapshot_id: int) -> sqlite3.Row:
 
 
 def listed(conn: sqlite3.Connection) -> List[Row]:
-    """Those of the folder of now, the newest first."""
-    return [dict(r) for r in conn.execute(
-        """SELECT id, at, made_by, label, (SELECT COALESCE(SUM(json_extract(value, '$.words')), 0) FROM json_each(counts_json, '$.chapters')) AS words
-           FROM dissertation_snapshots WHERE folder = ? ORDER BY at DESC, id DESC""", (_here(conn),)
-    )]
+    """Those of the folder of now, the newest first, each with its `totals`."""
+    rows = conn.execute("SELECT id, at, made_by, label, counts_json FROM dissertation_snapshots WHERE folder = ? ORDER BY at DESC, id DESC", (_here(conn),))
+    return [{**{k: r[k] for k in ("id", "at", "made_by", "label")}, **totals(json.loads(r["counts_json"]))} for r in rows]
 
 
 def keep(conn: sqlite3.Connection, label: str = "") -> List[Row]:

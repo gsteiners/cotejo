@@ -1,4 +1,4 @@
-"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py, snapshots.py and goals.py."""
+"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py, score.py, snapshots.py and goals.py."""
 
 import sqlite3
 from typing import Any, Callable, Dict, List, Literal, Optional
@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Coded
-from app.services import dissertation, docx, goals, maps, people, snapshots, support, through
+from app.services import dissertation, docx, goals, maps, people, score, snapshots, support, through
 
 router = APIRouter(prefix="/api/dissertation", tags=["dissertation"])
 
@@ -128,6 +128,23 @@ def through_whom(entry_id: int, chapter: str = "", notes: bool = False) -> Dict[
 def through_one(entry_id: int, by: str, chapter: str = "", notes: bool = False) -> List[Dict[str, Any]]:
     """`by` is the `key` of one of those in the table."""
     return _answer(lambda conn: through.paragraphs(conn, entry_id, by, chapter, notes))
+
+
+@router.get("/score")
+def by_section(of: score.Of = "person", notes: bool = False) -> Dict[str, Any]:
+    """`notes` also counts the people, terms and places of the notes; those of the sources and works always count."""
+    return _answer(lambda conn: score.table(conn, of, notes))
+
+
+@router.get("/score/places")
+def in_section(of: score.Of, key: str, section: str = "", notes: bool = False) -> List[Dict[str, Any]]:
+    return _answer(lambda conn: score.places(conn, of, key, section, notes))
+
+
+@router.get("/snapshots/now")
+def sums_of_now() -> Optional[Dict[str, Any]]:
+    """What a snapshot kept now would have in the curve, or nothing when a file cannot be read."""
+    return _answer(snapshots.now)
 
 
 @router.post("/snapshots/weekly")

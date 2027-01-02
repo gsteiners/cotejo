@@ -5,18 +5,19 @@ import { CloseButton } from '../icons';
 import { LOCALE, tr } from '../lang';
 import { Cell, Heat, useChosen } from '../maps/Heat';
 import { BLUE, cut, ExportCsv, inkOn, ORANGE, times, useEscape, useMap, useShade, WithPanel } from '../maps/shared';
-import { href } from '../route';
 import { useShared } from '../App';
 import { Dissertation, NamedPerson, People as Named, PersonPlace, Snapshot, Told, VocabularyKind } from '../types';
-import { Empty, ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
+import { ErrorNote, Loading, Tabs, useAction, useData } from '../ui';
 import { ByChapter, many, OfDissertation, shortChapter } from './Folder';
 import { byMovement, CompareWith, fromTo, movement, SinceChapters, SinceNote, thenIn, useAgainst } from './Snapshots';
 import { GoalStart, MakeGoal } from './Goals';
+import { Score } from './Score';
+import { listHref, StartList } from './StartList';
 import { Through } from './Through';
 
-const VIEWS = { '': tr`Pessoas`, termos: tr`Termos`, lugares: tr`Lugares` };
+const VIEWS = { '': tr`Pessoas`, termos: tr`Termos`, lugares: tr`Lugares`, partitura: tr`Partitura` };
 
-/** All the chapters at once: who is named in each, and the user's words and places. */
+/** All the chapters at once: who is named in each, the user's words and places, and all of them by section. A snapshot has no sections, so the score is compared with none. */
 export function WholeDissertation() {
   const { params, change } = useMap();
   const view = (params.get('ver') ?? '') in VIEWS ? ((params.get('ver') ?? '') as keyof typeof VIEWS) : '';
@@ -24,8 +25,8 @@ export function WholeDissertation() {
     <OfDissertation>
       {(d, snapshots) => (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 mb-3"><Tabs value={view} options={VIEWS} onChange={(v) => change({ ver: v || null, s: null })} /><CompareWith all={snapshots} /></div>
-          {view ? <Words key={view} version={d.version} kind={view === 'lugares' ? 'place' : 'term'} snapshots={snapshots} /> : <People version={d.version} snapshots={snapshots} />}
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 mb-3"><Tabs value={view} options={VIEWS} onChange={(v) => change({ ver: v || null, s: null })} />{view !== 'partitura' && <CompareWith all={snapshots} />}</div>
+          {view === 'partitura' ? <Score version={d.version} /> : view ? <Words key={view} version={d.version} kind={view === 'lugares' ? 'place' : 'term'} snapshots={snapshots} /> : <People version={d.version} snapshots={snapshots} />}
         </>
       )}
     </OfDissertation>
@@ -238,7 +239,6 @@ function Words({ version, kind, snapshots }: { version: Dissertation['version'];
   const relative = params.get('medida') === 'taxa';
   const { against, moved } = useAgainst(snapshots);
   const { data, error, reload } = useData(() => api.dissertationWords(kind, notes, against), [version, kind, notes, against]);
-  const start = useAction();
   useEscape(() => (at.cell || at.row || at.column != null) && at.choose(null));
 
   const table = useMemo(() => {
@@ -272,14 +272,7 @@ function Words({ version, kind, snapshots }: { version: Dissertation['version'];
     };
   }, [data, relative, moved]);
   if (!data || !table) return <Loading error={error} />;
-  const list = href('mapas', 'vocabulario', { tipo: kind === 'place' ? 'lugar' : null });
-  if (!data.rows.length) {
-    return <Empty title={kind === 'place' ? tr`Nenhum lugar na lista` : tr`Nenhum termo na lista`}>
-      <p>{tr`A lista é a mesma de Mapas, em`} <a className="link" href={list}>{tr`Vocabulário e lugares`}</a>.</p>
-      <p className="mt-4"><button className="btn btn-primary" disabled={start.busy} onClick={() => start.run(async () => { await api.startVocabulary(kind); await reload(); })}>{tr`Começar com uma lista sugerida`}</button></p>
-      <ErrorNote>{start.error}</ErrorNote>
-    </Empty>;
-  }
+  if (!data.rows.length) return <StartList kind={kind} onStarted={reload} />;
   const { since } = table;
   const row = data.rows.find((r) => String(r.id) === (at.cell?.row ?? at.row));
   const column = data.chapters.find((c) => c.key === (at.cell?.column ?? at.column));
@@ -293,7 +286,7 @@ function Words({ version, kind, snapshots }: { version: Dissertation['version'];
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 mb-3">
         <Tabs value={relative ? 'taxa' : ''} options={MEASURES} onChange={(medida) => change({ medida: medida || null })} />
         <label className="flex items-center gap-1.5 text-xs text-muted"><input type="checkbox" checked={notes} onChange={(e) => change({ notas: e.target.checked ? 1 : null, s: null })} />{tr`Contar também nas notas`}</label>
-        <a className="link text-xs" href={list}>{tr`Mudar a lista`}</a>
+        <a className="link text-xs" href={listHref(kind)}>{tr`Mudar a lista`}</a>
       </div>
       {since && <SinceNote against={since} all={snapshots} chapters={data.chapters} uncounted={data.rows.some((r) => r.before === null) && tr`“–” é do que entrou na lista depois do retrato, e não foi contado nele.`} />}
       <WithPanel panel={row ? <WordPlaces key={`${row.id}|${column?.key ?? ''}`} id={row.id} name={row.name} kind={kind} chapter={column?.key ?? ''} then={column ? thenIn(row, column.key, since) : row.before?.total} notes={notes} data={data} version={version} /> : column ? (

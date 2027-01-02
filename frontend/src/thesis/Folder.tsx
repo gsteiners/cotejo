@@ -11,7 +11,7 @@ export const many = (n: number) => n.toLocaleString(LOCALE);
 export const percent = (n: number, of: number) => (!of ? '–' : n && n / of < 0.005 ? '<1%' : `${Math.round((100 * n) / of)}%`);
 export const named = (w: SupportWork, most = 1000) => cut(w.title || w.author, most) + (w.place !== 'source' && w.year ? ` (${w.year})` : '');
 /** `Capítulo 1. As origens` is `Capítulo 1` where there is little room. */
-export const shortChapter = (c: Chapter) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.name)?.[0] ?? c.name, 22);
+export const shortChapter = (c: Pick<Chapter, 'name'>) => cut(/^cap[íi]tulo\s+\w+/i.exec(c.name)?.[0] ?? c.name, 22);
 
 /**
  * The chapters in the user's folder, for the screens that read them all. They are read again when the user comes back from Word, and each time the
@@ -115,19 +115,19 @@ function Folder({ data, onChange, snapshots, onSnapshots }: { data: Dissertation
 }
 
 /** Some text of a chapter, with what was found in it. There is no way to open Word at a place, so the section says where it is. With `to`, it opens in the Reader the page that it cites. */
-export function InChapter({ place, to, children }: { place: ChapterPlace; to?: string; children?: ReactNode }) {
+export function InChapter({ place, to, children, action }: { place: ChapterPlace; to?: string; children?: ReactNode; /** A button for this passage. */ action?: ReactNode }) {
   const { link, passage } = useOpening();
   return (
     <article className="border-t border-line py-2.5">
       <p className={to ? `quote -mx-1.5 px-1.5 rounded ${OPENS}` : 'quote'} {...(to && passage)}>{place.before}<mark className="bg-[#ffd400] text-black rounded-sm">{place.hit}</mark>{place.after}</p>
       {to && <p className="text-xs mt-1"><a ref={link} className="link" href={to}>{tr`Ver no Leitor a página citada`}</a></p>}
-      {(place.section || place.note > 0 || children) && <p className="text-xs text-muted mt-1">{[place.note > 0 && tr`Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}{children}</p>}
+      {(place.section || place.note > 0 || children || action) && <div className="flex items-start gap-2 mt-1"><p className="flex-1 min-w-0 text-xs text-muted">{[place.note > 0 && tr`Nota ${place.note}`, place.section].filter(Boolean).join(' · ')}{children}</p>{action}</div>}
     </article>
   );
 }
 
 /** Places by chapter, with the first ones of each. */
-export function ByChapter<T extends ChapterPlace>({ places, chapters, to, note }: { places: T[]; chapters: Chapter[]; to?: (p: T) => string | undefined; note?: (p: T, at: number) => ReactNode }) {
+export function ByChapter<T extends ChapterPlace>({ places, chapters, to, note, action }: { places: T[]; chapters: Pick<Chapter, 'key' | 'name'>[]; to?: (p: T) => string | undefined; note?: (p: T, at: number) => ReactNode; action?: (p: T, at: number) => ReactNode }) {
   const [shown, setShown] = useState(30);
   let last = '';
   return (
@@ -135,7 +135,7 @@ export function ByChapter<T extends ChapterPlace>({ places, chapters, to, note }
       {places.slice(0, shown).map((p, i) => {
         const head = p.chapter !== last && chapters.find((c) => c.key === p.chapter)?.name;
         last = p.chapter;
-        return <div key={i}>{head && <h3 className="font-semibold mt-4 mb-1">{head}</h3>}<InChapter place={p} to={to?.(p)}>{note?.(p, i)}</InChapter></div>;
+        return <div key={i}>{head && <h3 className="font-semibold mt-4 mb-1">{head}</h3>}<InChapter place={p} to={to?.(p)} action={action?.(p, i)}>{note?.(p, i)}</InChapter></div>;
       })}
       {places.length > shown && <button className="btn w-full" onClick={() => setShown(shown + 50)}>{tr`Mostrar mais (${places.length - shown})`}</button>}
     </>

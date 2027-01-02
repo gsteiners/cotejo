@@ -1687,7 +1687,9 @@ export interface NamedPerson {
 /** `cited` are the authors who are only in notes and citations: with no count, no first time and no introduction. */
 export interface People { chapters: Chapter[]; people: NamedPerson[]; cited: NamedPerson[]; added: string[]; far: number; against?: Against }
 /** How much there was of each thing on a day: see services/snapshots.py. */
-export interface Snapshot { id: number; at: string; made_by: 'user' | 'program'; label: string; words: number }
+export interface Snapshot extends DaySums { id: number; at: string; made_by: 'user' | 'program'; label: string }
+/** The sums of a day. Null is what nobody counted then. `citations` are those of sources and those of works. */
+export interface DaySums { words: number; citations: number | null; primary_citations: number | null; bib_citations: number | null }
 /** What a snapshot had of a row: by the chapters of now, and in all those of then. */
 export interface Before { counts: Record<string, number>; total: number }
 export interface Against {
@@ -1711,6 +1713,12 @@ export interface ChapterWords {
   rows: { id: number; name: string; variants: string[]; counts: Record<string, number>; before?: Before | null; sought?: string[] }[];
   against?: Against;
 }
+export type ScoreOf = 'person' | 'term' | 'place' | 'source' | 'work';
+export interface ScoreSection { key: string; name: string; words: number }
+/** `counts` are the sections where it is, in the order of reading, and `first` its place among all by where they first appear. */
+export interface ScoreRow { key: string; name: string; author: string; year: number; detail: string; total: number; chapters: number; first: number; counts: { section: string; count: number }[] }
+/** The sections of each chapter, and in which of them each one is: see services/score.py. `nameless` are the citations of sources that are in no row. */
+export interface Score { chapters: { key: string; name: string; sections: ScoreSection[] }[]; rows: ScoreRow[]; nameless: number }
 /** Somebody, a work or a source in the same paragraphs as a word: how many they share, in `counts` by chapter and in `shared`, and in how many they are, with it or not. */
 export interface Bearer {
   key: string;
