@@ -79,7 +79,7 @@ class TestNewerDatabase(unittest.TestCase):
 class TestZoteroOfLinux(unittest.TestCase):
     def setUp(self):
         self.home = inside()
-        for change in (mock.patch.object(Path, "home", lambda: self.home), mock.patch.object(system, "WINDOWS", False)):
+        for change in (mock.patch.object(Path, "home", lambda: self.home), mock.patch.object(system, "WINDOWS", False), mock.patch.dict("os.environ", {"COTEJO_ZOTERO_DIR": ""})):
             change.start()
             self.addCleanup(change.stop)
 

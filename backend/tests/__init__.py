@@ -30,6 +30,7 @@ def _clean_up() -> None:
 atexit.register(_clean_up)  # before anything of `app` is imported: what is registered first runs last, when its other processes have ended
 os.environ.pop("COTEJO_DB_PATH", None)
 os.environ["COTEJO_ZOTERO_URL"] = "http://127.0.0.1:9"  # nothing listens there: the Zotero open on this computer is the user's
+os.environ["COTEJO_ZOTERO_DIR"] = os.path.join(FOLDER, "no-zotero")  # nor is it read: it is not there
 os.environ.pop("COTEJO_OBSIDIAN_DIR", None)
 os.environ["COTEJO_DEEPL_URL"] = "http://127.0.0.1:9"
 os.environ["COTEJO_AI_URL"] = "http://127.0.0.1:9"

@@ -64,8 +64,13 @@ def _preferences() -> Dict[str, str]:
 
 
 def folders(settings: Dict[str, str]) -> Folders:
-    """The folders in the settings or, when those are empty, in Zotero's own preferences."""
-    data, attachments = settings["zotero_dir"], settings["zotero_attachments"]
+    """
+    The folders in the settings or, when those are empty, in Zotero's own preferences. `COTEJO_ZOTERO_DIR` is a folder in the place of these: with one that
+    is not there, a library that is only to try things never reads the Zotero of this computer, whose codes would come to it as soon as it opens.
+    """
+    data, attachments = settings["zotero_dir"] or os.environ.get("COTEJO_ZOTERO_DIR", ""), settings["zotero_attachments"]
+    if os.environ.get("COTEJO_ZOTERO_DIR"):
+        return Folders(Path(data), Path(attachments) if attachments else None)
     if not data or not attachments:
         prefs = _preferences()
         data = data or prefs.get("dataDir", "") or str(Path.home() / "Zotero")

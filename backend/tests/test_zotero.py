@@ -580,9 +580,14 @@ class TestPieces(unittest.TestCase):
         (profile / "prefs.js").write_text(
             'user_pref("extensions.zotero.dataDir", "D:\\\\bib\\\\_zotero");\nuser_pref("extensions.zotero.baseAttachmentPath", "D:\\\\bib\\\\anexos");\n', "utf-8"
         )
-        with mock.patch.dict("os.environ", {"APPDATA": str(ROOT)}), mock.patch.object(zotero.system, "WINDOWS", True):
+        with mock.patch.dict("os.environ", {"APPDATA": str(ROOT), "COTEJO_ZOTERO_DIR": ""}), mock.patch.object(zotero.system, "WINDOWS", True):
             self.assertEqual(zotero.folders({"zotero_dir": "", "zotero_attachments": ""}), (Path("D:\\bib\\_zotero"), Path("D:\\bib\\anexos")))
             self.assertEqual(zotero.folders({"zotero_dir": "C:\\z", "zotero_attachments": ""}).data, Path("C:\\z"))
+
+    def test_another_folder_in_the_place_of_the_zotero_of_this_computer(self):
+        with mock.patch.dict("os.environ", {"COTEJO_ZOTERO_DIR": "/nowhere"}), mock.patch.object(zotero, "_preferences", lambda: self.fail("it was read")):
+            self.assertEqual(zotero.folders({"zotero_dir": "", "zotero_attachments": ""}), (Path("/nowhere"), None))
+            self.assertEqual(zotero.folders({"zotero_dir": "/chosen", "zotero_attachments": ""}).data, Path("/chosen"))
 
     def test_the_copy_is_taken_again_when_zotero_starts_a_new_wal(self):
         source = db.DATA_DIR / "busy.sqlite"

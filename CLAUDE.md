@@ -20,6 +20,7 @@ bash scripts/check.sh                                # all of these but `measure
 uv run --no-project python packaging/folder.py build/Cotejo    # the folder that the packages carry, for the system where it runs, with its own Python; needs `bun run build` before
 ```
 
+- `scripts/demo/make.py <new folder>` makes an invented library about the theatre, which isolates itself and is always the same: start the program over its `data` with the variables below to try things without a copy of the user's. Its PDFs are read by the engine and nothing is put in by hand, so a change in the engine changes the counts of `tests/test_demo.py`: look at what changed before writing them again. What it makes does not go to git. Everything in it is invented, and the names were looked up: do the same with a new one.
 - The backend serves `frontend/dist`, so frontend changes appear only after `bun run build`. `start.ps1` builds only when `dist` is missing, and does not reload Python changes: the header warns when the Python files are newer than the server (`outdated`, in `/api/bootstrap`). For HMR, `bun run dev` (port 5173, proxies `/api` to :8000).
 - Start the server with `python -m uvicorn`: the `uvicorn` launcher in the venv breaks when the project folder moves.
 - `app.measure` opens the database in `data/`, which updates it, and its first run writes the baseline (`data/gabarito.json`): use a copy. `--aceitar` replaces the baseline, which is the user's decision.
@@ -33,6 +34,7 @@ uv run --no-project python packaging/folder.py build/Cotejo    # the folder that
 | `COTEJO_DATA_DIR` | the copy (database, `pdfs/`, `backups/`) | the real `data/`, or the folder of the system when `instalado` is beside `backend` (`system.data_folder`) |
 | `COTEJO_DB_PATH` | unset, or inside the copy; it overrides the database alone | the one in `COTEJO_DATA_DIR` |
 | `COTEJO_ZOTERO_URL` | an address where nothing listens, or a test server | the real Zotero, at port 23119 |
+| `COTEJO_ZOTERO_DIR` | a folder that is not there, unless the copy needs the works and files of Zotero | the folder that Zotero's preferences say, which is only read: but its codes come to the library as soon as *Códigos* opens. The folder in the settings wins over it |
 | `COTEJO_KOOFR_URL` | the same | the user's Koofr, with the stored password |
 | `COTEJO_DEEPL_URL` | the same | DeepL, which spends the user's characters |
 | `COTEJO_AI_URL` | the same, one for the three | Claude, Gemini and ChatGPT, with the stored keys, which spend the user's money |

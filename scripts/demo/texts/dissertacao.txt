@@ -1,0 +1,49 @@
+@ 1 A casa
+!aviso
+# 1 A casa
+Esta dissertação compara dois teatros que nunca souberam um do outro: o Teatro do Largo, em São Paulo, e o Theatre Royal, em Ellerford. Entre 1860 e 1890, os dois abriram cinco noites por semana, e nos dois houve quem passasse a noite inteira sem ver a peça. É dessas pessoas que trato.
+## 1.1 Um lugar de trabalho
+O teatro foi estudado como texto, como edifício e como divertimento. Só tarde foi estudado como oficina. Ana Serrado (@@serrado:~) abriu esse caminho no Brasil, ao mostrar que “o maestro regia a orquestra, e o relógio regia o maestro” (@serrado:=). Edith Larkmoor (@@larkmoor:~) fez o mesmo para a Inglaterra, a partir das contas.
+A proposta de Serrado tem um limite. Ela olha para quem assinava contrato, e no Largo a maioria não assinava. Bento Louzeiro (@@louzeiro:~) procurou os outros nas oficinas do bairro e os encontrou nas listas de multas, que são também listas de presença.
+Gilda Restelo (@@restelo:~) levou a pergunta para dentro da caixa do ponto. “Descansar era um verbo que o regulamento não conhecia” (@restelo:=), escreve ela sobre o Largo. A frase serve de ponto de partida para este capítulo, porque o regulamento do Theatre Royal também não o conhecia.^[Theatre Royal Papers, box 3, Ellerford Record Office.]
+## 1.2 Quem trabalhava
+Em 1872, o Largo tinha 61 pessoas na folha, e o Royal, 48.^[Arquivo do Teatro do Largo, Livros de contas, cx. 14; Theatre Royal Papers, box 9, Ellerford Record Office.] Em nenhuma das duas casas os atores eram maioria. Carpinteiros, costureiras, copistas, músicos, porteiros e homens do gás somavam dois terços dos nomes.
+Os salários variavam mais entre ofícios do que entre cidades. O ponto do Largo, Joaquim Tavares, ganhava pouco mais de um terço do que ganhava o primeiro violino. O do Royal, Henry Cobbold, recebeu dezoito xelins por semana durante treze anos.^[Theatre Royal Papers, box 7, Ellerford Record Office.] Para Quillmoor (@@quillmoor:~), ele era pago para ser esquecido.
+{2}Amélia Rosa, costureira do Largo, deixou um contrato e quatro cartas. No contrato, a casa lhe fornece linha e luz. Nas cartas, ela pede as duas.^[Arquivo do Teatro do Largo, Contratos, cx. 3.] Nora Fenwright (@@fenwright:~) chamou a conta do figurino de diário, e as contas de Amélia são isso.
+## 1.3 O regulamento
+O regulamento do Largo é de 1867, e o do Royal, do ano anterior. Os dois começam pela hora de chegar. Nenhum diz a hora de sair. Iara Moscoso observou que “a multa ensinava mais depressa do que o ensaio” (@moscoso:=), e a comparação das listas mostra que ensinava a mesma coisa nos dois lugares: a pontualidade dos outros.
+{1-1}Falta explicar por que o regulamento do Largo fala de velas e o do Royal não.
+{2}A diferença está na luz. O Royal já tinha gás e pagava por hora, e o Largo ainda comprava velas e pagava por dúzia. Robert Oxenby (@@oxenby:~) contou como o gás mudou os horários ingleses. No Largo, a vela permitia ensaiar até mais tarde, pois já estava paga.
+!referencias
+@ 2 A noite
+!aviso
+# 2 A noite
+Este capítulo acompanha uma noite de espetáculo, da abertura da porta ao momento em que alguém apaga a última vela. Ele começa do lado de fora, com o público, e termina debaixo do palco.
+## 2.1 À porta
+“A estreia começava na fila da bilheteria” (@campanario:=). Elisa Campanário escreveu a frase pensando no público, mas ela vale para quem trabalhava: o bilheteiro era o primeiro a saber se haveria salário. Hugo Pintassilgo (@@pintassilgo:~) mostrou que a porta guardou mais papéis do que o palco.
+No Largo, os trabalhadores podiam vender as duas entradas que recebiam por mês. Em Ellerford, a prática era proibida e comum.^[*Ellerford Courier*, 9 June 1867.] Dos dois lados, a galeria pagava pouco e exigia muito. “The gallery was the only critic who was paid to be heard” (@pellowe:=1), lembra Judith Pellowe.
+Os jornais paulistas descreviam a plateia antes de descrever a peça.^[*Gazeta da Ribalta*, São Paulo, 7 maio 1872, p. 2.] Quem lesse só a *Gazeta* saberia que chapéus foram vistos e não saberia que o cenário caiu no segundo ato. O *Espectador do Largo* contou a queda e errou o nome do carpinteiro.^[*O Espectador do Largo*, São Paulo, 12 jun. 1873, p. 3.]
+## 2.2 Debaixo do palco
+O ponto entrava antes do público e saía depois. Segundo Restelo, ele “é a memória que a plateia não deve ouvir” (Restelo, 2020). A definição descreve bem Joaquim Tavares, que anotava à margem do livro as falas que tinha salvado e o preço do chá.
+Cobbold fazia o mesmo em Ellerford, sem o chá. A lista dele tem 1.140 falas (QUILLMOOR, @@quillmoor:~). As cruzes ao lado de algumas continuam sem explicação, e é bom que se diga isso em vez de inventar uma.
+Otávio Brejaúva contou que o primeiro violino não cumprimentava o ponto (Brejaúva, 1911, p. 54 apud Serrado, @@serrado:~). Edwin Marlpit, que conheceu velhos músicos, ouviu o contrário (Marlpit, 1961, p. 15 apud Louzeiro, @@louzeiro:~). A hierarquia da casa cabia nesse gesto. Desmond Stannick (@@stannick:~) a tomou por boemia, o que é uma forma de não olhar para os salários.
+## 2.3 Atrás da tela
+“Every sky was painted twice, once for the gaslight and once for the ledger” (@garrowby:99). Thomas Garrowby se referia aos pintores, que cobravam por metro. Nos dois teatros, a tela velha voltava à oficina e era raspada, e quem raspava não era quem assinava.
+A luz decidia o trabalho de todos. Com o gás, o homem das torneiras passou a ter mais poder do que o contrarregra (@oxenby:~). Silas Orme, do Royal, atrasou nove vezes o começo da noite e ganhou um par de luvas.^[Theatre Royal Papers, box 9, Ellerford Record Office.] No Largo, as velas eram contadas no fim, e a diferença saía do bolso de alguém.
+{2}“O camarim guardou o que a direção mandou jogar fora” (@vidigueira:=). As cartas de Amélia Rosa só existem porque uma camareira as pôs em uma caixa de chapéu. O que se sabe desta noite depende dessa caixa, e do acaso que a salvou (Feital, 1989, p. 40).
+!referencias
+@ 3 A estrada
+!aviso
+# 3 A estrada
+No verão, as duas casas fechavam, e as companhias partiam. A viagem foi contada muitas vezes como aventura. Aqui ela é lida pelas listas de bagagem, pelos recibos de pensão e pelas cartas de quem ficou.
+## 3.1 O que se leva
+“A company on the road owned nothing that could not be folded” (@marlpit:=). Edwin Marlpit fez dessa imagem uma teoria: a companhia em viagem seria mais livre, por ter menos. Fábio Mourisco (@@mourisco:~) respondeu, meio século depois, que “a companhia em viagem era uma casa sem paredes” (@mourisco:=), e que sem paredes também se passa frio.
+A bagagem do Royal cabia em onze baús, e a do Largo, em dezesseis.^[Wardrobe Accounts, box 2, Ellerford Record Office; Arquivo do Teatro do Largo, Livros de contas, cx. 17.] Os baús iam um dia antes, com os carpinteiros, que dormiam sobre eles. Os recibos de pensão começam sempre um dia depois.
+## 3.2 Quem fica
+O ponto não viajava. Joaquim Tavares passou os verões copiando papéis para a temporada seguinte, e recebia por página. Henry Cobbold trabalhou em uma papelaria.^[Henry Cobbold to Martha Pell, 19 July 1871, Theatre Royal Papers, box 7, Ellerford Record Office.] Nem um nem outro aparece nas listas de verão, e por isso se disse que descansavam (@marlpit:~).
+O descanso, nas duas casas, foi uma palavra da direção. Ela o anunciava aos jornais quando fechava as portas.^[*Gazeta da Ribalta*, São Paulo, 19 maio 1872, p. 2.] Para quem ficava, o verão era a pior parte do ano, e as cartas o dizem sem rodeios. Larkmoor (@@larkmoor:~) encontrou o mesmo nas semanas escuras de Ellerford.
+## 3.3 A volta
+As companhias voltavam menores do que tinham saído. Cada cidade cobrava o seu preço, e cada pensão ficava com alguém. Louzeiro (@@louzeiro:~) leu nessas perdas a força do mercado. Prefiro ler nelas uma escolha: quem encontrava um trabalho com hora para acabar não voltava para um que não a tinha.
+{2}É o que sugere o caso de dois carpinteiros do Largo, que em 1874 ficaram em uma marcenaria do interior. A direção escreveu que os esperava na segunda-feira. Eles responderam que na marcenaria a segunda-feira também era dia de trabalho, mas acabava às cinco.^[Arquivo do Teatro do Largo, Correspondência, cx. 5.]
+{2}Quem acende a luz decide quando a noite começa. Esta dissertação procurou mostrar quem decidia quando ela acabava, e a resposta, nos dois teatros, foi a mesma: ninguém. O trabalho terminava quando terminava, e o descanso ficou sem nome até que alguém fosse embora.
+!referencias
