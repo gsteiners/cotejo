@@ -8,6 +8,8 @@ import { Originals } from '../views/Exchange';
 import { Dialog, ErrorNote, Fold, Loading, useAction, useData } from '../ui';
 import { AiModels, TRANSLATES, keysOf, nameOf, servicesOf } from './AiModels';
 
+const HOME_PAGE = 'https://github.com/gsteiners/cotejo';
+
 /** How it calls the languages. */
 const TESSERACT: Record<string, string> = { por: 'PT', eng: 'EN', spa: 'ES', fra: 'FR', deu: 'DE', ita: 'IT' };
 
@@ -224,6 +226,15 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
                   <p className="text-muted text-xs">{tr`Aqui ficam o acervo, com os destaques, os códigos e as correções, os PDFs importados sem o Zotero e as cópias de segurança. Para guardar uma cópia de tudo, encerre o Cotejo e copie a pasta inteira.`}</p>
                   <ErrorNote>{folder.error}</ErrorNote>
                   <button type="button" className="btn" disabled={folder.busy} onClick={() => folder.run(api.showDataFolder)}>{tr`Abrir a pasta dos dados`}</button>
+                </div>
+              </Fold>
+            )}
+            {program && (
+              <Fold id="config.sobre" title={tr`Sobre o Cotejo`} says={tr`Versão ${program.version}`}>
+                <div className="space-y-3">
+                  <p>{tr`O Cotejo não procura versões novas sozinho. Veja na página delas se há uma mais nova que a ${program.version}. O acervo fica onde está quando você o atualiza.`}</p>
+                  <p><a className="link" href={`${HOME_PAGE}/releases`} target="_blank" rel="noreferrer">{tr`Versões`}</a> · <a className="link" href={HOME_PAGE} target="_blank" rel="noreferrer">{tr`Código-fonte`}</a> · <a className="link" href={`${HOME_PAGE}/issues`} target="_blank" rel="noreferrer">{tr`Relatar um problema`}</a></p>
+                  <p className="text-muted text-xs">{tr`Programa livre, com a licença AGPL-3.0, sem nenhuma garantia. As licenças das bibliotecas que ele usa vão na pasta LICENSES de cada pacote.`}</p>
                 </div>
               </Fold>
             )}

@@ -36,6 +36,7 @@ OTHERS = 20  # how many ports after it are tried
 OPENS_IN = 90  # seconds: the first time, in a slow computer, and with a database to bring up to date
 CLOSES_IN = 40
 LIMIT = 15
+OPEN_STILL = 3  # what `--encerrar` ends with when the program was left open: the installer then touches nothing. Another code is that of a Python that does not run
 SAFE = (OSError, sqlite3.Error, ImportError)
 
 log = logging.getLogger("cotejo")
@@ -319,7 +320,11 @@ def main(args: List[str]) -> int:
     try:
         choose_language()
         if "--encerrar" in args:
-            return 0 if end() else 1
+            try:
+                return 0 if end() else OPEN_STILL
+            except Problem as e:
+                system.tell(str(e))
+                return OPEN_STILL
         start()
         return 0
     except Problem as e:

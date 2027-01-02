@@ -2,6 +2,7 @@
 /.github/ @gsteiners
 /.claude/ @gsteiners
 /scripts/check.sh @gsteiners
+/packaging/ @gsteiners
 /REVIEW.md @gsteiners
 /backend/pyproject.toml @gsteiners
 /frontend/package.json @gsteiners

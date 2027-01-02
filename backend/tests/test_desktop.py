@@ -163,6 +163,13 @@ class TestEnd(unittest.TestCase):
             self.assertFalse(desktop.end())
         asked.assert_called_once_with(1, False)
 
+    def test_the_installer_knows_that_it_is_still_open(self):
+        with mock.patch.object(desktop, "choose_language"), mock.patch.object(system, "tell") as told:
+            for how, code in (({"return_value": True}, 0), ({"return_value": False}, desktop.OPEN_STILL), ({"side_effect": desktop.Problem("Não respondeu.")}, desktop.OPEN_STILL)):
+                with mock.patch.object(desktop, "end", **how):
+                    self.assertEqual(desktop.main(["--encerrar"]), code)
+        told.assert_called_once_with("Não respondeu.")
+
 
 class RealTest(unittest.TestCase):
     def setUp(self):

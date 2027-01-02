@@ -16,6 +16,7 @@ from app.db import DATA_DIR, DB_PATH
 from app.language import say
 from app.services import maxqda, tablet
 from app.services.ocr import exchange
+from app.version import VERSION
 
 router = APIRouter(prefix="/api/program", tags=["program"])
 
@@ -53,7 +54,7 @@ class Stop(BaseModel):
 
 @router.get("")
 def program() -> Dict[str, Any]:
-    return {"name": "Cotejo", "library": library(), "folder": str(DATA_DIR.resolve()), "closable": _end is not None, "lost_port": _lost}
+    return {"name": "Cotejo", "version": VERSION, "library": library(), "folder": str(DATA_DIR.resolve()), "closable": _end is not None, "lost_port": _lost}
 
 
 @router.post("/stop")

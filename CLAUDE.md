@@ -17,6 +17,7 @@ cd backend; uv run python -m app.measure             # reads again the works the
 cd frontend; bun install; bun run build              # tsc -b && vite build; there is no linter
 cd frontend; bun run lang                            # every text of the interface has its English, and none was left out of `tr`
 bash scripts/check.sh                                # all of these but `measure`, with the tests in many processes: what the CI runs
+uv run --no-project python packaging/folder.py build/Cotejo    # the folder that the installer of Windows takes, with its own Python; needs `bun run build` before
 ```
 
 - The backend serves `frontend/dist`, so frontend changes appear only after `bun run build`. `start.ps1` builds only when `dist` is missing, and does not reload Python changes: the header warns when the Python files are newer than the server (`outdated`, in `/api/bootstrap`). For HMR, `bun run dev` (port 5173, proxies `/api` to :8000).
@@ -63,6 +64,16 @@ In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSI
 - With port 8000 taken by another program, it opens at one of the next twenty, and what is kept outside (cards, notes, copied links) still has 8000: `program.home`, and `HOME` in `reader/links.ts`.
 - Closing asks each window whether it has something not saved, by the same `beforeunload` that the browser uses (`unsaved`, in `Quit.tsx`): what is written and waits for a save must answer it, or be kept in the browser until it is saved, as a reading note is.
 - That the program goes on without its page is said by `TabNotice` while it is open, and never by a `beforeunload` of its own: the browser shows only its own words there, and `unsaved` would take it for something to save.
+
+### The installer (`packaging/`)
+
+- The installed folder is this one with a Python beside it: `folder.py` makes it, from what git knows and the versions of `uv.lock`, and `cotejo.iss` packs it. The file `instalado` in it is what sends the library to the folder of the system.
+- Nothing in the installer may touch the library, not even to uninstall: it only says where it is. An update deletes the old `python`, `backend`, `frontend` and `LICENSES` whole, as Python would load a file left from before. It closes the program with `--encerrar`, and when that gives `desktop.OPEN_STILL` it changes nothing.
+- A computer that has other programs hides what is missing: the library of C++ that PyMuPDF asks for is not in a new Windows, and no test here or in GitHub sees it. `folder.add_runtime` brings it and looks for others. After adding or updating a library with compiled parts, try the installer in the Windows Sandbox too.
+- What is left out of the libraries (`LEFT_OUT`) is used by nobody here: after changing it, or the libraries, run `folder.py` with `--all-tests`.
+- `prove.ps1` installs, uses, updates and uninstalls, and is only for a computer that is thrown away (the Sandbox, or that of GitHub): never run it, nor the installer, in the user's. The app of Claude also shows its own copy of `%LOCALAPPDATA%`, where what it says of an installation is not true.
+- The files are not signed. Smart App Control, where it is on, blocks the installer and the compiled libraries as well, and has no exceptions.
+- The number of the version is that of `app/version.py`, and `tests/test_version.py` says where else it is. A tag `v…` makes `release.yml` leave a draft: publishing it, and pushing the tag, are the user's.
 
 ### Local-only guard (`security.py`)
 

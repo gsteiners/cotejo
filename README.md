@@ -22,6 +22,18 @@ It is used every day on Windows, with Zotero 10. On Linux it was only tried with
 
 ## Install and open
 
+### On Windows, with the installer
+
+Download `Cotejo-Setup-….exe` from the page of [versions](https://github.com/gsteiners/cotejo/releases) and open it. It is for Windows 10 or 11 of 64 bits, though it was only tried on 11, and needs no administrator password and nothing else installed. Cotejo then opens from the Start menu, in the browser.
+
+- **Windows will warn you**, as the installer is not signed. If a blue window says *Windows protected your PC*, choose *More info* and *Run anyway*. The page of each version has the SHA-256 of the file, and all of it is built by GitHub, in the open, from the code that is here.
+- **If Windows says that Smart App Control blocked it**, or that a policy did, Cotejo does not run on that computer as it is. That protection, which some computers with Windows 11 have on, blocks programs that are not signed and that it does not know, and [allows no exceptions](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003). It also blocked the libraries that Cotejo uses, so running it from the source should not help. It can be turned off in *Windows Security*, but it protects you from other programs too: weigh that before doing it only for Cotejo.
+- **Closing the tab does not close Cotejo.** Use the power button at the top right.
+- **To update**, install the new version over the old one. The program does not look for versions by itself: *Settings*, *About Cotejo*, says which one you have.
+- **Your library is in `%LOCALAPPDATA%\Cotejo`**, apart from the program. Updating and uninstalling never touch it. If you uninstall Cotejo and do not want the library any more, delete that folder.
+
+### From the source, on Windows or Linux
+
 You need [uv](https://docs.astral.sh/uv/), for Python, and [bun](https://bun.sh/), for the interface. Download the project and, in its folder, run in PowerShell, on Windows:
 
 ```powershell
@@ -36,7 +48,7 @@ bash start.sh
 
 The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. On Windows, if it does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-To open it with one click on Windows, and without a terminal, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`. A window flashes for a moment, and then Cotejo opens in the browser. Closing the tab does not close it: use the power button at the top right. If something goes wrong, `data\logs\cotejo.log` says what; it has nothing of what you read or wrote.
+To open it with one click on Windows, and without a terminal, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`. A window flashes for a moment, and then Cotejo opens in the browser. Closing the tab does not close it: use the power button at the top right. If something goes wrong, `data\logs\cotejo.log` says what; it has nothing of what you read or wrote. With the installer, it is in the folder of the library.
 
 The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`, or `bash start.sh other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`. An older version refuses to open a library that a newer one has already opened, and leaves it as it is.
 
@@ -59,7 +71,7 @@ The works themselves can be in any language: no rule for finding citations depen
 
 ## What does not work by itself
 
-Two screens depend on other programs by the author. Without them, the screens say that they were not found, and the rest works as usual:
+Two screens depend on other programs by the author, and work only when Cotejo runs from its source. Without them, the screens say that they were not found, and the rest works as usual:
 
 - **Tablet**, which sends works to a reader for Android: it needs [cotejo-android](https://github.com/gsteiners/cotejo-android) in a folder beside this one, with that name, and a Koofr account.
 - **MAXQDA**, which takes coded works to a MAXQDA project: the program that does it has not been published yet. There is no MAXQDA for Linux, and the screen does not appear there.
@@ -81,5 +93,7 @@ cd backend; uv run python -m unittest        # tests, in a temporary folder
 cd frontend; bun run lang                    # every text of the interface has its English
 cd frontend; bun run dev                     # interface on port 5173, with the server open on 8000
 ```
+
+A new version: change its number in `backend/app/version.py` and in the three files that `tests/test_version.py` names, and push a tag such as `v1.1.0`. GitHub tests it, builds the installer, tries it on a clean computer and leaves a draft among the releases, to be read and published by hand.
 
 How the code is organised is in [CLAUDE.md](CLAUDE.md).
