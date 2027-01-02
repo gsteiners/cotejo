@@ -54,6 +54,7 @@ const PICTURES = {
   map: <><circle cx="6" cy="7" r="2.5" /><circle cx="18" cy="5.5" r="2.5" /><circle cx="14" cy="18" r="3" /><path d="M8.5 6.7l7-.9M7.3 9.2l4.9 6.4M17.3 8l-2.5 7" /></>,
   book: <path d="M12 6c-2-1.5-5-2-9-2v14c4 0 7 .5 9 2 2-1.5 5-2 9-2V4c-4 0-7 .5-9 2zM12 6v14" />,
   settings: <><path d="M3.5 7h8M17.5 7h3M3.5 17h3M12.5 17h8" /><circle cx="14.5" cy="7" r="2.7" /><circle cx="9.5" cy="17" r="2.7" /></>,
+  power: <path d="M12 3v8.5M7 6.2a8 8 0 1 0 10 0" />,
   bring: <path d="M12 3v11.5M7 10l5 5 5-5M4 15.5V19a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3.5" />,
   all: <path d="M2.5 12.5l4.5 4.5 9-10M12 16l1.5 1.5L22 8" />,
   done: <><circle cx="12" cy="12" r="8.5" /><path d="M8 12.5l2.8 2.8L16 9.5" /></>,

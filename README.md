@@ -36,7 +36,7 @@ bash start.sh
 
 The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. On Windows, if it does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-To open it with one click on Windows, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`.
+To open it with one click on Windows, and without a terminal, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`. A window flashes for a moment, and then Cotejo opens in the browser. Closing the tab does not close it: use the power button at the top right. If something goes wrong, `data\logs\cotejo.log` says what; it has nothing of what you read or wrote.
 
 The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`, or `bash start.sh other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`. An older version refuses to open a library that a newer one has already opened, and leaves it as it is.
 

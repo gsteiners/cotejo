@@ -9,7 +9,21 @@ export const EN: Record<string, string> = {
   'Recolher': 'Close this part',
   'Recolher {0}': 'Close {0}',
 
+  // Quit.tsx
+  'Encerrar o Cotejo': 'Close Cotejo',
+  'Fechar esta aba não encerra o Cotejo: a leitura das obras, o OCR e o envio ao Zotero continuam. Para parar tudo, encerre-o aqui. O que faltar continua quando você o abrir de novo.': 'Closing this tab does not close Cotejo: the reading of the works, the OCR and the sending to Zotero go on. To stop everything, close it here. What is left goes on when you open it again.',
+  'Há um quadro ou um comentário aberto nesta janela com mudanças que ainda não foram salvas. Salve antes de encerrar.': 'A board or a comment is open in this window with changes that were not saved yet. Save them before closing.',
+  'Encerrando…': 'Closing…',
+  'Encerrar mesmo assim': 'Close all the same',
+  'Encerrar': 'Close',
+  'O Cotejo foi encerrado': 'Cotejo was closed',
+  'Você pode fechar esta aba. Para voltar, abra o Cotejo pelo atalho.': 'You can close this tab. To come back, open Cotejo by its shortcut.',
+
   // App.tsx
+  'Fechar a aba não o encerra': 'Closing the tab does not close it',
+  'O Cotejo foi encerrado em outra janela, e há mudanças aqui que não foram salvas. Abra-o pelo atalho e salve nesta janela, sem a fechar.': 'Cotejo was closed in another window, and there are changes here that were not saved. Open it by its shortcut and save in this window, without closing it.',
+  'Outro programa está usando o endereço do Cotejo neste computador (porta {0}), e hoje ele abriu em outro. Tudo funciona aqui, mas os links guardados nos seus quadros e notas só abrem quando aquele programa for fechado e o Cotejo, aberto de novo.': 'Another program is using the address of Cotejo in this computer (port {0}), and today it opened at another one. Everything works here, but the links kept in your boards and notes only open once that program is closed and Cotejo is opened again.',
+  'O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Encerre-o e abra-o de novo.': 'Cotejo was updated, but what is running is still the earlier version. Close it and open it again.',
   'Ajuda (tecla ?)': 'Help (? key)',
   'O que é cada ícone, e os atalhos do teclado': 'What each icon is, and the keyboard shortcuts',
   'Um PDF ou um arquivo BibTeX, sem passar pelo Zotero': 'A PDF or a BibTeX file, without going through Zotero',
@@ -429,6 +443,9 @@ export const EN: Record<string, string> = {
   '{0} (não instalado)': '{0} (not installed)',
   '(também lê imagens)': '(also reads images)',
   'Como aparece em “ollama list”': 'As it appears in “ollama list”',
+  'Pasta dos dados': 'Data folder',
+  'Aqui ficam o acervo, com os destaques, os códigos e as correções, os PDFs importados sem o Zotero e as cópias de segurança. Para guardar uma cópia de tudo, encerre o Cotejo e copie a pasta inteira.': 'Here are the library, with the highlights, the codes and the corrections, the PDFs imported without Zotero, and the backups. To keep a copy of everything, close Cotejo and copy the whole folder.',
+  'Abrir a pasta dos dados': 'Open the data folder',
   'Abrir o Ollama junto com o Cotejo': 'Open Ollama with Cotejo',
   'Sem janela, e só se ele ainda não estiver aberto. O que o Cotejo abre se fecha com ele.': 'With no window, and only if it is not open yet. The one Cotejo opens is closed with it.',
   'O Ollama não respondeu. Abra o Ollama para eu listar os modelos.': 'Ollama did not answer. Open Ollama to have the models listed.',

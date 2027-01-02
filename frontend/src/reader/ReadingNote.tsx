@@ -12,7 +12,7 @@ import { announce, useChanges } from '../sync';
 import { ReadingNotes, WorkDetail, zoteroLink } from '../types';
 import { ErrorNote, Loading, useAction } from '../ui';
 import { alike, begin, blank, blockAt, bring, hasMark, isInside, linkAt, pasted, read, schema, setBlock, setLink, write } from './noteSchema';
-import { MarkLink, linkIn, outward } from './links';
+import { HOME, MarkLink, linkIn, outward } from './links';
 
 /**
  * The notes of a work in Zotero, and the reading note, the only one that is written here: see `services/reading_notes.py`.
@@ -413,7 +413,7 @@ export function markIn(address: string): MarkLink | null {
   const highlight = there && new URLSearchParams(there[2]).get('annotation');
   if (highlight) return { highlight, file: there[1], page: 0 };
   const [page, asked] = address.split('?');
-  return page === `${location.origin}/${href('leitor')}` ? linkIn(new URLSearchParams(asked)) : null;
+  return page === `${HOME}/${href('leitor')}` ? linkIn(new URLSearchParams(asked)) : null;
 }
 const isMark = (address: string) => !!markIn(address);
 

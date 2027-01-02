@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.db import db_session
+from app.routes import program
 from app.services import boards, drawings, highlights, obsidian, reading_notes, zotero_write
 from app.services.llm_provider import get_settings
 
@@ -41,7 +42,7 @@ def write(work_id: int, req: Wanted, request: Request) -> Dict[str, Any]:
             zotero_write.start_sending()
         with db_session() as conn:
             # The same address whichever name the page was opened by, or each would write the note again.
-            origin = str(request.base_url).rstrip("/").replace("//localhost", "//127.0.0.1")
+            origin = program.home(str(request.base_url).rstrip("/").replace("//localhost", "//127.0.0.1"))
             return obsidian.write(conn, work_id, req.keys, note, origin, req.over)
     except (obsidian.ObsidianError, reading_notes.NoteError) as e:
         raise HTTPException(status_code=400, detail=str(e))

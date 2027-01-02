@@ -33,13 +33,14 @@ function Themes() {
 export type SettingsPart = 'translator' | 'text';
 
 export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: () => void }) {
-  const { refresh, system, watchReview } = useShared();
+  const { program, refresh, system, watchReview } = useShared();
   const linux = system === 'linux';
   const { data, error: loadError } = useData(api.settings, []);
   const { data: models } = useData(api.aiModels, []);
   const { data: quality } = useData(api.textQuality, []);
   const [provider, setProvider] = useState<string | null>(null);
   const { busy, error, run } = useAction();
+  const folder = useAction();
   const text = provider ?? data?.llm_provider ?? 'none';
   const [pictured, setPictured] = useState<string | null>(null);
   const pictures = pictured ?? data?.vision_provider ?? 'same';
@@ -216,6 +217,16 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
               </div>
             </Fold>
             <Originals onLeave={onClose} />
+            {program && (
+              <Fold id="config.dados" title={tr`Pasta dos dados`} says={program.folder.split(/[\\/]/).filter(Boolean).slice(-2).join(linux ? '/' : '\\')}>
+                <div className="space-y-3">
+                  <p className="text-xs break-all select-text">{program.folder}</p>
+                  <p className="text-muted text-xs">{tr`Aqui ficam o acervo, com os destaques, os códigos e as correções, os PDFs importados sem o Zotero e as cópias de segurança. Para guardar uma cópia de tudo, encerre o Cotejo e copie a pasta inteira.`}</p>
+                  <ErrorNote>{folder.error}</ErrorNote>
+                  <button type="button" className="btn" disabled={folder.busy} onClick={() => folder.run(api.showDataFolder)}>{tr`Abrir a pasta dos dados`}</button>
+                </div>
+              </Fold>
+            )}
           </>
         )}
         {data && (

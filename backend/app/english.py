@@ -239,6 +239,22 @@ ENGLISH: Dict[str, str] = {
     "Não achei no texto do livro um destes destaques.": "I could not find one of these highlights in the text of the book.",
     "Escreva o nome do código.": "Write the name of the code.",
     "Já existe um código com esse nome.": "There is already a code with that name.",
+    # the program itself: `desktop.py` and `routes/program.py`
+    "O Cotejo já está aberto, mas não responde. Espere um pouco e tente de novo. Se continuar assim, reinicie o computador.":
+        "Cotejo is already open, but does not answer. Wait a little and try again. If it goes on, restart the computer.",
+    "Um Cotejo de antes da última atualização ainda está aberto. Feche a janela em que ele roda e abra-o de novo.":
+        "A Cotejo from before the last update is still open. Close the window it runs in and open it again.",
+    "Outros programas ocupam as portas que o Cotejo usa, da {} à {}. Feche algum deles, ou reinicie o computador.":
+        "Other programs have the ports that Cotejo uses, from {} to {}. Close one of them, or restart the computer.",
+    "O Cotejo não conseguiu abrir. O registro diz o que houve: {}": "Cotejo could not open. The log says what happened: {}",
+    "O Cotejo não respondeu, e continua aberto.": "Cotejo did not answer, and is still open.",
+    "Encerrar mesmo assim?": "Close it all the same?",
+    "Um PDF está sendo trocado no Zotero. Se você encerrar agora, a troca será terminada ou desfeita quando o Cotejo abrir de novo.":
+        "A PDF is being exchanged in Zotero. If you close now, the exchange will be finished or undone when Cotejo opens again.",
+    "A exportação para o MAXQDA vai parar no meio, e será preciso fazê-la de novo.": "The export to MAXQDA will stop halfway, and will have to be done again.",
+    "O envio de livros ao tablet vai parar no meio, e será preciso pedi-lo de novo.": "Sending books to the tablet will stop halfway, and will have to be asked for again.",
+    "O Cotejo foi aberto em um terminal, e é lá que se encerra: aperte Ctrl+C.": "Cotejo was opened in a terminal, and is closed there: press Ctrl+C.",
+
     "Este código não existe mais. Recarregue a página.": "This code no longer exists. Reload the page.",
     "Um código não pode ficar dentro dele mesmo.": "A code cannot go inside itself.",
     "Já há {} códigos fixados. Solte um antes.": "There are already {} pinned codes. Unpin one first.",

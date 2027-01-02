@@ -9,7 +9,13 @@ import { href } from '../route';
 export interface MarkLink { highlight: string; citation?: string; file: string; page: number }
 const asked = (l: MarkLink): Record<string, string> => (l.citation ? { citacao: l.citation } : { destaque: l.highlight });
 
-export const markLink = (l: MarkLink) => `${location.origin}/${href('leitor', null, { ...asked(l), arquivo: l.file, p: l.page || null })}`;
+/**
+ * Where the program is for who keeps an address of it. It is nearly always this one: `desktop.py` only takes one of the next twenty ports when another program
+ * has its own, and an address with that one would not open on the next day.
+ */
+export const HOME = location.hostname === '127.0.0.1' && +location.port > 8000 && +location.port <= 8020 ? 'http://127.0.0.1:8000' : location.origin;
+
+export const markLink = (l: MarkLink) => `${HOME}/${href('leitor', null, { ...asked(l), arquivo: l.file, p: l.page || null })}`;
 
 /** Where the reader for Android is published, and the same highlight or citation there: `src/links.ts` of `cotejo-android`. What comes after the `#` is not sent to the site. */
 const ON_DEVICE = 'https://gsteiners.github.io/cotejo-android/';

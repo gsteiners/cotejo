@@ -1,3 +1,4 @@
+import { useShared } from '../App';
 import { Picture, PictureName } from '../icons';
 import { tr } from '../lang';
 import { Area } from '../route';
@@ -231,7 +232,7 @@ const LEGEND: { title: string; areas: Area[]; items: [PictureName, string][] }[]
   { title: tr`Biblioteca`, areas: ['biblioteca'], items: [['star', tr`Favoritar`], ['map', tr`Ver no mapa`], ['zotero', tr`Mostrar no Zotero`], ['obsidian', tr`Nota no Obsidian…`]] },
   { title: tr`Códigos`, areas: ['codigos'], items: [['undo', tr`Desfazer`], ['redo', tr`Refazer`], ['codesWindow', tr`Janela separada`], ['card', tr`Copiar como cartão`]] },
   { title: tr`Mapas e Dissertação`, areas: ['mapas', 'dissertacao'], items: [['window', tr`Janela separada`], ['join', tr`É a mesma pessoa…`], ['goal', tr`Criar meta`]] },
-  { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['close', tr`Fechar`]] },
+  { title: tr`Em todo o programa`, areas: ['biblioteca', 'leitor', 'codigos', 'mapas', 'dissertacao'], items: [['bring', tr`Importar`], ['settings', tr`Configurações`], ['power', tr`Encerrar o Cotejo`], ['close', tr`Fechar`]] },
 ];
 
 const Keys = ({ keys }: { keys: string }) => (
@@ -246,6 +247,7 @@ const Keys = ({ keys }: { keys: string }) => (
 
 /** What the pictures of this screen are, and the shortcuts of the program; those of the screen that is open come first. */
 export function HelpDialog({ area, onClose }: { area: Area; onClose: () => void }) {
+  const { program } = useShared();
   const here = SHORTCUTS.filter((g) => g.areas?.includes(area)).concat(SHORTCUTS.filter((g) => !g.areas));
   const others = SHORTCUTS.filter((g) => !here.includes(g));
   const list = (groups: typeof SHORTCUTS) => (
@@ -272,7 +274,7 @@ export function HelpDialog({ area, onClose }: { area: Area; onClose: () => void 
         <section key={g.title} className="pb-4">
           <h4 className="font-semibold mb-1.5">{g.title}</h4>
           <ul className="grid grid-cols-2 md:grid-cols-4 gap-x-4 gap-y-2 text-xs">
-            {g.items.map(([picture, name]) => <li key={picture} className="flex items-center gap-2"><Picture name={picture} />{name}</li>)}
+            {g.items.filter(([p]) => p !== 'power' || program?.closable).map(([picture, name]) => <li key={picture} className="flex items-center gap-2"><Picture name={picture} />{name}</li>)}
           </ul>
         </section>
       ))}

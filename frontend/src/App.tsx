@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from './api';
+import { Closed, QuitDialog, unsaved } from './components/Quit';
 import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog, SettingsPart } from './components/SettingsDialog';
@@ -11,7 +12,7 @@ import { Alone, keepSize, openInMain, openOutside, useWindowed } from './popout'
 import { Area, go, goInPlace, href, useRoute } from './route';
 import { announce, findReader, useChanges } from './sync';
 import { figuresChanged } from './reader/Captioned';
-import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Reading, Rescans } from './types';
+import type { AiProgress, Bootstrap, CodeTree, Collection, Outbox, Program, Reading, Rescans } from './types';
 import { Empty, Loading, useData } from './ui';
 import { BadPages } from './views/BadPages';
 import { CheckText } from './views/CheckText';
@@ -32,6 +33,8 @@ const FILTERED: Area[] = ['codigos', 'mapas', 'dissertacao'];
 
 interface Shared extends Bootstrap {
   refresh: () => Promise<void>;
+  /** Null while it is not known. */
+  program: Program | null;
   /** The collection the library is limited to, or null for all of it. A screen that shows works must follow it, or say why not: see `useCollection`. */
   focus: Collection | null;
   setFocus: (key: string) => void;
@@ -115,7 +118,9 @@ export default function App() {
   const focusKey = useFocusKey();
   const { data, error, reload } = useData(() => api.bootstrap(focusKey), [focusKey]);
   useEffect(() => { if (data) keepLanguage(data.language ?? 'pt'); }, [data]);
-  const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | null>(null);
+  const { data: program } = useData(api.program, []);
+  const [closed, setClosed] = useState<'' | 'yes' | 'unsaved'>('');
+  const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | 'quit' | null>(null);
   const [settingsAt, setSettingsAt] = useState<SettingsPart>();
 
   useEffect(() => {
@@ -173,7 +178,7 @@ export default function App() {
   const loadCodes = useCallback((state?: CodeTree) => { (state ? Promise.resolve(state) : api.codes()).then(setCodes, () => {}); }, []);
   const watchCodes = useCallback((state?: CodeTree) => { loadCodes(state); announce({ what: 'codes' }); }, [loadCodes]);
   useEffect(() => loadCodes(), [loadCodes]);
-  useChanges(({ what }) => { if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); else if (what === 'currents' || what === 'people' && !windowed) reload(); });
+  useChanges(({ what }) => { if (what === 'closed') setClosed(unsaved() ? 'unsaved' : 'yes'); else if (what === 'codes') loadCodes(); else if (what === 'outbox') loadOutbox(); else if (what === 'currents' || what === 'people' && !windowed) reload(); });
 
   const [exchanging, setExchanging] = useState<string[]>([]);
   const [exchanged, setExchanged] = useState(0);
@@ -198,6 +203,7 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [exchanging, reload, watchReading, watchReview, watchOutbox]);
 
+  if (closed === 'yes') return <Closed />;
   const inZotero = area === 'biblioteca' && id === 'zotero';
   if (!data) return <Loading error={error} />;
   // A collection that is no longer here limits nothing.
@@ -210,7 +216,7 @@ export default function App() {
   const inFocus = focus && data.in_focus?.key === focus.key ? data.in_focus : null;
   const { works, citations } = inFocus ?? data.counts;
   return (
-    <SharedContext.Provider value={{ ...data, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: (at) => { setSettingsAt(at); setDialog('settings'); } }}>
+    <SharedContext.Provider value={{ ...data, program, focus, setFocus, refresh: reload, reading, watchReading, review, watchReview, outbox, watchOutbox, codes, watchCodes, watchExchange, exchanged, openSettings: (at) => { setSettingsAt(at); setDialog('settings'); } }}>
       {windowed ? <AreaWindow key={windowed} area={windowed} outbox={outbox} onHelp={() => setDialog('help')} /> : <div className="h-screen flex flex-col">
         <header className="flex items-center gap-1 px-4 py-2 border-b border-line">
           <span className="title mr-4 flex items-center gap-2 !text-xl !font-bold"><img src="/icon-192.png" alt="" className="w-6 h-6 shrink-0" />Cotejo</span>
@@ -241,9 +247,12 @@ export default function App() {
           <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
           <IconButton picture="bring" name={tr`Importar`} hint={tr`Um PDF ou um arquivo BibTeX, sem passar pelo Zotero`} onClick={() => setDialog('import')} />
           <IconButton picture="settings" name={tr`Configurações`} onClick={() => setDialog('settings')} />
+          {program?.closable && <IconButton picture="power" name={tr`Encerrar o Cotejo`} hint={tr`Fechar a aba não o encerra`} onClick={() => setDialog('quit')} />}
           <HelpButton onClick={() => setDialog('help')} />
         </header>
-        {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
+        {closed && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`O Cotejo foi encerrado em outra janela, e há mudanças aqui que não foram salvas. Abra-o pelo atalho e salve nesta janela, sem a fechar.`}</p>}
+        {program?.lost_port && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`Outro programa está usando o endereço do Cotejo neste computador (porta ${program.lost_port}), e hoje ele abriu em outro. Tudo funciona aqui, mas os links guardados nos seus quadros e notas só abrem quando aquele programa for fechado e o Cotejo, aberto de novo.`}</p>}
+        {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{program?.closable ? tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Encerre-o e abra-o de novo.` : tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
         <main className="flex-1 min-h-0 overflow-y-auto">
           {inZotero ? <Zotero /> : !data.counts.works && area !== 'dissertacao' ? (
             <Empty title={tr`Seu acervo está vazio`}>
@@ -256,6 +265,7 @@ export default function App() {
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
       {dialog === 'settings' && <SettingsDialog at={settingsAt} onClose={() => { setDialog(null); setSettingsAt(undefined); }} />}
+      {dialog === 'quit' && <QuitDialog onClose={() => setDialog(null)} onQuit={() => setClosed('yes')} />}
       <Tips />
       {dialog === 'help' && <HelpDialog area={area} onClose={() => setDialog(null)} />}
     </SharedContext.Provider>

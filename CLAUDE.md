@@ -10,6 +10,7 @@ This file has what the code does not say by itself: boundaries, rules that hold 
 
 ```powershell
 .\start.ps1                                          # 127.0.0.1:8000 on data\meu_acervo.db; ./start.sh on Linux
+.\abrir.ps1                                          # what the shortcut runs: the same, with no terminal (`pythonw -m app.desktop`); it is closed on its screen
 cd backend; uv run python -m unittest                # all tests; they use a temporary folder and a fake Ollama
 cd backend; uv run python -m unittest tests.test_api
 cd backend; uv run python -m app.measure             # reads again the works the user checked and compares; exit 1 if one got worse
@@ -37,7 +38,7 @@ bash scripts/check.sh                                # all of these but `measure
 | `COTEJO_OPENALEX_URL` | the same | OpenAlex, with the stored key if there is one, which spends the limit of the day |
 | `COTEJO_OBSIDIAN_DIR` | empty, or a folder of an invented vault | the vault of the settings |
 
-In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSIDIAN_DIR` to an invented vault, or the real one is used. The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. To try a link to a highlight without opening the user's browser, set `BROWSER`.
+In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSIDIAN_DIR` to an invented vault, or the real one is used. The first two are read once, when `app.db` is imported. `COTEJO_TESSERACT` says where Tesseract is, or `none`, as in the tests. `COTEJO_PORT` is the port of `desktop.py`, 8000 without it: a copy opened by it takes another, far from that of the user. To try that, or a link to a highlight, without opening the user's browser, set `BROWSER`.
 
 - **Zotero** is the user's library. Read only: never write to `zotero.sqlite`, and never move, change or delete a file there, with the one exception below. The program changes only two things in it, on the user's action and by asking Zotero itself (`zotero_write.py`): highlights with their codes, and the reading notes made here. The notes the user made there are only shown.
 - **The one file of Zotero that is changed** is a linked PDF whose text was done again (`ocr/exchange.py`): one work at each click, never many at once, by a copy that `doubts.up_to_date` gave, with the original kept in `data/originais`. The same work may be exchanged again, as the user goes on correcting it: each time is a click of theirs, the copy is always written from the first original, and only that one is kept. Attachments inside Zotero (`storage:`) are refused, as it synchronises them itself. Nothing else may write there, and widening this is the user's decision.
@@ -52,6 +53,15 @@ In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSI
 - What depends on the system asks `system.WINDOWS`, and the screen `system` of `useShared()`: no instruction may teach the other one. Each has its own whole text, and not pieces put together. The tests of one must pass in the other, which the CI runs: to try Windows there, change `system.WINDOWS` and not `sys.platform`.
 - Without the fonts of Windows, `pdf._digit_models` has only the three of PyMuPDF, and it is enough: over 39 scanned books, 7,463 calls of notes were found with them and 7,464 without.
 - `db.init_db` refuses a library of a later version before it writes anything. Keep that first.
+
+### With no terminal (`desktop.py`)
+
+- Two programs must never have the same library, as both would send to Zotero. `desktop.py` holds the file `*.aberto` beside the database while its process lives, and asks who is at the port (`GET /api/program`, with `library`). Keep that route and that field: a later version asks an earlier one.
+- It takes the port before it opens the database, and closes only through the `lifespan`. What starts a process or a thread stops there, or the program stays open with nothing on the screen: after adding one, open and close it ten times and see what is left. Every process is started with `CREATE_NO_WINDOW`.
+- What would stop halfway, and not go on by itself when it opens again, goes in `program.doing`, which asks first.
+- The log never has passages, notes, keys or addresses: an error of a type that is not in `SAFE` goes without its words. Do not put them in a `log.…` either.
+- With port 8000 taken by another program, it opens at one of the next twenty, and what is kept outside (cards, notes, copied links) still has 8000: `program.home`, and `HOME` in `reader/links.ts`.
+- Closing asks each window whether it has something not saved, by the same `beforeunload` that the browser uses (`unsaved`, in `Quit.tsx`): what is written and waits for a save must answer it, or be kept in the browser until it is saved, as a reading note is.
 
 ### Local-only guard (`security.py`)
 

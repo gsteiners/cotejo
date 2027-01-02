@@ -650,6 +650,9 @@ export interface Bundle {
 /** A collection of Zotero; `works` counts those of the collections inside it too. */
 export interface Collection { key: string; name: string; level: number; works: number }
 
+/** The program itself. `closable`: it was opened with no terminal, and is closed from the screen. `lost_port` is the usual one, when another program has it. */
+export interface Program { folder: string; closable: boolean; lost_port: number | null }
+
 export interface Bootstrap {
   /** That of the program. A server from before there were two says nothing, and is in Portuguese. */
   language?: Language;

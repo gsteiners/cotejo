@@ -1,34 +1,28 @@
-# Opened by the desktop shortcut: starts the program and, once it answers,
-# opens it in the browser. If it is already running, only opens the browser.
+# Opened by the desktop shortcut: brings what the program needs up to date and opens it with no window of its own (backend\app\desktop.py), which
+# also shows the one that is already open. It is closed on its screen. With a terminal, to develop, there is start.ps1.
 # Text shown here has no accents: PowerShell 5.1 reads a file without BOM as ANSI.
-$Url = "http://127.0.0.1:8000/"
-$Host.UI.RawUI.WindowTitle = "Cotejo (close this window to stop / feche para encerrar)"
+$ErrorActionPreference = "Stop"
+$Backend = Join-Path $PSScriptRoot "backend"
+$Python = Join-Path $Backend ".venv\Scripts\pythonw.exe"
 
-$Answers = {
-    param($Url)
-    try {
-        (Invoke-WebRequest $Url -UseBasicParsing -TimeoutSec 2).Content -match "<title>Cotejo</title>"
-    } catch { $false }
-}
-
-if (& $Answers $Url) {
-    Start-Process $Url
-    exit
-}
-
-# The server keeps this window busy, so a job waits for it. The first run builds
-# the interface, which may take minutes.
-$null = Start-Job -ArgumentList $Url, $Answers.ToString() -ScriptBlock {
-    param($Url, $Answers)
-    $Check = [scriptblock]::Create($Answers)
-    $Until = (Get-Date).AddMinutes(10)
-    while ((Get-Date) -lt $Until) {
-        if (& $Check $Url) { Start-Process $Url; return }
-        Start-Sleep -Milliseconds 500
+try {
+    # Not with the program open, as what it is using cannot be changed.
+    $Port = if ($env:COTEJO_PORT) { [int]$env:COTEJO_PORT } else { 8000 }
+    $Open = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -eq $Port }
+    if (-not $Open) {
+        if (-not (Test-Path (Join-Path $PSScriptRoot "frontend\dist\index.html"))) {
+            Write-Host "Building the interface for the first time... / Montando a interface pela primeira vez..." -ForegroundColor Cyan
+            Push-Location (Join-Path $PSScriptRoot "frontend")
+            bun install
+            if ($LASTEXITCODE -eq 0) { bun run build }
+            if ($LASTEXITCODE -ne 0) { throw "bun: $LASTEXITCODE" }
+            Pop-Location
+        }
+        uv sync --quiet --project $Backend
+        if ($LASTEXITCODE -ne 0 -and -not (Test-Path $Python)) { throw "uv: $LASTEXITCODE" }
     }
+    Start-Process $Python -ArgumentList "-m", "app.desktop" -WorkingDirectory $Backend
+} catch {
+    # In a window of its own, as that of this file may be hidden.
+    $null = (New-Object -ComObject WScript.Shell).Popup("Cotejo did not open. Run start.ps1 to see why.`nO Cotejo nao abriu. Rode o start.ps1 para ver o motivo.`n`n$_", 0, "Cotejo", 16)
 }
-
-try { & (Join-Path $PSScriptRoot "start.ps1") } catch { Write-Host $_ -ForegroundColor Red }
-
-# Only reached when the server stopped by itself: keep the error on the screen.
-Read-Host "Cotejo stopped: Enter closes this window / O Cotejo parou: Enter fecha esta janela"

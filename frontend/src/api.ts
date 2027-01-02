@@ -5,7 +5,7 @@ import type { MarkLink } from './reader/links';
 import type { PagesByQuality } from './types';
 import type {
   AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, DaySums, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, LineMarkSaid, LinePassages, LineSaid, ThroughLine, GoalParagraph, GoalSaid, GroupBy, Highlight,
-  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, Score, ScoreOf, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
+  HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, Score, ScoreOf, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview, Program,
 } from './types';
 
 /** The server refused what was asked. */
@@ -55,6 +55,9 @@ async function stream(url: string, body: unknown, onEvent: (ev: StreamEvent) => 
 
 export const api = {
   bootstrap: (collection: string) => call<Bootstrap>(`/api/bootstrap?${query({ collection })}`),
+  program: () => call<Program>('/api/program'),
+  stopProgram: (force: boolean) => call<{ stopping: boolean; doing: string[] }>('/api/program/stop', 'POST', { force }),
+  showDataFolder: () => call<{ opened: boolean }>('/api/program/folder', 'POST'),
   works: (params: Record<string, string | number | boolean | null>) => call<{ items: Work[]; types: string[]; author_ids: number[]; also?: string[]; suggestion?: string; broader?: string }>(`/api/works?${query(params)}`),
   /** Every passage of a work that answers to the search of the library. */
   foundIn: (id: number, asked: { q: string; place: FoundPlace; wide: boolean }) => call<{ marks: FoundHit[]; pages: FoundHit[]; left_out: number }>(`/api/works/${id}/found?${query(asked)}`),

@@ -4,7 +4,7 @@ import { api } from '../api';
 import { EMBEDDED, MOST, allOf, gather } from '../cards/gather';
 import { CloseButton, IconButton, IconLink } from '../icons';
 import { tr } from '../lang';
-import { MarkLink, markLink, outward } from '../reader/links';
+import { HOME, MarkLink, markLink, outward } from '../reader/links';
 import { openAddress } from '../reader/ReadingNote';
 import type { Board as Listed, BoardFile, BoardJoined } from '../types';
 import { Dialog, ErrorNote, Loading, useAction } from '../ui';
@@ -244,7 +244,7 @@ function Board({ acts, follow, written, onReady, onClose }: Pick<BoardUse, 'foll
   };
   const goTo = (mark: MarkLink) => follow.current?.(markLink(mark));
   const toAddress = (address: string) => {
-    if (address.startsWith(`${location.origin}/#/leitor?`)) follow.current?.(address);
+    if (address.startsWith(`${HOME}/#/leitor?`)) follow.current?.(address);
     else if (/^(https?|zotero|obsidian|mailto):/i.test(address)) openAddress(address);
     else setNote(tr`Este link só abre no Obsidian.`);
   };

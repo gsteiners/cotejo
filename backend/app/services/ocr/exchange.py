@@ -532,10 +532,14 @@ def _launch(ids: Sequence[int]) -> None:
     _thread.start()
 
 
+def running() -> bool:
+    return _thread is not None and _thread.is_alive()
+
+
 def start(work_id: int, back: bool) -> None:
     """Begins, in the background; `of_works` follows it. One that stopped halfway, as its disk was not there, goes on from where it was."""
     with _lock:
-        if _thread is not None and _thread.is_alive():
+        if running():
             raise ValueError("Outra troca está em andamento. Espere terminar.")
         with db_session() as conn:
             left = _unfinished(conn, _find(conn, work_id)["zotero_key"])
