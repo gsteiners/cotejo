@@ -62,6 +62,7 @@ In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSI
 - The log never has passages, notes, keys or addresses: an error of a type that is not in `SAFE` goes without its words. Do not put them in a `log.…` either.
 - With port 8000 taken by another program, it opens at one of the next twenty, and what is kept outside (cards, notes, copied links) still has 8000: `program.home`, and `HOME` in `reader/links.ts`.
 - Closing asks each window whether it has something not saved, by the same `beforeunload` that the browser uses (`unsaved`, in `Quit.tsx`): what is written and waits for a save must answer it, or be kept in the browser until it is saved, as a reading note is.
+- That the program goes on without its page is said by `TabNotice` while it is open, and never by a `beforeunload` of its own: the browser shows only its own words there, and `unsaved` would take it for something to save.
 
 ### Local-only guard (`security.py`)
 

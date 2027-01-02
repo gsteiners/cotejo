@@ -1,7 +1,7 @@
 """Opens Cotejo without a terminal: `pythonw -m app.desktop`, from `backend`. With `--encerrar`, closes the one that is open.
 
 - One program for each library. Who opens it holds a file beside the database (`opened`), which the system lets go when the process ends, however it ends, and writes in it the
-  port and the process. A second click finds it held, waits for the first to answer and only shows it.
+  port and the process. A second click finds it held, waits for the first to answer and only shows it; if it was closing, waits for that and opens another.
 - The port is taken before the database is opened and the queues begin. It is always the same (`PORT`), as it goes in the cards and notes of the user; another one is taken only
   when another program has it, and the screen says so.
 - Nobody sees a terminal, so what goes wrong is told in a window of the system, and the details go to `logs/cotejo.log`, in the folder of the data. There an error has its type and
@@ -149,8 +149,8 @@ def told(seconds: float) -> Optional[Dict[str, int]]:
 # --------------------------------------------------------------------------- opening
 
 
-def show_open() -> None:
-    """Another click opened it, or is opening it."""
+def show_open() -> Optional[BinaryIO]:
+    """Another click opened it, or is opening it. When that one was closing, gives what it held, for this one to open."""
     from app.language import say
     from app.routes.program import library
 
@@ -159,10 +159,12 @@ def show_open() -> None:
         there = told(5)
         if there and (found := who(there["port"], 10)) and found["library"] == library():
             webbrowser.open(address(there["port"]))
-            return
-        if held := system.hold(opened()):  # it gave up, and has already said why
-            held.close()
-            return
+            return None
+        if held := system.hold(opened()):
+            if told(0):  # it had opened
+                return held
+            held.close()  # it gave up, and has already said why
+            return None
         time.sleep(0.2)
     raise Problem(say("O Cotejo já está aberto, mas não responde. Espere um pouco e tente de novo. Se continuar assim, reinicie o computador."))
 
@@ -230,9 +232,9 @@ def start() -> None:
     from app.db import DATA_DIR
     from app.language import say
 
-    held = system.hold(opened())
+    held = system.hold(opened()) or show_open()
     if not held:
-        return show_open()
+        return
     _held.append(held)
     held.truncate(0)
     s, port = find_port()

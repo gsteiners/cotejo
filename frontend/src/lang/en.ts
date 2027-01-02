@@ -12,6 +12,9 @@ export const EN: Record<string, string> = {
   // Quit.tsx
   'Encerrar o Cotejo': 'Close Cotejo',
   'Fechar esta aba não encerra o Cotejo: a leitura das obras, o OCR e o envio ao Zotero continuam. Para parar tudo, encerre-o aqui. O que faltar continua quando você o abrir de novo.': 'Closing this tab does not close Cotejo: the reading of the works, the OCR and the sending to Zotero go on. To stop everything, close it here. What is left goes on when you open it again.',
+  'Fechar a aba não encerra o Cotejo': 'Closing the tab does not close Cotejo',
+  'Ele continua aberto, sem nenhuma janela. Quando terminar de usar, encerre-o no botão de desligar, logo acima.': 'It stays open, with no window at all. When you have finished, close it with the power button, just above.',
+  'Entendi': 'Got it',
   'Há um quadro ou um comentário aberto nesta janela com mudanças que ainda não foram salvas. Salve antes de encerrar.': 'A board or a comment is open in this window with changes that were not saved yet. Save them before closing.',
   'Encerrando…': 'Closing…',
   'Encerrar mesmo assim': 'Close all the same',

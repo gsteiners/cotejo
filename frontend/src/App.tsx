@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api } from './api';
-import { Closed, QuitDialog, unsaved } from './components/Quit';
+import { Closed, QuitDialog, TabNotice, unsaved } from './components/Quit';
 import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog, SettingsPart } from './components/SettingsDialog';
@@ -247,7 +247,12 @@ export default function App() {
           <a className="btn btn-primary" href={href('biblioteca', 'zotero')}>Zotero</a>
           <IconButton picture="bring" name={tr`Importar`} hint={tr`Um PDF ou um arquivo BibTeX, sem passar pelo Zotero`} onClick={() => setDialog('import')} />
           <IconButton picture="settings" name={tr`Configurações`} onClick={() => setDialog('settings')} />
-          {program?.closable && <IconButton picture="power" name={tr`Encerrar o Cotejo`} hint={tr`Fechar a aba não o encerra`} onClick={() => setDialog('quit')} />}
+          {program?.closable && (
+            <span className="relative flex">
+              <IconButton picture="power" name={tr`Encerrar o Cotejo`} hint={tr`Fechar a aba não o encerra`} onClick={() => setDialog('quit')} />
+              <TabNotice />
+            </span>
+          )}
           <HelpButton onClick={() => setDialog('help')} />
         </header>
         {closed && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`O Cotejo foi encerrado em outra janela, e há mudanças aqui que não foram salvas. Abra-o pelo atalho e salve nesta janela, sem a fechar.`}</p>}

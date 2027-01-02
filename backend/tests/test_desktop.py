@@ -218,3 +218,18 @@ class RealTest(unittest.TestCase):
         log = (self.folder / "logs" / "cotejo.log").read_text("utf-8")
         self.assertEqual(log.count("closed"), 2)
         self.assertNotIn("ERROR", log)
+
+    def test_a_click_while_it_closes_opens_it_again(self):
+        first = self._run()
+        self._shown(1)
+        with socket.create_connection(("127.0.0.1", self.port)) as slow:  # a request that never ends, which holds the closing for some seconds
+            slow.sendall(f"POST /api/program/stop HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: http://127.0.0.1:{self.port}\r\nContent-Type: application/json\r\nContent-Length: 9\r\n\r\n{{".encode())
+            self.assertTrue(self._ask("POST", "/api/program/stop", "{}")["stopping"])
+            second = self._run()
+            time.sleep(1)
+            self.assertIsNone(first.poll(), "it closed too soon to try this")
+            self._shown(2)
+        self.assertEqual(first.wait(5), 0)
+        self.assertIsNone(second.poll())
+        self.assertEqual(self._run("--encerrar").wait(60), 0)
+        self.assertEqual(second.wait(5), 0)

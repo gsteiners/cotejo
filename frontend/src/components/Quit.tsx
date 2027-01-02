@@ -31,6 +31,21 @@ export function QuitDialog({ onClose, onQuit }: { onClose: () => void; onQuit: (
   );
 }
 
+const KNOWN = 'cotejo.fechar-aba';
+
+/** Says, under the power button, that the program goes on without its page, until the user says that they know. Not when the tab is closed, as the browser shows only words of its own there, and would ask each time. */
+export function TabNotice() {
+  const [known, setKnown] = useState(() => localStorage.getItem(KNOWN) === '1');
+  if (known) return null;
+  return (
+    <div role="status" className="card absolute z-30 top-full right-0 mt-2 w-72 p-3 shadow-lg border-accent text-sm">
+      <p className="font-semibold mb-1">{tr`Fechar a aba não encerra o Cotejo`}</p>
+      <p className="mb-2">{tr`Ele continua aberto, sem nenhuma janela. Quando terminar de usar, encerre-o no botão de desligar, logo acima.`}</p>
+      <button className="btn btn-primary" onClick={() => { localStorage.setItem(KNOWN, '1'); setKnown(true); }}>{tr`Entendi`}</button>
+    </div>
+  );
+}
+
 /** What is left on the screen. */
 export const Closed = () => (
   <Empty title={tr`O Cotejo foi encerrado`}>
