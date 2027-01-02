@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="azul" data-mark="{{mark}}" data-pt="{{pt}}" data-en="{{en}}">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- As `APP_CSP`, in `security.py`. Here it is a tag, as GitHub Pages sends no header of ours: it does not reach the worker, which has only our code and Pyodide. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/png" href="./icon-192.png" />
+    <title>Cotejo</title>
+    <link rel="stylesheet" href="./wait.css" />
+  </head>
+  <body>
+    <main id="wait">
+      <h1><img src="./icon-192.png" alt="" />Cotejo</h1>
+      <div lang="pt-BR">
+        <p>Uma bancada para ler e analisar citações, feita para a pesquisa em história.</p>
+        <p class="still">Esta é uma demonstração, com obras inventadas sobre o teatro de uma cidade. É o programa de verdade, rodando no seu navegador: você pode corrigir, marcar e codificar à vontade. Nada sai do seu computador, e o que você mudar some ao fechar.</p>
+      </div>
+      <div lang="en">
+        <p>A workbench for reading and analysing citations, made for research in history.</p>
+        <p class="still">This is a demonstration, with invented works about the theatre of a city. It is the real program, running in your browser: correct, highlight and code as you like. Nothing leaves your computer, and what you change goes away when you close it.</p>
+      </div>
+      <div id="small">
+        <p lang="pt-BR">O Cotejo foi feito para a tela de um computador. Em uma tela deste tamanho, pouca coisa cabe.</p>
+        <p lang="en">Cotejo was made for the screen of a computer. Not much of it fits on a screen of this size.</p>
+        <button type="button"><span lang="pt-BR">Abrir assim mesmo</span><span lang="en">Open it anyway</span></button>
+      </div>
+      <div id="bar" hidden>
+        <progress max="100" value="0"></progress>
+        <p role="status"></p>
+      </div>
+      <p><a id="other" href="?"></a> · <a href="./licencas.txt"><span lang="pt-BR">Licenças</span><span lang="en">Licences</span></a></p>
+    </main>
+    <div id="band"></div>
+    <div id="root"></div>
+    <script type="module" src="./start.ts"></script>
+  </body>
+</html>

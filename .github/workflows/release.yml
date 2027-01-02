@@ -16,7 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45  # the tests take some 20 in Windows, and more processes at once only make them late
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,8 +25,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       - run: bash scripts/check.sh
         shell: bash
-        env:  # in Windows the tests mostly wait: with one process for each processor they took 20 minutes
-          CHECK_JOBS: ${{ runner.os == 'Windows' && '10' || '' }}
 
   windows:
     runs-on: windows-latest
@@ -107,6 +105,18 @@ jobs:
           path: build/out/
           if-no-files-found: error
           retention-days: 7
+
+  # Only to see, before the version, that it works: who publishes it is `pages.yml`. So the draft does not wait for it.
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - run: bash scripts/demo/all.sh build/demo
 
   draft:
     if: github.ref_type == 'tag'

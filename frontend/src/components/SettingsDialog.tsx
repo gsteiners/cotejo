@@ -15,7 +15,7 @@ const HOME_PAGE = 'https://github.com/gsteiners/cotejo';
 const TESSERACT: Record<string, string> = { por: 'PT', eng: 'EN', spa: 'ES', fra: 'FR', deu: 'DE', ita: 'IT' };
 
 /** Changes at once, with nothing to save: it is of this browser, as the widths and the look of the pages, and not of the database. */
-function Themes() {
+export function Themes() {
   const theme = useTheme();
   return (
     <div role="group" aria-label={tr`Tema`} className="mb-3 pt-1">

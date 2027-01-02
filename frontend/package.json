@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build && vite build --config vite.saved.config.ts",
+    "demo": "tsc -b && vite build --config vite.demo.config.ts",
     "preview": "vite preview",
     "lang": "bun lang.mjs"
   },

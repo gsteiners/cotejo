@@ -173,11 +173,11 @@ def of_interface() -> Iterator[Tuple[str, str, str, List[str]]]:
         todo += [(n, at) for n in {**its.get("dependencies", {}), **its.get("peerDependencies", {})}]
 
 
-def write_licences(to: Path, site: Path) -> None:
-    """One file for all, with each text once and who it is of."""
+def joined(head: str, libraries: List[Tuple[str, str, str, List[str]]]) -> str:
+    """One text for all, with each licence once and who it is of."""
     of: Dict[str, List[str]] = {}
     nothing = []
-    for name, version, said, texts in [*sorted(of_python(site)), *sorted(of_interface())]:
+    for name, version, said, texts in libraries:
         who = f"{name} {version} ({said or '?'})"
         if not said and not texts:
             nothing.append(who)
@@ -185,6 +185,10 @@ def write_licences(to: Path, site: Path) -> None:
             of.setdefault(text, []).append(who)
     if nothing:
         sys.exit(f"No licence was found for {', '.join(nothing)}")
+    return "\n\n".join([head, *(f"{'=' * 78}\n" + "\n".join(dict.fromkeys(who)) + f"\n{'=' * 78}\n\n{text}" for text, who in of.items())]) + "\n"
+
+
+def write_licences(to: Path, site: Path) -> None:
     fonts = ", ".join(sorted(f.name for f in (to / "frontend" / "dist" / "excalidraw" / "fonts").iterdir()))
     head = ("As bibliotecas que vão com o Cotejo, com as licenças de cada uma. A do Python está em python/LICENSE.txt.\n"
             "The libraries that go with Cotejo, with the licences of each. That of Python is in python/LICENSE.txt.\n\n"
@@ -194,7 +198,7 @@ def write_licences(to: Path, site: Path) -> None:
         head += ("\nO Python é o de python-build-standalone, que traz dentro OpenSSL, SQLite e outras bibliotecas livres. As licenças delas estão em / "
                  "The Python is that of python-build-standalone, which has inside OpenSSL, SQLite and other free libraries. Their licences are at\n"
                  "https://github.com/astral-sh/python-build-standalone\n")
-    (to / "LICENSES" / "bibliotecas.txt").write_text("\n\n".join([head, *(f"{'=' * 78}\n" + "\n".join(dict.fromkeys(who)) + f"\n{'=' * 78}\n\n{text}" for text, who in of.items())]) + "\n", "utf-8")
+    (to / "LICENSES" / "bibliotecas.txt").write_text(joined(head, [*sorted(of_python(site)), *sorted(of_interface())]), "utf-8")
 
 
 # --------------------------------------------------------------------------- the end

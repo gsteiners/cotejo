@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +20,9 @@ KINDS = {"archive": 48, "law": 1, "letter": 5, "newspaper": 32, "work": 279}
 SURE = {"high": 344, "low": 4, "medium": 17}
 NOTES, HERE, APUD = 335, 210, 15  # notes, citations of a work that is in the library, and those that come through another
 MAKE = Path(__file__).resolve().parents[2] / "scripts" / "demo" / "make.py"
+if MAKE.is_file():
+    sys.path.append(str(MAKE.parent))
+    import publish
 
 
 def made(folder: Path) -> subprocess.Popen:
@@ -98,6 +102,48 @@ class TestDemo(unittest.TestCase):
         self.assertIn("already has something", process.communicate(timeout=60)[0].decode("utf-8", "replace"))
         self.assertEqual(process.returncode, 1)
         self.assertEqual(self.one("SELECT COUNT(*) FROM works"), 16)
+
+    def test_the_program_in_the_browser(self):
+        """What `frontend/prove/demo.ts` does in a real one, without it: no route may fail for what a browser does not have."""
+        data = self.root / "browser"
+        shutil.copytree(self.folders[1] / "data", data)
+        env = {k: v for k, v in os.environ.items() if not k.startswith("COTEJO_")}
+        done = subprocess.run([sys.executable, str(Path(__file__).with_name("in_browser.py"))], env={**env, "COTEJO_DATA_DIR": str(data), "PYTHONIOENCODING": "utf-8"},
+                              stdin=subprocess.DEVNULL, capture_output=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stderr.decode("utf-8", "replace")[-3000:])
+        said = json.loads(done.stdout)
+        self.assertEqual({route: status for route, status in said["read"].items() if status >= 500}, {})
+        self.assertGreater(sum(status == 200 for status in said["read"].values()), 80)
+        self.assertEqual(said["useless"], [], "what is refused has another address by now")
+        for status, words in said["refused"]:
+            self.assertEqual((status, json.loads(words)["detail"]), (409, "This only works in the installed program. This is a demonstration, in the browser."))
+        self.assertEqual((said["key"], said["language"], said["waiting"]), (409, 200, 0))
+        self.assertEqual(tuple(said["widths"]), publish.WIDTHS)
+
+    def test_nothing_of_this_computer_is_published(self):
+        data, site = self.root / "published", self.root / "site"
+        shutil.copytree(self.folders[1] / "data", data)
+        site.mkdir()
+
+        def pack(database: Path) -> None:
+            with zipfile.ZipFile(site / "library.zip", "w") as z:
+                z.write(database, "meu_acervo.db")
+
+        pack(data / "meu_acervo.db")
+        with self.assertRaisesRegex(SystemExit, "in this computer"):
+            publish._guard(site, [self.folders[1]])
+        packed, begin = publish.library(data)  # the library says where it was made, and not where this copy is
+        self.assertEqual(sorted(begin), ["en", "pt"])
+        publish.moved(data / "meu_acervo.db", self.folders[1] / "data")
+        pack(data / "meu_acervo.db")
+        publish._guard(site, [self.folders[1]])
+        with closing(sqlite3.connect(data / "meu_acervo.db")) as conn:
+            self.assertEqual(conn.execute("SELECT value FROM app_settings WHERE key = 'dissertation'").fetchone()[0].count(publish.WHERE), 1)
+            conn.execute("UPDATE works SET title = 'Um livro de verdade' WHERE id = 1")
+            conn.commit()
+        pack(data / "meu_acervo.db")
+        with self.assertRaisesRegex(SystemExit, "not only the one"):
+            publish._guard(site, [self.folders[1]])
 
 
 if __name__ == "__main__":

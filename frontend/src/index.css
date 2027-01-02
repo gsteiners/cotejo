@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "."; /* the demonstration (`demo/`) is built from another folder, and would miss the classes of this one */
 
 /* For a map taken away as a page (`saved/`): what there needs the program is `saved:hidden`. */
 @custom-variant saved (&:where([data-saved] *));

@@ -180,7 +180,8 @@ class ZoteroCase(unittest.TestCase):
         return r.json()
 
     def wait(self):
-        for _ in range(500):
+        late = time.monotonic() + 60  # seldom more than one second, but the Windows of GitHub may have much else to do
+        while time.monotonic() < late:
             thread = documents._thread
             if thread is None or not thread.is_alive():
                 return

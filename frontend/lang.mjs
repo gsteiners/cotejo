@@ -3,8 +3,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { EN } from './src/lang/en.ts';
 
-/** What seems Portuguese and is not a text of the interface: values of the server, and an example that is the same in every language. */
-const NOT_TEXT = [/^src\/lang\//, /(?:Sources|maps\/shared)\.tsx: (?:série|título)$/, /Vocabulary\.tsx: Pará$/, /SettingsDialog\.tsx: Português \(Brasil\)$/];
+/** What seems Portuguese and is not a text of the interface: values of the server, an example that is the same in every language, and what the demonstration says before the interface is there, in both. */
+const NOT_TEXT = [/^src\/lang\//, /(?:Sources|maps\/shared)\.tsx: (?:série|título)$/, /Vocabulary\.tsx: Pará$/, /Settings(?:Dialog)?\.tsx: Português \(Brasil\)$/, /^demo\/start\.ts: /];
 const PORTUGUESE = /[à-öø-úÀ-ÖØ-Ú]|\s(?:de|do|da|dos|das|em|no|na|com|sem|para|por|que|uma?|os|as|ao|não)(?:\s|$)|^(?:de|do|da|em|no|na|com|sem|para|por|que|uma?|os|as|ao)\s/i;
 
 const used = new Set();
@@ -12,7 +12,7 @@ const problems = [];
 const keyOf = (t) => (ts.isTemplateExpression(t) ? t.templateSpans.reduce((all, s, i) => `${all}{${i}}${s.literal.text}`, t.head.text) : t.text);
 const holes = (text) => [...new Set(text.match(/\{\d+\}/g))].sort().join();
 
-for (const name of readdirSync('src', { recursive: true }).map((f) => `src/${f.replaceAll('\\', '/')}`)) {
+for (const name of ['src', 'demo'].flatMap((from) => readdirSync(from, { recursive: true }).map((f) => `${from}/${f.replaceAll('\\', '/')}`))) {
   if (!/\.tsx?$/.test(name) || NOT_TEXT.some((r) => r.test(name))) continue;
   const file = ts.createSourceFile(name, readFileSync(name, 'utf8'), ts.ScriptTarget.Latest, true, name.endsWith('x') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const say = (node, what) => problems.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1} ${what}`);

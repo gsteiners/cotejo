@@ -15,6 +15,7 @@ cd backend; uv run python -m unittest                # all tests; they use a tem
 cd backend; uv run python -m unittest tests.test_api
 cd backend; uv run python -m app.measure             # reads again the works the user checked and compares; exit 1 if one got worse
 cd frontend; bun install; bun run build              # tsc -b && vite build; there is no linter
+bash scripts/demo/all.sh build/demo                  # the demonstration for the browser, made and gone through in one: what GitHub runs before it publishes it
 cd frontend; bun run lang                            # every text of the interface has its English, and none was left out of `tr`
 bash scripts/check.sh                                # all of these but `measure`, with the tests in many processes: what the CI runs
 uv run --no-project python packaging/folder.py build/Cotejo    # the folder that the packages carry, for the system where it runs, with its own Python; needs `bun run build` before
@@ -79,6 +80,14 @@ In PowerShell 5.1, `$env:X = ''` deletes the variable: there, point `COTEJO_OBSI
 - The files are not signed. Smart App Control, where it is on, blocks the installer and the compiled libraries as well, and has no exceptions.
 - An installed program updates itself on the user's click (`services/updates.py`), by the same package that somebody would open: what closes, replaces and keeps is only in `cotejo.iss` and `deb.py`. The versions that are already out look for the names of the files, `SHA256SUMS.txt`, the tag `v1.2.3` and the parameter `/ABRIR` as they were when they were made: never change those. To try it, `packaging/github.py` is a GitHub of this computer. Never let it install in the user's computer.
 - The number of the version is that of `app/version.py`, and `tests/test_version.py` says where else it is. A tag `v…` makes `release.yml` leave a draft: publishing it, and pushing the tag, are the user's.
+
+### The demonstration (`frontend/demo`, `scripts/demo`)
+
+- It is this same program in a browser, over the library about the theatre: Python runs in a worker (Pyodide), a service worker gives it what the page asks of `/api`, and nothing is kept. All that is different there is in `scripts/demo/browser.py` and in `CHANGED`, of `vite.demo.config.ts`: never ask in the program whether it is the demonstration.
+- It has no threads, processes, PyMuPDF, numpy, network or other programs, and its pages come drawn (`publish.py`). A new route that needs one of these goes in `REFUSED`, and one that the screens ask by themselves must still answer. `tests/test_demo.py` calls all those that only read.
+- It is in the same site as the reader for Android, which keeps there what its user did: the service worker takes only `/cotejo/`, only caches that begin with `cotejo-demo-` are deleted, and `localStorage` is changed for `demoKept`, in `kept.ts`.
+- `frontend/prove/demo.ts` goes through it in a real browser. The pane of the app of Claude accepts no service worker, so open it in another: `bun prove/serve.ts <folder>` serves it as GitHub Pages does.
+- Nothing of this computer may go in it, and `publish.py` refuses it (`_guard`). GitHub makes it and publishes it (`pages.yml`) when the user publishes a version, or by hand.
 
 ### Local-only guard (`security.py`)
 

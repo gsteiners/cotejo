@@ -1,0 +1,4 @@
+/* The band takes its place from the program, which would have the whole window (`h-screen`). */
+[data-open] body { display: flex; flex-direction: column; height: 100vh; }
+[data-open] #root { flex: 1; min-height: 0; overflow: auto; }
+[data-open] #root > .h-screen { height: 100%; }

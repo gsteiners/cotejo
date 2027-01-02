@@ -1,5 +1,7 @@
 <h1><img src="frontend/public/icon-192.png" alt="" width="44" align="top"> Cotejo</h1>
 
+<p align="center"><b><a href="https://gsteiners.github.io/cotejo/?lang=en">Try it in the browser</a> · <a href="https://gsteiners.github.io/cotejo/?lang=pt">Experimentar no navegador</a></b></p>
+
 <p align="center"><img src="docs/cotejo.jpg" alt="Cotejo: the Reader, with the citations marked in the text beside the note of each, and over it the codes, the library network and the map of a book"></p>
 
 A workbench for reading and citation analysis, made for research in history. It reads the books and articles of your library, extracts whom each one cites, on what page and in what passage, and helps turn that into an argument. It runs on your own computer and works without AI, and the interface is in **English** or **Brazilian Portuguese**.
@@ -13,6 +15,8 @@ A workbench for reading and citation analysis, made for research in history. It 
 - **Dissertation:** questions to the library, gaps, excerpts in `.docx`, hypotheses with passages for and against, the checking of citations and references (ABNT, the Brazilian norm) and a view of all the chapters together, also drawn section by section and compared with how they were on another day.
 
 The library in the picture is invented.
+
+**To try it without installing anything,** open the [demonstration](https://gsteiners.github.io/cotejo/?lang=en) on a computer. It is the program itself, running inside your browser over sixteen invented works about the theatre of a city. The first visit downloads some 13 MB. Nothing leaves your computer, and what you change goes away when you close or reload the page. What needs your computer, as Zotero, new files, Obsidian, the tablet and AI, only works in the installed program, and says so.
 
 ## Before you use it
 
