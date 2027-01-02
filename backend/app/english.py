@@ -254,6 +254,22 @@ ENGLISH: Dict[str, str] = {
     "A exportação para o MAXQDA vai parar no meio, e será preciso fazê-la de novo.": "The export to MAXQDA will stop halfway, and will have to be done again.",
     "O envio de livros ao tablet vai parar no meio, e será preciso pedi-lo de novo.": "Sending books to the tablet will stop halfway, and will have to be asked for again.",
     "O Cotejo foi aberto em um terminal, e é lá que se encerra: aperte Ctrl+C.": "Cotejo was opened in a terminal, and is closed there: press Ctrl+C.",
+    # a new version: `updates.py`
+    "Não consegui perguntar ao GitHub se há uma versão nova. Veja se há internet e tente de novo mais tarde.":
+        "I could not ask GitHub whether there is a new version. See whether you are online and try again later.",
+    "A versão nova não tem a soma que prova que o arquivo chegou inteiro. Nada foi instalado.": "The new version does not have the sum that proves that the file came whole. Nothing was installed.",
+    "O arquivo da versão nova é maior do que devia ser. Nada foi instalado.": "The file of the new version is larger than it should be. Nothing was installed.",
+    "O arquivo da versão nova chegou estragado, e foi apagado. Nada foi instalado. Tente de novo.": "The file of the new version came spoiled, and was deleted. Nothing was installed. Try again.",
+    "A versão nova não terminou de chegar. Veja se há internet e tente de novo.": "The new version did not finish coming. See whether you are online and try again.",
+    "Não consegui guardar o arquivo da versão nova. Veja se há espaço no disco.": "I could not keep the file of the new version. See whether there is space on the disk.",
+    "Não há versão nova para instalar.": "There is no new version to install.",
+    "O arquivo da versão nova mudou depois de chegar. Nada foi instalado. Tente de novo.": "The file of the new version changed after it came. Nothing was installed. Try again.",
+    "O sistema não deixou abrir o instalador. O Cotejo continua como estava. Tente pela página das versões.":
+        "The system did not let the installer open. Cotejo is as it was. Try from the page of the versions.",
+    "A atualização não foi feita, porque a senha de administrador não foi dada. O Cotejo continua como estava.":
+        "The update was not made, as the password of the administrator was not given. Cotejo is as it was.",
+    "A atualização não foi feita, e o Cotejo continua como estava. Tente de novo, ou pela página das versões.":
+        "The update was not made, and Cotejo is as it was. Try again, or from the page of the versions.",
 
     "Este código não existe mais. Recarregue a página.": "This code no longer exists. Reload the page.",
     "Um código não pode ficar dentro dele mesmo.": "A code cannot go inside itself.",

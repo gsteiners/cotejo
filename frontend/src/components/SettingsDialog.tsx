@@ -3,10 +3,11 @@ import { api } from '../api';
 import { useShared } from '../App';
 import { LANG, keepLanguage, tr } from '../lang';
 import { keepTheme, PROGRAM_THEMES, ProgramTheme, useTheme } from '../theme';
-import { LANGUAGES, Settings } from '../types';
+import { LANGUAGES, Settings, Update } from '../types';
 import { Originals } from '../views/Exchange';
 import { Dialog, ErrorNote, Fold, Loading, useAction, useData } from '../ui';
 import { AiModels, TRANSLATES, keysOf, nameOf, servicesOf } from './AiModels';
+import { UpdateSettings } from './Update';
 
 const HOME_PAGE = 'https://github.com/gsteiners/cotejo';
 
@@ -34,7 +35,7 @@ function Themes() {
 /** A part that is opened from elsewhere, where what is missing is set. */
 export type SettingsPart = 'translator' | 'text';
 
-export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: () => void }) {
+export function SettingsDialog({ at, update, onUpdate, onUpdating, onClose }: { at?: SettingsPart; update: Update | null; onUpdate: (u: Update) => void; onUpdating: () => void; onClose: () => void }) {
   const { program, refresh, system, watchReview } = useShared();
   const linux = system === 'linux';
   const { data, error: loadError } = useData(api.settings, []);
@@ -67,10 +68,12 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
     if (local || translator === 'ollama') body.ollama_start = body.ollama_start ? '1' : '';
     keysOf(body);
     body.text_quality = body.text_quality ? '1' : '0';
+    if (update?.installed) body.updates = body.updates ? '1' : '0';
     run(async () => {
       const saved = await api.saveSettings(body);
       if (saved.language && saved.language !== LANG) return keepLanguage(saved.language); // the page opens again
       await refresh();
+      if (update?.installed) onUpdate({ ...update, on: saved.updates === '1' });
       watchReview();
       onClose();
     });
@@ -230,9 +233,9 @@ export function SettingsDialog({ at, onClose }: { at?: SettingsPart; onClose: ()
               </Fold>
             )}
             {program && (
-              <Fold id="config.sobre" title={tr`Sobre o Cotejo`} says={tr`Versão ${program.version}`}>
+              <Fold id="config.sobre" title={tr`Sobre o Cotejo`} says={update?.version ? tr`Versão ${program.version}, e há uma mais nova` : tr`Versão ${program.version}`}>
                 <div className="space-y-3">
-                  <p>{tr`O Cotejo não procura versões novas sozinho. Veja na página delas se há uma mais nova que a ${program.version}. O acervo fica onde está quando você o atualiza.`}</p>
+                  {update && <UpdateSettings version={program.version} update={update} onUpdate={onUpdate} onOpen={onUpdating} />}
                   <p><a className="link" href={`${HOME_PAGE}/releases`} target="_blank" rel="noreferrer">{tr`Versões`}</a> · <a className="link" href={HOME_PAGE} target="_blank" rel="noreferrer">{tr`Código-fonte`}</a> · <a className="link" href={`${HOME_PAGE}/issues`} target="_blank" rel="noreferrer">{tr`Relatar um problema`}</a></p>
                   <p className="text-muted text-xs">{tr`Programa livre, com a licença AGPL-3.0, sem nenhuma garantia. As licenças das bibliotecas que ele usa vão na pasta LICENSES de cada pacote.`}</p>
                 </div>

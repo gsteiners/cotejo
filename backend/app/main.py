@@ -9,7 +9,7 @@ from app.db import db_session, init_db
 from app.language import say
 from app.routes import ai, ask, codes, currents, dissertation, hypotheses, ingest, library, maps, maxqda, obsidian, ocr, program, reader, same_people, tablet, thesis, universe, vocabulary, zotero
 from app.security import LocalOnlyMiddleware
-from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, zotero_write
+from app.services import ai_queue, drawing, embedded, llm_provider, maxqda as to_maxqda, ollama, tablet as to_tablet, updates, zotero_write
 from app.services.documents import resume_reading, stop_parsing
 from app.services.ocr import exchange, pagewise, quality, queue as to_read_again
 
@@ -29,7 +29,9 @@ async def lifespan(_: FastAPI):
     to_read_again.start()
     embedded.start()
     zotero_write.start_sending()
+    updates.clean()
     yield
+    updates.stop()
     zotero_write.stop_sending()
     ai_queue.stop()
     quality.stop()

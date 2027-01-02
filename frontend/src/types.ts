@@ -653,6 +653,24 @@ export interface Collection { key: string; name: string; level: number; works: n
 /** The program itself. `closable`: it was opened with no terminal, and is closed from the screen. `lost_port` is the usual one, when another program has it. */
 export interface Program { version: string; folder: string; closable: boolean; lost_port: number | null }
 
+/** A new version, if `version` is not null. Only what came in a package (`installed`) looks for one, and `able` is whether it can install it from here. */
+export interface Update {
+  installed: boolean;
+  /** Whether it looks for one each day. */
+  on: boolean;
+  looked_at: string | null;
+  version: string | null;
+  notes: string;
+  size: number;
+  able: boolean;
+  page: string;
+  /** `shown`: the package is open in the program that the system has for it. */
+  state: '' | 'downloading' | 'ready' | 'installing' | 'shown';
+  done: number;
+  total: number;
+  problem: string;
+}
+
 export interface Bootstrap {
   /** That of the program. A server from before there were two says nothing, and is in Portuguese. */
   language?: Language;
@@ -984,6 +1002,8 @@ export interface Settings {
   obsidian_dir: string;
   /** `1` when the text of the PDFs is measured by itself, and `0` when it is not. */
   text_quality: string;
+  /** `1` when an installed program looks for new versions each day, and `0` when it does not. */
+  updates: string;
   /** Where the languages of Tesseract are; empty, where its installer puts them. */
   tessdata_dir: string;
 }

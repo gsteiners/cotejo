@@ -8,7 +8,7 @@ there root does not see the processes of the others, which it does in a real sys
     dpkg-deb -x cotejo_1.1.0_amd64.deb /tmp/x
     /tmp/x/opt/cotejo/python/bin/python3 prove.py cotejo_1.1.0_amd64.deb cotejo_99.0.0_amd64.deb livro.pdf
 
-The second one is the same folder with a later number, and the PDF the `book()` of backend/tests/files.py, which has ten citations.
+The second one is the same folder with a later number, which the program also takes from a GitHub of this computer (`github.py`, beside this file), and the PDF the `book()` of backend/tests/files.py, which has ten citations.
 """
 
 import configparser
@@ -16,10 +16,14 @@ import json
 import os
 import pwd
 import subprocess
+import shutil
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
+
+import github
 
 APP = Path("/opt/cotejo")
 ENTRY = Path("/usr/share/applications/cotejo.desktop")
@@ -28,6 +32,16 @@ USER = "maestro"
 HOME = Path("/home") / USER
 DATA = HOME / ".local/share/cotejo"
 NOWHERE = "http://127.0.0.1:9"
+GITHUB = 8099
+ASKED = Path("/tmp/asked")  # what the `pkexec` of this proof passes to the administrator, which is this process: the real one needs a screen to ask for the password
+PKEXEC = f"""\
+#!/bin/sh
+printf '%s\\n' "$@" >{ASKED}/part && mv {ASKED}/part {ASKED}/command
+while [ ! -e {ASKED}/code ]; do sleep 0.1; done
+code=$(cat {ASKED}/code)
+rm {ASKED}/code
+exit $code
+"""
 
 
 def check(what, right):
@@ -46,6 +60,7 @@ def user(command, wait=True):
     """What the user does, with nothing of somebody asked, as in every copy to try things. The library is where it is without `COTEJO_DATA_DIR`."""
     env = {"HOME": str(HOME), "USER": USER, "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "COTEJO_TESSERACT": "none",
            "COTEJO_ZOTERO_URL": NOWHERE, "COTEJO_KOOFR_URL": NOWHERE, "COTEJO_DEEPL_URL": NOWHERE, "COTEJO_AI_URL": NOWHERE, "COTEJO_OPENALEX_URL": NOWHERE,
+           "COTEJO_UPDATES_URL": f"http://127.0.0.1:{GITHUB}",
            "COTEJO_OBSIDIAN_DIR": "", "BROWSER": f"{HOME}/browser %s"}
     at = pwd.getpwnam(USER)
     p = subprocess.Popen(command, shell=True, cwd=HOME, env=env, user=at.pw_uid, group=at.pw_gid, extra_groups=[], start_new_session=True,
@@ -108,6 +123,67 @@ def citations():
     return len(json.loads(ask("/api/works/1")).get("citations", []))  # the first of an empty library
 
 
+def update(what):
+    return json.loads(ask(f"/api/program/update/{what}", data=b"{}", headers={"Origin": SITE, "Content-Type": "application/json"}))
+
+
+def state():
+    return json.loads(ask("/api/program/update"))
+
+
+def brought():
+    update("download")
+    until(lambda: state()["state"] != "downloading", 60)
+    return state()
+
+
+def as_administrator(allow):
+    """Does what was asked with the password, or says that it was not given."""
+    check("the password is asked for", until((ASKED / "command").exists))
+    command = (ASKED / "command").read_text().splitlines()
+    (ASKED / "command").unlink()
+    well = allow and root(*command)[0]
+    (ASKED / "answer").write_text("0" if well else "100" if allow else "126")
+    (ASKED / "answer").rename(ASKED / "code")
+
+
+def update_from_the_screen(newer):
+    """The program finds a new version and installs it, as with the button on its screen."""
+    released = Path("/tmp/released")
+    released.mkdir()
+    shutil.copy(newer, released)
+    number = Path(newer).name.split("_")[1]
+    threading.Thread(target=github.open_at(released, number, GITHUB).serve_forever, daemon=True).start()
+    ASKED.mkdir()
+    ASKED.chmod(0o777)
+    Path("/usr/local/bin/pkexec").write_text(PKEXEC)
+    Path("/usr/local/bin/pkexec").chmod(0o755)
+
+    said = update("look")
+    check(f"it finds the new version: {said['version']}", said["version"] == number and said["able"])
+    (released / "wrong").touch()
+    said = brought()
+    check("a file that is not the published one is refused", said["state"] == "" and said["problem"])
+    check("and deleted", not list((DATA / "atualizacao").iterdir()))
+    (released / "wrong").unlink()
+    check("the right one comes", brought()["state"] == "ready")
+
+    log = DATA / "logs/cotejo.log"
+    opened = log.read_text().count("open at port")
+    update("install")
+    as_administrator(False)
+    check("without the password it goes on as it was, and says why", until(lambda: state()["state"] == "ready") and "administra" in state()["problem"])
+    time.sleep(1)
+    check("and no other is opened", log.read_text().count("open at port") == opened)
+    begun = time.monotonic()
+    check("it begins to be installed", update("install")["state"] == "installing")
+    as_administrator(True)
+    check("it opens again by itself", until(lambda: log.read_text().count("open at port") > opened, 60) or print((DATA / "atualizacao/instalacao.log").read_text()))
+    print(f"    updated and open in {time.monotonic() - begun:.1f} s", flush=True)
+    check("it was installed", root("dpkg-query", "-W", "-f", "${Version}", "cotejo")[1] == number)
+    check("with the library as it was", citations() == 10)
+
+
 def main():
     package, newer, book = sys.argv[1:]
     if os.getuid() or APP.exists() or HOME.exists():
@@ -138,7 +214,9 @@ def main():
     user(command)
     check("a second click opens no other", until(lambda: len((HOME / "opened").read_text().split()) == 2) and (DATA / "logs/cotejo.log").read_text().count("open at port") == 1)
 
-    # The update finds it open and closes it.
+    update_from_the_screen(newer)
+
+    # The package installed by hand finds it open and closes it.
     check("its processes are seen", ours())
     well, said = root("dpkg", "-i", newer)
     check("it updates with the program open", well or print(said))

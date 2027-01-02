@@ -29,7 +29,7 @@ Download `Cotejo-Setup-….exe` from the page of [versions](https://github.com/g
 - **Windows will warn you**, as the installer is not signed. If a blue window says *Windows protected your PC*, choose *More info* and *Run anyway*. The page of each version has the SHA-256 of the file, and all of it is built by GitHub, in the open, from the code that is here.
 - **If Windows says that Smart App Control blocked it**, or that a policy did, Cotejo does not run on that computer as it is. That protection, which some computers with Windows 11 have on, blocks programs that are not signed and that it does not know, and [allows no exceptions](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003). It also blocked the libraries that Cotejo uses, so running it from the source should not help. It can be turned off in *Windows Security*, but it protects you from other programs too: weigh that before doing it only for Cotejo.
 - **Closing the tab does not close Cotejo.** Use the power button at the top right.
-- **To update**, install the new version over the old one. The program does not look for versions by itself: *Settings*, *About Cotejo*, says which one you have.
+- **To update**, click when Cotejo tells you. Once a day it asks GitHub which is the last version, and sends nothing of yours with that; when there is a new one, a line at the top of the screen says so. If you click *Update*, it downloads the version, checks that it came whole, closes, installs it and opens again. You can switch that off in *Settings*, *About Cotejo*, or look there at any time. Installing the new version over the old one by hand also works.
 - **Your library is in `%LOCALAPPDATA%\Cotejo`**, apart from the program. Updating and uninstalling never touch it. If you uninstall Cotejo and do not want the library any more, delete that folder.
 
 ### On Ubuntu, Mint or Debian, with the package
@@ -43,7 +43,7 @@ sudo apt install ./cotejo_*_amd64.deb
 It is for computers of 64 bits (x86-64) with Ubuntu 20.04, Debian 10 or later, or what is made from them. Cotejo then opens from the menu, in the browser.
 
 - **Closing the tab does not close Cotejo.** Use the power button at the top right.
-- **To update**, install the new version over the old one. If Cotejo is open, it is closed first; if it is in the middle of something, it asks you.
+- **To update**, click when Cotejo tells you, as on Windows: here the system asks for the password of the administrator. Installing the new version over the old one by hand also works. If Cotejo is open, it is closed first; if it is in the middle of something, it asks you.
 - **To remove it**, use the same program, or `sudo apt remove cotejo`. **Your library stays** in `~/.local/share/cotejo`, in the folder of each user, and is never touched. If you do not want it any more, delete that folder.
 - To read again the text of bad scans it uses Tesseract, which you install if you want: `sudo apt install tesseract-ocr tesseract-ocr-por`.
 
@@ -111,6 +111,6 @@ cd frontend; bun run lang                    # every text of the interface has i
 cd frontend; bun run dev                     # interface on port 5173, with the server open on 8000
 ```
 
-A new version: change its number in `backend/app/version.py` and in the three files that `tests/test_version.py` names, and push a tag such as `v1.1.0`. GitHub tests it, builds the installer and the package, tries both on clean systems and leaves a draft among the releases, to be read and published by hand.
+A new version: change its number in `backend/app/version.py` and in the three files that `tests/test_version.py` names, and push a tag such as `v1.1.0`. GitHub tests it, builds the installer and the package, tries both on clean systems and leaves a draft among the releases, to be read and published by hand. Write its notes for who uses the program: Cotejo shows them before it updates. Once it is published, those that are installed offer it within a day, and take from it the files by their names and `SHA256SUMS.txt`: do not rename or remove any.
 
 How the code is organised is in [CLAUDE.md](CLAUDE.md).

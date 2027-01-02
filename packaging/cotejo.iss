@@ -77,6 +77,8 @@ Name: "{userdesktop}\Cotejo"; Filename: "{app}\python\pythonw.exe"; Parameters: 
 
 [Run]
 Filename: "{app}\python\pythonw.exe"; Parameters: "{#Run}"; WorkingDir: "{app}\backend"; Description: "{cm:Open}"; Flags: nowait postinstall skipifsilent
+; When the program itself asked for the update (`updates.py`), it opens again with no question.
+Filename: "{app}\python\pythonw.exe"; Parameters: "{#Run}"; WorkingDir: "{app}\backend"; Flags: nowait; Check: Again
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\python"
@@ -85,6 +87,11 @@ Type: filesandordirs; Name: "{app}\backend"
 [Code]
 const
   OpenStill = 3; { OPEN_STILL, in desktop.py }
+
+function Again(): Boolean;
+begin
+  Result := WizardSilent() and (ExpandConstant('{param:ABRIR|0}') = '1');
+end;
 
 { Closes the program that is open, which waits for what it is doing and may ask the user. One that does not run has nothing open. }
 function Closed(): Boolean;

@@ -30,7 +30,7 @@ Architecture: amd64
 Maintainer: Gabriel Steiner <85535370+gsteiners@users.noreply.github.com>
 Installed-Size: {size}
 Depends: libc6 (>= {libc}), libstdc++6 (>= 8), libgcc-s1 | libgcc1, zlib1g, util-linux
-Recommends: xdg-utils, zenity | kdialog
+Recommends: xdg-utils, zenity | kdialog, pkexec | policykit-1
 Suggests: tesseract-ocr, tesseract-ocr-por
 Section: editors
 Priority: optional

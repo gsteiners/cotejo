@@ -92,7 +92,7 @@ jobs:
       # The oldest that it promises and the newest, as they come and with no network: what they have not got is seen.
       - name: Install it, use it, update it and remove it
         run: |
-          cp packaging/prove.py build/
+          cp packaging/prove.py packaging/github.py build/
           for system in debian:10-slim debian:13-slim ubuntu:20.04 ubuntu:24.04; do
             echo "== $system"
             docker pull --quiet "$system"

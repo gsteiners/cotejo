@@ -48,6 +48,7 @@ class Settings(BaseModel):
     obsidian_dir: Optional[str] = None
     text_quality: Optional[Literal["0", "1"]] = None
     tessdata_dir: Optional[str] = None
+    updates: Optional[Literal["0", "1"]] = None
 
 
 @router.post("/ingest/pdf")

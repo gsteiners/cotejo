@@ -4,6 +4,7 @@ import { Closed, QuitDialog, TabNotice, unsaved } from './components/Quit';
 import { HelpDialog } from './components/HelpDialog';
 import { ImportDialog } from './components/ImportDialog';
 import { SettingsDialog, SettingsPart } from './components/SettingsDialog';
+import { UpdateDialog, UpdateNotice, Updating, useUpdate } from './components/Update';
 import { keepFocus, useFocusKey } from './focus';
 import { IconButton, Tips, named } from './icons';
 import { LOCALE, keepLanguage, tr } from './lang';
@@ -119,8 +120,9 @@ export default function App() {
   const { data, error, reload } = useData(() => api.bootstrap(focusKey), [focusKey]);
   useEffect(() => { if (data) keepLanguage(data.language ?? 'pt'); }, [data]);
   const { data: program } = useData(api.program, []);
-  const [closed, setClosed] = useState<'' | 'yes' | 'unsaved'>('');
-  const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | 'quit' | null>(null);
+  const [closed, setClosed] = useState<'' | 'yes' | 'unsaved' | 'update'>('');
+  const [dialog, setDialog] = useState<'import' | 'settings' | 'help' | 'quit' | 'update' | null>(null);
+  const [update, setUpdate] = useUpdate(() => setClosed('update'));
   const [settingsAt, setSettingsAt] = useState<SettingsPart>();
 
   useEffect(() => {
@@ -204,6 +206,7 @@ export default function App() {
   }, [exchanging, reload, watchReading, watchReview, watchOutbox]);
 
   if (closed === 'yes') return <Closed />;
+  if (closed === 'update') return <Updating />;
   const inZotero = area === 'biblioteca' && id === 'zotero';
   if (!data) return <Loading error={error} />;
   // A collection that is no longer here limits nothing.
@@ -255,6 +258,7 @@ export default function App() {
           )}
           <HelpButton onClick={() => setDialog('help')} />
         </header>
+        <UpdateNotice update={update} onOpen={() => setDialog('update')} />
         {closed && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`O Cotejo foi encerrado em outra janela, e há mudanças aqui que não foram salvas. Abra-o pelo atalho e salve nesta janela, sem a fechar.`}</p>}
         {program?.lost_port && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{tr`Outro programa está usando o endereço do Cotejo neste computador (porta ${program.lost_port}), e hoje ele abriu em outro. Tudo funciona aqui, mas os links guardados nos seus quadros e notas só abrem quando aquele programa for fechado e o Cotejo, aberto de novo.`}</p>}
         {data.outdated !== false && <p className="px-4 py-1.5 text-xs border-b border-line text-bad" role="status">{program?.closable ? tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Encerre-o e abra-o de novo.` : tr`O Cotejo foi atualizado, mas o que está aberto ainda é o de antes. Feche a janela em que ele roda, ou aperte Ctrl+C nela, e abra-o de novo.`}</p>}
@@ -269,8 +273,9 @@ export default function App() {
         </main>
       </div>}
       {dialog === 'import' && <ImportDialog onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog at={settingsAt} onClose={() => { setDialog(null); setSettingsAt(undefined); }} />}
+      {dialog === 'settings' && <SettingsDialog at={settingsAt} update={update} onUpdate={setUpdate} onUpdating={() => setDialog('update')} onClose={() => { setDialog(null); setSettingsAt(undefined); }} />}
       {dialog === 'quit' && <QuitDialog onClose={() => setDialog(null)} onQuit={() => setClosed('yes')} />}
+      {dialog === 'update' && update && <UpdateDialog update={update} linux={data.system === 'linux'} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
       <Tips />
       {dialog === 'help' && <HelpDialog area={area} onClose={() => setDialog(null)} />}
     </SharedContext.Provider>

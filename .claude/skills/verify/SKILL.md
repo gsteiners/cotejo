@@ -30,7 +30,7 @@ Run it in the background, with the folder of step 1 in the place of `$try`:
 ```bash
 cd backend && COTEJO_DATA_DIR="$try/data" COTEJO_DB_PATH="$try/data/meu_acervo.db" \
   COTEJO_ZOTERO_URL=http://127.0.0.1:9 COTEJO_KOOFR_URL=http://127.0.0.1:9 COTEJO_DEEPL_URL=http://127.0.0.1:9 \
-  COTEJO_AI_URL=http://127.0.0.1:9 COTEJO_OPENALEX_URL=http://127.0.0.1:9 \
+  COTEJO_AI_URL=http://127.0.0.1:9 COTEJO_OPENALEX_URL=http://127.0.0.1:9 COTEJO_UPDATES_URL=http://127.0.0.1:9 \
   COTEJO_OBSIDIAN_DIR="$try/vault" COTEJO_TESSERACT=none \
   uv run python -m uvicorn app.main:app --host 127.0.0.1 --port 8123
 ```

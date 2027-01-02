@@ -34,6 +34,7 @@ os.environ.pop("COTEJO_OBSIDIAN_DIR", None)
 os.environ["COTEJO_DEEPL_URL"] = "http://127.0.0.1:9"
 os.environ["COTEJO_AI_URL"] = "http://127.0.0.1:9"
 os.environ["COTEJO_OPENALEX_URL"] = "http://127.0.0.1:9"
+os.environ["COTEJO_UPDATES_URL"] = "http://127.0.0.1:9"
 os.environ["COTEJO_TESSERACT"] = "none"  # it would measure every PDF of the tests; `test_text_quality.py` has one of its own
 
 from app.services import embedded  # noqa: E402  only now that the folders are those of the tests

@@ -1,4 +1,4 @@
-"""The program itself: whose library it has, where it is, and closing it from the screen.
+"""The program itself: whose library it has, where it is, closing it from the screen and changing it for a new version.
 
 Only `desktop.py`, which has no window of its own, can be closed from here (`arrange`): who opened the program in a terminal closes it there.
 """
@@ -14,7 +14,7 @@ from pydantic import BaseModel
 from app import system
 from app.db import DATA_DIR, DB_PATH
 from app.language import say
-from app.services import maxqda, tablet
+from app.services import maxqda, tablet, updates
 from app.services.ocr import exchange
 from app.version import VERSION
 
@@ -62,11 +62,46 @@ def stop(req: Stop) -> Dict[str, Any]:
     """Ends the program once this is answered. When something would stop halfway, it only says what, unless `force`."""
     if not _end:
         raise HTTPException(status_code=409, detail="O Cotejo foi aberto em um terminal, e é lá que se encerra: aperte Ctrl+C.")
-    left = doing()
+    left = [] if updates.agreed() else doing()
     if left and not req.force:
         return {"stopping": False, "doing": left}
     _end()
     return {"stopping": True, "doing": []}
+
+
+@router.get("/update")
+def update() -> Dict[str, Any]:
+    """What is known of a new version. Once a day it waits for GitHub to answer."""
+    return updates.look()
+
+
+def _or_why(what: Callable[[], Any]) -> Dict[str, Any]:
+    try:
+        what()
+    except updates.UpdateError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    return updates.shown()
+
+
+@router.post("/update/look")
+def look_for_update() -> Dict[str, Any]:
+    return _or_why(lambda: updates.look(now=True))
+
+
+@router.post("/update/download")
+def download_update() -> Dict[str, Any]:
+    return _or_why(updates.download)
+
+
+@router.post("/update/install")
+def install_update(req: Stop) -> Dict[str, Any]:
+    """Installs what was brought, which closes this program. As in `stop`, it first says what would be left halfway."""
+    if not _end:
+        raise HTTPException(status_code=409, detail="O Cotejo foi aberto em um terminal, e é lá que se encerra: aperte Ctrl+C.")
+    left = doing()
+    if left and not req.force:
+        return {**updates.shown(), "doing": left}
+    return {**_or_why(updates.install), "doing": []}
 
 
 @router.post("/folder")
