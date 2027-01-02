@@ -235,7 +235,16 @@ class TestSettings(PaidCase):
         self.assertEqual(self.call("GET", "/api/settings")["llm_provider"], "none")
         self.settings(422, llm_provider="outro")
 
+    def end_the_queue(self):
+        """It may still be waiting for the Ollama that is not there, and the next test would not have one of its own."""
+        thread = ai_queue._thread
+        ai_queue.stop()
+        if thread:
+            thread.join(10)
+        ai_queue._stopping.clear()
+
     def test_going_to_a_service_does_not_take_the_review_along(self):
+        self.addCleanup(self.end_the_queue)
         self.settings(llm_provider="ollama", llm_model="teste", ollama_base_url="http://127.0.0.1:9", ai_review="1")
         self.assertEqual(self.settings(llm_provider="claude", llm_model="claude-novo", claude_key="x")["ai_review"], "")
         self.settings(llm_provider="ollama", llm_model="teste", ai_review="1")
@@ -244,6 +253,16 @@ class TestSettings(PaidCase):
             self.settings(ai_review="1")
             self.assertEqual(self.settings(vision_model="outro")["ai_review"], "1", "the user said so to that service")
         self.assertEqual(FakeService.asked, [])
+
+    def test_the_service_chosen_while_a_note_is_taken_gets_nothing(self):
+        """The queue asked whether the review was on, and only then to whom: between the two the user could go to a paid service, which turns it off."""
+        self.read_again(files.footnoted_pdf(footnoted()))
+        with db.db_session() as conn:
+            conn.execute("UPDATE notes SET ai_read = 0")
+            before = {**llm_provider.get_settings(conn), "llm_provider": "ollama", "llm_model": "teste", "ai_review": "1"}
+        after = {**before, "llm_provider": "claude", "llm_model": "claude-novo", "claude_key": "x", "ai_review": ""}
+        with mock.patch.object(ai_queue, "get_settings", side_effect=[before, after, after]):
+            self.assertEqual(ai_queue._next()["cfg"]["llm_provider"], "ollama")
 
     def test_the_models_of_a_key(self):
         def names(provider, **more):

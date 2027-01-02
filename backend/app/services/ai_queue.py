@@ -37,9 +37,12 @@ _first = 0  # the work the user asked for before the others
 WAITING = """FROM notes n JOIN documents d ON d.id = n.document_id JOIN works w ON w.id = d.work_id WHERE n.ai_read = 0 AND d.is_main = 1 AND d.status = 'read'"""
 
 
-def is_on(conn: sqlite3.Connection) -> bool:
-    cfg = get_settings(conn)
+def _wanted(cfg: Dict[str, str]) -> bool:
     return ai_enabled(cfg) and cfg["ai_review"] == "1"
+
+
+def is_on(conn: sqlite3.Connection) -> bool:
+    return _wanted(get_settings(conn))
 
 
 def _sees(cfg: Dict[str, str]) -> bool:
@@ -74,14 +77,15 @@ def _next() -> Optional[Dict[str, Any]]:
     global _thread
     with _lock:
         with db_session() as conn:
-            row = None if _stopping.is_set() or not is_on(conn) else conn.execute(
+            cfg = get_settings(conn)  # once: between asking whether it is on and to whom, the user may go to a paid service, which turns it off
+            row = None if _stopping.is_set() or not _wanted(cfg) else conn.execute(
                 f"""SELECT n.*, d.work_id, d.format {WAITING}
                     ORDER BY d.work_id = ? DESC, EXISTS (SELECT 1 FROM citation_events WHERE note_id = n.id AND confidence = 'low' AND review = '') DESC, d.id, n.id LIMIT 1""",
                 (_first,),
             ).fetchone()
             if row:
                 doc = conn.execute("SELECT * FROM documents WHERE id = ?", (row["document_id"],)).fetchone()
-                return {"note": row, "cfg": get_settings(conn), "file": resolve_document(conn, doc) if row["format"] == "pdf" else None}
+                return {"note": row, "cfg": cfg, "file": resolve_document(conn, doc) if row["format"] == "pdf" else None}
         _thread = None
         return None
 
