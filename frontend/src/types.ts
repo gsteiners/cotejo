@@ -1628,8 +1628,8 @@ export interface Dissertation {
   is_example: boolean;
   /** Where the example is, or empty. */
   example: string;
-  /** A folder that is gone, whose snapshots (`count`) and goals may be of this dissertation. */
-  left: { folder: string; count: number; goals: number } | null;
+  /** A folder that is gone, whose snapshots (`count`), goals and through lines may be of this dissertation. */
+  left: { folder: string; count: number; goals: number; lines: number } | null;
 }
 export type GoalState = 'todo' | 'done' | 'dropped';
 /** A paragraph of the text, or a heading, by its beginning. */
@@ -1658,6 +1658,39 @@ export interface Goal {
 }
 /** What the user says of a goal: only what is here changes. */
 export interface GoalSaid { title?: string; note?: string; state?: GoalState; chapter?: string; place?: { chapter: string; at: number; text: string } | null; code?: string; hypothesis_id?: number | null }
+/** What a passage does in a through line. */
+export type LineRole = 'planted' | 'developed' | 'resumed' | 'closed';
+/** A passage of a through line. Until it is `reviewed` it is only a suggestion of the AI. `share` is where in its chapter it is, from 0 to 1, or null if it was not found. */
+export interface LineMark {
+  id: number;
+  role: LineRole;
+  note: string;
+  source: 'user' | 'ai';
+  reviewed: boolean;
+  ai_reason: string;
+  chapter: string;
+  chapter_name: string;
+  place: GoalPlace;
+  share: number | null;
+}
+export type LineKind = 'term' | 'place' | 'person' | 'code' | 'hypothesis';
+/** An idea that goes through the dissertation. `anchor` is what it is about, and `loose` the marks that nothing takes up: see services/through_lines.py. */
+export interface ThroughLine {
+  id: number;
+  name: string;
+  note: string;
+  anchor: { kind: LineKind; key: string; name: string; gone: boolean } | null;
+  marks: LineMark[];
+  loose: { marks: number[]; /** What would take it up is a mark whose passage was not found. */ missing: boolean; /** Or a suggestion that was not reviewed. */ suggested: boolean } | null;
+}
+/** A paragraph that has what a line is about: `said`, by its words, or `used`, by what it cites. `count` is in how many places of it. */
+export interface LinePassage extends GoalParagraph { note: number; before: string; hit: string; after: string; by: 'said' | 'used'; count: number; mark: number | null }
+/** `ai` is the model that may be asked of the roles, and its service, empty for one of this computer. `most` is how many passages it takes at once. */
+export interface LinePassages { items: LinePassage[]; ai: { model: string; name: string; service: string } | null; most: number }
+type PlaceSaid = { chapter: string; at: number; text: string };
+/** What the user says of a line, or of a mark: only what is here changes. */
+export interface LineSaid { name?: string; note?: string; anchor?: { kind: LineKind; key: string } | null }
+export interface LineMarkSaid { role?: LineRole; note?: string; place?: PlaceSaid }
 export type Told = '' | 'role' | 'after' | 'dates';
 export interface NamedPerson {
   key: string;

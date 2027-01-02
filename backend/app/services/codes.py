@@ -302,7 +302,7 @@ def _rename(keys: Sequence[str], place: Callable[[str], str], keep_parents: bool
             new_keys.append(path.lower())
         _save(conn, book)
         _move_lists(conn, {key_of(a): key_of(b) for a, b in every.items()})
-        done["goals"] = _move_goals(conn, {key_of(a): path_of(b) for a, b in every.items()})
+        done.update(_move_ties(conn, {key_of(a): path_of(b) for a, b in every.items()}))
         _record(conn, "join" if joins else "rename", ", ".join(labels), before, book, every, done)
         return new_keys
 
@@ -366,9 +366,10 @@ def undo(edit_id: int) -> None:
             redo_rules.forget_highlights(conn)
         renames = {new: old for old, new in json.loads(row["renames_json"]).items() if new and row["action"] == "rename"}
         _move_lists(conn, {key_of(new): key_of(old) for new, old in renames.items()})
-        for goal_id, (old, new) in changes.get("goals", {}).items():  # of two codes that were joined, each goal goes back to its own
-            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ? AND code = ?", (old, goal_id, new))
-        _move_goals(conn, {key_of(new): path_of(old) for new, old in renames.items()})
+        for name, table in TIED.items():
+            for row_id, (old, new) in changes.get(name, {}).items():  # of two codes that were joined, each goal or line goes back to its own
+                conn.execute(f"UPDATE {table} SET code = ? WHERE id = ? AND code = ?", (old, row_id, new))
+        _move_ties(conn, {key_of(new): path_of(old) for new, old in renames.items()})
 
     with db_session() as conn:
         row = conn.execute("SELECT * FROM code_edits WHERE id = ? AND undone = 0", (edit_id,)).fetchone()
@@ -411,7 +412,7 @@ def redo(edit_id: int) -> None:
         moves = {old: new for old, new in renames.items() if new}
         _move_lists(conn, {key_of(old): key_of(new) for old, new in moves.items()})
         if moves:
-            done["goals"] = _move_goals(conn, {key_of(old): path_of(new) for old, new in moves.items()})
+            done.update(_move_ties(conn, {key_of(old): path_of(new) for old, new in moves.items()}))
         if renames:
             redo_rules.forget_highlights(conn)
         conn.execute(
@@ -438,13 +439,20 @@ def _move_lists(conn: sqlite3.Connection, moves: Dict[str, str]) -> None:
         _set(conn, name, list(dict.fromkeys(moves.get(k, k) for k in _setting(conn, name, []))))
 
 
-def _move_goals(conn: sqlite3.Connection, moves: Dict[str, str]) -> Dict[int, List[str]]:
-    """The goals of the dissertation (`goals.py`) go with their codes. Gives the path each had, and the new one. Of a code that is deleted, the goal keeps the name."""
-    moved = {}
-    for goal_id, code in conn.execute("SELECT id, code FROM revision_goals WHERE code != ''").fetchall():
-        if (new := moves.get(code.lower(), code)) != code:
-            conn.execute("UPDATE revision_goals SET code = ? WHERE id = ?", (new, goal_id))
-            moved[goal_id] = [code, new]
+TIED = {"goals": "revision_goals", "lines": "through_lines"}  # what of the dissertation has a code, by its name in `changes_json`
+
+
+def _move_ties(conn: sqlite3.Connection, moves: Dict[str, str]) -> Dict[str, Dict[int, List[str]]]:
+    """
+    The goals and the through lines of the dissertation (`goals.py`, `through_lines.py`) go with their codes. Gives the path that each had, and the new one. Of
+    a code that is deleted, they keep the name.
+    """
+    moved: Dict[str, Dict[int, List[str]]] = {name: {} for name in TIED}
+    for name, table in TIED.items():
+        for row_id, code in conn.execute(f"SELECT id, code FROM {table} WHERE code != ''").fetchall():
+            if (new := moves.get(code.lower(), code)) != code:
+                conn.execute(f"UPDATE {table} SET code = ? WHERE id = ?", (new, row_id))
+                moved[name][row_id] = [code, new]
     return moved
 
 

@@ -1,4 +1,5 @@
-"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py, score.py, snapshots.py and goals.py."""
+"""The dissertation as a whole: see services/dissertation.py, people.py, support.py, through.py, score.py, snapshots.py, goals.py and
+through_lines.py."""
 
 import sqlite3
 from typing import Any, Callable, Dict, List, Literal, Optional
@@ -8,7 +9,9 @@ from pydantic import BaseModel, Field
 
 from app.db import db_session
 from app.routes._scope import Coded
-from app.services import dissertation, docx, goals, maps, people, score, snapshots, support, through
+from app.services import anchors, dissertation, docx, goals, maps, people, score, snapshots, support, through, through_lines
+from app.services.line_roles import Role
+from app.services.llm_provider import AIError
 
 router = APIRouter(prefix="/api/dissertation", tags=["dissertation"])
 
@@ -36,7 +39,7 @@ class Named(BaseModel):
 
 
 class Where(BaseModel):
-    """A paragraph: see `goals._located`."""
+    """A paragraph: see `anchors.located`."""
     chapter: str = Field(min_length=1, max_length=1000)
     at: int = -1
     text: str = Field(default="", max_length=5000)
@@ -56,6 +59,42 @@ class GoalChange(BaseModel):
 
 class NewGoal(GoalChange):
     title: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+class About(BaseModel):
+    """What a through line is about, by the `key` it has in the score of the dissertation, in the codebook or in the hypotheses."""
+    kind: through_lines.Kind
+    key: str = Field(min_length=1, max_length=500)
+
+
+class LineChange(BaseModel):
+    """Only what is sent changes."""
+    name: str = Field(default="", min_length=1, max_length=200, pattern=r"\S")
+    note: str = Field(default="", max_length=5000)
+    anchor: Optional[About] = None
+
+
+class NewLine(LineChange):
+    name: str = Field(min_length=1, max_length=200, pattern=r"\S")
+
+
+class NewMark(BaseModel):
+    place: Where
+    role: Role
+    note: str = Field(default="", max_length=5000)
+
+
+class MarkChange(BaseModel):
+    """Only what is sent changes. A role, also the one it has, reviews a suggestion."""
+    place: Optional[Where] = None
+    role: Role = "planted"
+    note: str = Field(default="", max_length=5000)
+
+
+class Suggest(BaseModel):
+    """`model` is the one that the user was told of, and `places`, all the passages that they agreed to send."""
+    model: str = Field(min_length=1, max_length=300)
+    places: List[Where] = Field(min_length=1, max_length=500)
 
 
 class Chosen(BaseModel):
@@ -211,13 +250,13 @@ def follow() -> List[Dict[str, Any]]:
 
 @router.get("/goals/paragraphs")
 def paragraphs(chapter: str = "", q: str = "") -> Dict[str, Any]:
-    return _answer(lambda conn: goals.paragraphs(conn, chapter, q))
+    return _answer(lambda conn: anchors.paragraphs(conn, chapter, q))
 
 
 @router.post("/goals/place")
 def goal_place(req: Where) -> Dict[str, Any]:
     """The paragraph that a goal would be tied to, before there is one."""
-    return _answer(lambda conn: goals.place(conn, **req.model_dump()))
+    return _answer(lambda conn: anchors.place(conn, **req.model_dump()))
 
 
 @router.post("/goals/export")
@@ -250,3 +289,74 @@ def delete_goal(goal_id: int) -> List[Dict[str, Any]]:
         return goals.listed(conn)
 
     return _answer(work)
+
+
+# --------------------------------------------------------------------------- the through lines
+
+
+def _lines(work: Callable[[sqlite3.Connection], Any]) -> List[Dict[str, Any]]:
+    """Does something to them, and gives them all."""
+    def done(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+        work(conn)
+        return through_lines.listed(conn)
+
+    return _answer(done)
+
+
+@router.post("/through-lines/follow")
+def follow_lines() -> List[Dict[str, Any]]:
+    """The through lines, after noting where their passages are now: as `/goals/follow`."""
+    return _answer(through_lines.follow)
+
+
+@router.post("/through-lines")
+def create_line(req: NewLine) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.create(conn, req.model_dump(exclude_unset=True)))
+
+
+@router.patch("/through-lines/marks/{mark_id}")
+def change_mark(mark_id: int, req: MarkChange) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.change_mark(conn, mark_id, req.model_dump(exclude_unset=True)))
+
+
+@router.delete("/through-lines/marks/{mark_id}")
+def unmark(mark_id: int) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.unmark(conn, mark_id))
+
+
+@router.patch("/through-lines/{line_id}")
+def change_line(line_id: int, req: LineChange) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.change(conn, line_id, req.model_dump(exclude_unset=True)))
+
+
+@router.delete("/through-lines/{line_id}")
+def delete_line(line_id: int) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.delete(conn, line_id))
+
+
+@router.get("/through-lines/{line_id}/passages")
+def line_passages(line_id: int) -> Dict[str, Any]:
+    """Where what a line is about is in the chapters, and the model that may be asked of the roles. Nothing is asked of it here."""
+    return _answer(lambda conn: through_lines.passages(conn, line_id))
+
+
+@router.post("/through-lines/{line_id}/marks")
+def mark(line_id: int, req: NewMark) -> List[Dict[str, Any]]:
+    return _lines(lambda conn: through_lines.mark(conn, line_id, req.model_dump()))
+
+
+@router.post("/through-lines/{line_id}/suggest")
+def suggest(line_id: int, req: Suggest) -> Dict[str, Any]:
+    """Asks the model of the texts for the role of these passages, which go to it. The screen only calls this after the user agreed, seeing who it is and how many they are."""
+    asked = _answer(lambda conn: through_lines.asking(conn, line_id, req.model, [p.model_dump() for p in req.places]))
+    try:
+        said = through_lines.ask(asked)
+    except AIError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return _answer(lambda conn: {**through_lines.suggested(conn, asked, said), "lines": through_lines.listed(conn)})
+
+
+@router.delete("/through-lines/{line_id}/suggestions")
+def discard(line_id: int) -> List[Dict[str, Any]]:
+    """Takes away the suggestions that were not reviewed."""
+    return _lines(lambda conn: through_lines.discard(conn, line_id))

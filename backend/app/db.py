@@ -78,8 +78,8 @@ CREATE TABLE IF NOT EXISTS school_members (
     PRIMARY KEY (school_id, thinker_id)
 );
 
--- The names that are of one person are in `same_people`, the counts of the dissertation on a day in `dissertation_snapshots`, and what the user
--- wants to do in it in `revision_goals`, which migrations make.
+-- The names that are of one person are in `same_people`, the counts of the dissertation on a day in `dissertation_snapshots`, what the user
+-- wants to do in it in `revision_goals`, and its through lines in `through_lines` and `through_line_marks`, which migrations make.
 -- Members of a current who are only cited: no work here is theirs, so they are not among the `thinkers`. `ingestor.ensure_thinker` moves them there when one arrives.
 CREATE TABLE IF NOT EXISTS school_names (
     school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
@@ -1002,7 +1002,7 @@ def _m25_revision_goals(conn: sqlite3.Connection) -> None:
                state TEXT NOT NULL DEFAULT 'todo', -- todo | done | dropped
                chapter TEXT NOT NULL DEFAULT '', -- the key it had when it was last seen; empty is the whole dissertation
                chapter_name TEXT NOT NULL DEFAULT '',
-               paragraph_json TEXT NOT NULL DEFAULT '', -- {opening, excerpt, section, now}: `goals.Kept`
+               paragraph_json TEXT NOT NULL DEFAULT '', -- {opening, excerpt, section, now}: `anchors.Kept`
                code TEXT NOT NULL DEFAULT '', -- the path, as `theme/subtheme`
                hypothesis_id INTEGER, -- it points to nothing for the database: the goal stays when the hypothesis is deleted
                hypothesis TEXT NOT NULL DEFAULT '', -- its title, to say which one it was
@@ -1012,6 +1012,46 @@ def _m25_revision_goals(conn: sqlite3.Connection) -> None:
            )"""
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_revision_goals ON revision_goals (folder, state)")
+
+
+def _m26_through_lines(conn: sqlite3.Connection) -> None:
+    """The through lines of the dissertation, and the passages that the user, or the AI for them to check, gave a role in one: see services/through_lines.py."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS through_lines (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               folder TEXT NOT NULL, -- of the dissertation, as `snapshots._folder` writes it
+               name TEXT NOT NULL,
+               note TEXT NOT NULL DEFAULT '',
+               -- What says where to look for its passages: one of these at most. Each has its name too, as the line stays when it is deleted.
+               vocabulary_id INTEGER, -- a term or a place
+               vocabulary TEXT NOT NULL DEFAULT '',
+               person_key TEXT NOT NULL DEFAULT '', -- as in `people.everywhere`
+               person_name TEXT NOT NULL DEFAULT '',
+               code TEXT NOT NULL DEFAULT '', -- the path, as `theme/subtheme`
+               hypothesis_id INTEGER,
+               hypothesis TEXT NOT NULL DEFAULT '',
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS through_line_marks (
+               id INTEGER PRIMARY KEY AUTOINCREMENT,
+               through_line_id INTEGER NOT NULL REFERENCES through_lines(id) ON DELETE CASCADE,
+               chapter TEXT NOT NULL, -- these three as in `revision_goals`
+               chapter_name TEXT NOT NULL,
+               paragraph_json TEXT NOT NULL,
+               role TEXT NOT NULL, -- planted | developed | resumed | closed
+               note TEXT NOT NULL DEFAULT '',
+               source TEXT NOT NULL DEFAULT 'user', -- user | ai: who gave it its first role
+               reviewed INTEGER NOT NULL DEFAULT 1, -- 0: a suggestion of the AI that the user did not confirm
+               ai_reason TEXT NOT NULL DEFAULT '', -- what the AI said of it
+               created_at TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+           )"""
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_through_lines ON through_lines (folder)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_through_line_marks ON through_line_marks (through_line_id)")
 
 
 MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
@@ -1040,6 +1080,7 @@ MIGRATIONS: List[Callable[[sqlite3.Connection], None]] = [
     _m23_same_people,
     _m24_dissertation_snapshots,
     _m25_revision_goals,
+    _m26_through_lines,
 ]
 
 

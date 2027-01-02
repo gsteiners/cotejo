@@ -574,6 +574,57 @@ def _as_books(conn: sqlite3.Connection) -> Tuple[List[Dict[str, Any]], Dict[int,
 # --------------------------------------------------------------------------- coded and not used
 
 
+Spot = Tuple[int, int, int, int]  # chapter, paragraph, start, end
+
+
+def _passages(conn: sqlite3.Connection, highlights: Iterable[int]) -> List[sqlite3.Row]:
+    """What `Used.of` has to know of some highlights."""
+    return conn.execute(
+        """SELECT h.id, COALESCE(h.text, '') AS text, COALESCE(h.page_label, '') AS page_label, COALESCE(p.printed_page, '') AS printed_page, d.work_id
+           FROM highlights h JOIN documents d ON d.id = h.document_id LEFT JOIN pages p ON p.document_id = d.id AND p.page_num = h.page_num
+           WHERE h.id IN (SELECT value FROM json_each(?)) ORDER BY h.page_num, h.id""", (json.dumps([*highlights]),)
+    ).fetchall()
+
+
+def using_code(conn: sqlite3.Connection, whole: Whole, path: str) -> List[Spot]:
+    """Where the chapters cite the page of a highlight with this code, or with one under it, or quote it."""
+    chapters = Used(conn, whole)
+    return [at for r in _passages(conn, coded._marks(conn, listed([path]), None, False)) for at in chapters.of(r["work_id"], (r["printed_page"], r["page_label"]), r["text"])]
+
+
+def using_evidence(conn: sqlite3.Connection, whole: Whole, evidence: Iterable[Mapping[str, Any]]) -> List[Spot]:
+    """The same of the passages of a hypothesis, which have a copy of what they say."""
+    chapters = Used(conn, whole)
+    return [at for e in evidence for at in chapters.of(e.get("work_id") or 0, (str(e.get("printed_page") or ""),), e.get("quote") or "")]
+
+
+class Used:
+    """Where the chapters use what is in the works: by citing its page, or by quoting it."""
+
+    def __init__(self, conn: sqlite3.Connection, whole: Whole, chapter: str = ""):
+        shelf = _Shelf(conn)
+        self._pages: Dict[int, Dict[str, List[Spot]]] = defaultdict(lambda: defaultdict(list))
+        self._said: Dict[int, List[Tuple[str, Spot]]] = defaultdict(list)
+        self.cited: Counter = Counter()  # how many times each work is
+        for n, c in enumerate(whole.chapters):
+            if chapter and c.key != chapter:
+                continue
+            for use in _read_uses(c):
+                if not use.primary and (known := shelf.of_use(use)) and known.work_id:
+                    self.cited[known.work_id] += 1
+                    for page in pages_of(use.page):
+                        self._pages[known.work_id][page].append((n, use.paragraph, *span(c.paragraphs[use.paragraph], use)))
+            for q in c.quotations:
+                if q.use and not q.use.primary and (known := shelf.of_use(q.use.via or q.use)) and known.work_id:
+                    self._said[known.work_id].append((_plain(q.text), (n, q.paragraph, q.start, q.end)))
+
+    def of(self, work_id: int, pages: Iterable[str], text: str) -> List[Spot]:
+        """Of a passage of a work, by the numbers that its page may have and by what it says."""
+        text = _plain(text)
+        quoted = [at for said, at in self._said.get(work_id, ()) if len(said) > 20 and (said in text or text in said)] if len(text) > 20 else []
+        return [*quoted, *(at for page in {*pages} - {""} for at in self._pages.get(work_id, {}).get(page, ()))]
+
+
 def unused_codes(conn: sqlite3.Connection, code: Sequence[str], every: bool = False, chapter: str = "") -> Dict[str, Any]:
     """
     The highlights with these codes, by work, and which of them a chapter already used: it cites the page the highlight is on, or quotes it.
@@ -582,30 +633,10 @@ def unused_codes(conn: sqlite3.Connection, code: Sequence[str], every: bool = Fa
     codes = listed(code)
     marks = coded._marks(conn, codes, None, every) if codes else {}
     whole, _ = read(conn)
-    shelf = _Shelf(conn)
-    pages: Dict[int, Set[str]] = defaultdict(set)
-    said: Dict[int, List[str]] = defaultdict(list)
-    cited: Counter = Counter()
-    for c in whole.chapters:
-        if chapter and c.key != chapter:
-            continue
-        for use in _read_uses(c):
-            if not use.primary and (known := shelf.of_use(use)) and known.work_id:
-                cited[known.work_id] += 1
-                pages[known.work_id].update(pages_of(use.page))
-        for q in c.quotations:
-            if q.use and not q.use.primary and (known := shelf.of_use(q.use.via or q.use)) and known.work_id:
-                said[known.work_id].append(_plain(q.text))
+    chapters = Used(conn, whole, chapter)
     by_work: Dict[int, Dict[str, List[int]]] = defaultdict(lambda: {"used": [], "left": []})
-    for r in conn.execute(
-        """SELECT h.id, h.text, h.page_label, h.page_num, d.id AS document_id, d.work_id FROM highlights h JOIN documents d ON d.id = h.document_id
-           WHERE h.id IN (SELECT value FROM json_each(?)) ORDER BY h.page_num, h.id""", (json.dumps([*marks]),)
-    ).fetchall():
-        printed = conn.execute("SELECT printed_page FROM pages WHERE document_id = ? AND page_num = ?", (r["document_id"], r["page_num"])).fetchone()
-        numbers = {n for n in ((printed and printed[0]) or "", r["page_label"] or "") if n} if cited[r["work_id"]] else set()
-        text = _plain(r["text"] or "")
-        used = bool(numbers & pages[r["work_id"]]) or len(text) > 20 and any(q in text or text in q for q in said[r["work_id"]] if len(q) > 20)
-        by_work[r["work_id"]]["used" if used else "left"].append(r["id"])
-    works = [{**w, **by_work[w["id"]], "cited": cited[w["id"]]} for w in maps._works(conn, by_work)]
+    for r in _passages(conn, marks):
+        by_work[r["work_id"]]["used" if chapters.of(r["work_id"], (r["printed_page"], r["page_label"]), r["text"]) else "left"].append(r["id"])
+    works = [{**w, **by_work[w["id"]], "cited": chapters.cited[w["id"]]} for w in maps._works(conn, by_work)]
     works.sort(key=lambda w: (not w["left"], w["cited"] > 0, -len(w["left"]), w["title"]))
     return {"total": len(marks), "used": sum(len(w["used"]) for w in works), "works": works}

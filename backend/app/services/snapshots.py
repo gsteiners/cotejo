@@ -32,7 +32,7 @@ from app.services.dissertation import Whole, choices, choose, entries, noted, re
 from app.services.names import name_tokens, strip_accents
 
 USER, PROGRAM = "user", "program"
-KEPT = ("dissertation_snapshots", "revision_goals")  # the tables of what is kept for a folder: see goals.py
+KEPT = ("dissertation_snapshots", "revision_goals", "through_lines")  # the tables of what is kept for a folder: see goals.py and through_lines.py
 DAYS = 7  # without a snapshot of any kind before the program makes one
 DELETED = "snapshot_deleted"  # in `choices`: the day of the last one that the user deleted, or the program would make it again at once
 
@@ -151,15 +151,15 @@ def delete(conn: sqlite3.Connection, snapshot_id: int) -> List[Row]:
 
 
 def left(conn: sqlite3.Connection) -> Optional[Row]:
-    """A folder that is gone and whose snapshots, and goals, may be of the dissertation of now. Never to the example, and not when it is back in its place."""
+    """A folder that is gone and whose snapshots, goals and through lines may be of the dissertation of now. Never to the example, and not when it is back in its place."""
     chosen = choices(conn)
     if not chosen["folder"] or Path(chosen["folder"]) == dissertation.EXAMPLE:
         return None
     for folder in reversed(chosen["left"]):
         if _folder(folder) != _folder(chosen["folder"]) and not Path(folder).is_dir():
-            count, goals = (conn.execute(f"SELECT COUNT(*) FROM {table} WHERE folder = ?", (_folder(folder),)).fetchone()[0] for table in KEPT)
-            if count or goals:
-                return {"folder": folder, "count": count, "goals": goals}
+            count, goals, lines = (conn.execute(f"SELECT COUNT(*) FROM {table} WHERE folder = ?", (_folder(folder),)).fetchone()[0] for table in KEPT)
+            if count or goals or lines:
+                return {"folder": folder, "count": count, "goals": goals, "lines": lines}
     return None
 
 

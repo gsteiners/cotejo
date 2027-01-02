@@ -288,7 +288,7 @@ class TestGoals(GoalCase):
         old.rename(new)
         self.addCleanup(new.rename, old)
         left = self.call(method="PUT", body={"folder": str(new)})["left"]
-        self.assertEqual(left, {"folder": str(old), "count": 0, "goals": 1})
+        self.assertEqual(left, {"folder": str(old), "count": 0, "goals": 1, "lines": 0})
         self.assertEqual(self.call("/goals/follow", "POST"), [])
         self.assertIsNone(self.call("/snapshots/bring", "POST", {"folder": str(old), "on": True})["left"])
         self.assertEqual(self.where()[0], "here")
@@ -331,6 +331,7 @@ class TestCodes(CodeCase):
         self.call("PUT", "/api/dissertation", {"folder": temp.name})
 
     def forget(self):
+        super().forget()
         with db.db_session() as conn:
             conn.execute("DELETE FROM revision_goals")
             conn.execute("DELETE FROM app_settings WHERE key = 'dissertation'")

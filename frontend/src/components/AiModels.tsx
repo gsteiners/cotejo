@@ -54,9 +54,9 @@ export function AiModels({ data, models, text, pictures, onText, onPictures, now
           </label>
           <p className="text-muted text-xs">
             {text === 'none' ? tr`Tudo funciona sem IA: as buscas devolvem os trechos, só não vem um comentário sobre eles.`
-              : tr`Comenta os trechos nas perguntas, afirmações e hipóteses da Dissertação, escreve os resumos dos Mapas e, se você quiser, revisa as citações.`}{' '}
-            {text === 'ollama' && tr`O modelo roda aqui e nenhum texto do acervo sai do computador. O Ollama precisa estar instalado e aberto.`}
-            {isPaid(text) && tr`O que você pergunta e os trechos do acervo que respondem são enviados ao ${SERVICES[text][0]}, só quando você pede.`}
+              : tr`Comenta os trechos nas perguntas, afirmações e hipóteses da Dissertação, escreve os resumos dos Mapas, sugere papéis nos Fios condutores e, se você quiser, revisa as citações.`}{' '}
+            {text === 'ollama' && tr`O modelo roda aqui e nenhum texto do acervo ou da dissertação sai do computador. O Ollama precisa estar instalado e aberto.`}
+            {isPaid(text) && tr`O que você pergunta, os trechos do acervo que respondem e os trechos da dissertação que você escolhe em um fio condutor são enviados ao ${SERVICES[text][0]}, só quando você pede.`}
           </p>
           {key(text)}
           {model(text, false)}

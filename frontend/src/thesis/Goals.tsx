@@ -4,11 +4,12 @@ import { useShared } from '../App';
 import { Row } from '../csv';
 import { IconButton, IconLink } from '../icons';
 import { tr, trn } from '../lang';
-import { cut, ExportCsv, times, useMap } from '../maps/shared';
+import { cut, ExportCsv, useMap } from '../maps/shared';
 import { dayOf } from '../reader/Closing';
 import { href } from '../route';
-import { Dissertation, Goal, GoalPlace, GoalSaid, GoalState } from '../types';
-import { Dialog, Empty, ErrorNote, fileName, Loading, saveFile, Tabs, useAction, useData, useSettled } from '../ui';
+import { Dissertation, Goal, GoalSaid, GoalState } from '../types';
+import { Dialog, Empty, ErrorNote, fileName, Loading, saveFile, Tabs, useAction, useData } from '../ui';
+import { Before, HOW, Notice, Paragraphs, Tied } from './Anchor';
 import { OfDissertation } from './Folder';
 
 // What the user wants to do in the dissertation, and the places of the text it is tied to. How they are found again: services/goals.py.
@@ -92,16 +93,16 @@ function List({ d }: { d: Dissertation }) {
 
 const TITLE = tr`Metas de revisão`;
 const IconSample = () => <svg className="inline w-3.5 h-3.5 align-text-bottom" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 21V4h13l-3 4.5 3 4.5H5" /></svg>;
-/** What the list says of the place, and the sheet too. */
-const HOW: Record<GoalPlace['how'], string> = {
-  here: tr`no lugar`, like: tr`o trecho foi reescrito`, lost: tr`o trecho mudou`, unread: tr`não consegui ler os capítulos`, off: tr`o arquivo está fora dos capítulos`,
+const NOTICE = {
+  unread: tr`Não consegui ler todos os capítulos agora. O trecho pode estar no que falta, e a meta espera por ele.`,
+  lost: tr`Não encontrei no texto nenhum que comece assim, nem um parecido. A meta continua aqui.`,
 };
 
 function One({ goal: g, d, onChange }: { goal: Goal; d: Dissertation; onChange: (all: Goal[]) => void }) {
   const [editing, setEditing] = useState<'' | 'all' | 'place'>('');
   const { busy, error, run } = useAction();
   const put = (said: GoalSaid) => run(async () => onChange(await api.changeGoal(g.id, said)));
-  const tie = (p: { chapter: string; at: number; excerpt: string }) => put({ place: { chapter: p.chapter, at: p.at, text: p.excerpt } });
+  const tie = (p: Tied) => put({ place: { chapter: p.chapter, at: p.at, text: p.excerpt } });
   const open = g.state === 'todo';
   const p = g.place;
   return (
@@ -119,7 +120,8 @@ function One({ goal: g, d, onChange }: { goal: Goal; d: Dissertation; onChange: 
           {p.how === 'like' && open && <Before text={p.before} label={tr`Quando você prendeu a meta`} />}
           <p className={p.heading ? 'font-semibold' : 'quote'}>{cut(p.excerpt, 260)}</p>
           <p className="text-xs text-muted mt-1">{[!p.heading && p.section !== g.chapter_name && p.section, p.heading && tr`título de seção`].filter(Boolean).join(' · ')}</p>
-          {p.how !== 'here' && <Notice goal={g} place={p} busy={busy} onTie={tie} onChoose={() => setEditing('place')} onLoose={() => put({ place: null })} />}
+          {(p.how === 'like' || p.how === 'lost') && !open ? <p className="text-xs text-muted mt-1">{p.how === 'like' ? tr`O trecho foi reescrito desde que você prendeu a meta.` : tr`O trecho mudou desde que você prendeu a meta.`}</p>
+            : p.how !== 'here' && <Notice place={p} says={NOTICE} busy={busy} onTie={tie} onChoose={() => setEditing('place')} onLoose={() => put({ place: null })} />}
         </div>
       )}
       {g.missing && <p className="text-xs text-warn mt-1">{g.missing === 'lost' ? tr`Não encontrei mais este capítulo. A meta continua aqui: escolha outro em Editar a meta.` : g.missing === 'off' ? tr`O arquivo deste capítulo está desmarcado em Pasta e capítulos.` : tr`Não consegui ler todos os capítulos agora, e este é um dos que faltam.`}</p>}
@@ -134,40 +136,10 @@ function One({ goal: g, d, onChange }: { goal: Goal; d: Dissertation; onChange: 
   );
 }
 
-const Before = ({ text, label }: { text: string; label: string }) => <p className="text-xs text-muted mb-1.5"><strong className="font-medium">{label}:</strong> {cut(text, 260)}</p>;
-
-/** Why the place is not for certain, and what the user may do. */
-function Notice({ goal: g, place: p, busy, onTie, onChoose, onLoose }: { goal: Goal; place: GoalPlace; busy: boolean; onTie: (p: { chapter: string; at: number; excerpt: string }) => void; onChoose: () => void; onLoose: () => void }) {
-  if (p.how === 'unread') return <p className="text-xs text-warn mt-1">{tr`Não consegui ler todos os capítulos agora. O trecho pode estar no que falta, e a meta espera por ele.`}</p>;
-  if (p.how === 'off') return <p className="text-xs text-warn mt-1">{tr`O arquivo deste trecho está desmarcado em Pasta e capítulos.`}</p>;
-  if (g.state !== 'todo') return <p className="text-xs text-muted mt-1">{p.how === 'like' ? tr`O trecho foi reescrito desde que você prendeu a meta.` : tr`O trecho mudou desde que você prendeu a meta.`}</p>;
-  return (
-    <div className="mt-2 text-xs">
-      <p><strong className="text-warn">{p.how === 'like' ? tr`O trecho foi reescrito.` : tr`O trecho mudou.`}</strong> {p.how === 'like' ? tr`Este é o mais parecido com o de antes. É ele?` : tr`Não encontrei no texto nenhum que comece assim, nem um parecido. A meta continua aqui.`}</p>
-      {p.maybe.length > 0 && (
-        <ul className="my-2">
-          {p.maybe.map((m) => (
-            <li key={`${m.chapter}\n${m.at}`} className="border-t border-line py-1.5 flex items-start gap-3">
-              <span className="flex-1 min-w-0"><span className="text-muted">{tr`Seria este?`}</span> {cut(m.excerpt, 200)}{m.section && <span className="text-muted"> ({m.section})</span>}</span>
-              <button className="btn" disabled={busy} onClick={() => onTie(m)}>{tr`É este`}</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap gap-2 mt-2">
-        {p.how === 'like' && <button className="btn" disabled={busy} onClick={() => onTie(p)}>{tr`É este`}</button>}
-        <button className="btn" disabled={busy} onClick={onChoose}>{tr`Escolher outro lugar`}</button>
-        <button className="btn" disabled={busy} onClick={onLoose}>{tr`Soltar do trecho`}</button>
-      </div>
-    </div>
-  );
-}
-
 // --------------------------------------------------------------------------- making and changing one
 
 /** What another screen knows of a goal before it is made. `text` is a passage of the chapter, and `section`, the name of one. */
 export interface GoalStart { title?: string; note?: string; chapter?: string; text?: string; section?: string; code?: string; hypothesis?: number }
-type Tied = { chapter: string; at: number; excerpt: string; section: string; heading: boolean };
 
 function GoalDialog({ d, goal: g, start = {}, choosing = false, onSaved, onClose }: {
   d: Dissertation; goal?: Goal; start?: GoalStart; /** To give it another place, and no more. */ choosing?: boolean; onSaved: (all: Goal[]) => void; onClose: () => void;
@@ -251,34 +223,6 @@ function GoalDialog({ d, goal: g, start = {}, choosing = false, onSaved, onClose
         <div className="flex gap-2"><button className="btn btn-primary" disabled={busy || !found.data}>{g ? tr`Guardar` : tr`Criar meta`}</button><button type="button" className="btn" onClick={onClose}>{tr`Cancelar`}</button></div>
       </form>
     </Dialog>
-  );
-}
-
-/** The paragraphs of a chapter, or of all, to choose one by its words. */
-function Paragraphs({ d, chapter, onPick }: { d: Dissertation; chapter: string; onPick: (p: Tied) => void }) {
-  const [q, setQ] = useState('');
-  const asked = useSettled(q.trim(), 200);
-  const { data, error } = useData(() => api.goalParagraphs(chapter, asked), [chapter, asked]);
-  const names = new Map(d.chapters.map((c) => [c.key, c.name]));
-  return (
-    <div className="mt-2 border border-line rounded p-2">
-      <input className="field" type="search" data-first value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} placeholder={chapter ? tr`Palavras do trecho, neste capítulo` : tr`Palavras do trecho, em todos os capítulos`} aria-label={tr`Procurar o trecho`} />
-      {!data ? <Loading error={error} /> : (
-        <>
-          <p className="text-xs text-muted my-1.5">{data.total > data.items.length ? tr`São ${data.total}; aparecem os ${data.items.length} primeiros. Escreva mais uma palavra.` : times(data.total, tr`trecho`, tr`trechos`)}</p>
-          <ul className="max-h-64 overflow-y-auto">
-            {data.items.map((p) => (
-              <li key={`${p.chapter}\n${p.at}`} className="border-t border-line">
-                <button type="button" className="row w-full text-left py-1.5 px-1 rounded-none text-xs" onClick={() => onPick(p)}>
-                  <span className={p.heading ? 'font-semibold' : ''}>{cut(p.excerpt, 180)}</span>
-                  {!chapter && <span className="block text-muted">{cut(names.get(p.chapter) ?? '', 70)}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </div>
   );
 }
 

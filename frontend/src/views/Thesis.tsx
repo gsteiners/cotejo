@@ -12,6 +12,7 @@ import { Bridge } from '../thesis/Bridge';
 import { Excerpts } from '../thesis/Excerpts';
 import { Gaps } from '../thesis/Gaps';
 import { Goals, MakeGoal } from '../thesis/Goals';
+import { ThroughLines } from '../thesis/Lines';
 import { Review } from '../thesis/Review';
 import { Support } from '../thesis/Support';
 import { WholeDissertation } from '../thesis/Whole';
@@ -19,8 +20,8 @@ import { ClaimChoices, ClaimOf, Evidence, HYPOTHESIS_STATUS, Hypothesis, Side, p
 import { Empty, ErrorNote, Loading, useAction, useData } from '../ui';
 
 const LIBRARY = { perguntas: tr`Perguntas`, ponte: tr`Ponte entre coleções`, lacunas: tr`Lacunas`, fichamento: tr`Fichamento` };
-const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia`, metas: tr`Metas de revisão` };
-const WIDE = ['ponte', 'lacunas', 'inteira', 'apoio'];
+const WRITING = { hipoteses: tr`Hipóteses`, afirmacao: tr`Conferir afirmação`, revisor: tr`Revisor do capítulo`, inteira: tr`Dissertação inteira`, apoio: tr`Em que se apoia`, metas: tr`Metas de revisão`, fios: tr`Fios condutores` };
+const WIDE = ['ponte', 'lacunas', 'inteira', 'apoio', 'fios'];
 const GROUPS: Groups = [[tr`Acervo`, LIBRARY], [tr`Escrita`, WRITING]];
 
 export function Thesis() {
@@ -30,7 +31,7 @@ export function Thesis() {
     <div className={`p-4 mx-auto ${WIDE.includes(part) ? 'max-w-[1500px]' : 'max-w-5xl'}`}>
       <AreaNav area="dissertacao" label={tr`Dissertação`} groups={GROUPS} current={part} />
       {part === 'perguntas' ? <Questions /> : part === 'ponte' ? <Bridge /> : part === 'lacunas' ? <Gaps /> : part === 'fichamento' ? <Excerpts />
-        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : part === 'metas' ? <Goals /> : <Review />}
+        : part === 'hipoteses' ? <Hypotheses /> : part === 'afirmacao' ? <Claim /> : part === 'inteira' ? <WholeDissertation /> : part === 'apoio' ? <Support /> : part === 'metas' ? <Goals /> : part === 'fios' ? <ThroughLines /> : <Review />}
     </div>
   );
 }

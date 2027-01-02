@@ -615,7 +615,6 @@ class TestBalance(WholeCase):
         self.assertEqual(self.call("/support/balance")["chapters"], [])
 
 
-@unittest.skipUnless(dissertation.EXAMPLE.is_dir(), "there are no example chapters here")
 class TestSources(WholeCase):
     """The sources of the chapters against those of the works that were read."""
 
@@ -760,6 +759,7 @@ class TestSources(WholeCase):
         self.assertEqual((found["chapters"], found["own"], found["both"], found["citations"]), ([], [], [], 0))
 
 
+@unittest.skipUnless(dissertation.EXAMPLE.is_dir(), "there are no example chapters here")
 class TestExample(WholeCase):
     def test_the_example_shows_something_in_every_part(self):
         told = self.call(method="PUT", body={"folder": str(dissertation.EXAMPLE)})

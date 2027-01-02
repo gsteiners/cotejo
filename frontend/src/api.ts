@@ -4,7 +4,7 @@ import type { MarkLink } from './reader/links';
 
 import type { PagesByQuality } from './types';
 import type {
-  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, DaySums, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, GoalParagraph, GoalSaid, GroupBy, Highlight,
+  AgesMap, ApudMap, Area, AiModel, AiOpinions, AiProgress, Answer, AskKind, Asked, AuthorDetail, Balance, Board, BoardFile, BoardSaved, BookBy, BookMap, BookSearch, Bootstrap, Box, Bridge, Bundle, Captioned, Figure, ExchangeLook, Originals, ChapterPlace, ChapterWords, SharedParagraph, Through, Checking, CitationLimit, Cited, CitedDetail, CitedPlace, ClaimChoices, ClaimOf, CitedSummary, CitedTogether, Closed, CodedPassages, CodeLimit, CodeMatrix, CodeQuestion, CodeTree, CodesTogether, Correction, CouplingMap, Coverage, CrossReadings, CitedPerson, PersonPlace, CurrentDetail, CurrentNode, CurrentsCrossed, DaySums, Dissertation, DocumentInfo, Excerpts, FocusMap, FoundHit, FoundPlace, Gaps, Goal, LineMarkSaid, LinePassages, LineSaid, ThroughLine, GoalParagraph, GoalSaid, GroupBy, Highlight,
   HighlightChange, HighlightEdit, Hypothesis, InVault, JoinGroup, Ledger, MapFilters, MapPassages, MatrixBy, Maxqda, MaxqdaApplied, MaxqdaProgress, MyNote, NetworkMap, Note, NoteWish, ObsidianNote, ObsidianWritten, OldHighlights, Outbox, PageContent, People, Place, Reading, ReadingNotes, Redoable, RescanOffer, Rescans, Review, Scope, Score, ScoreOf, SelectedWords, Settings, SharedBoards, SharedUniverse, Signed, Side, Snapshot, SourceMatrix, SourceSides, SourcesMap, StaleTexts, StreamEvent, Suggestion, Support, SyncResult, Tablet, TabletAction, TabletProgress, CheckedPage, TextAnswer, TextCheck, TextMarks, TextQualities, ThemesBy, ThemesMap, Told, Translation, Tried, Universe, UnusedCodes, Vocabulary, VocabularyBy, VocabularyKind, VocabularyPassages, WaitingTexts, Work, WorkDetail, WorkGroup, ZoteroItem, ZoteroOverview,
 } from './types';
 
@@ -349,6 +349,18 @@ export const api = {
   dissertationWordPlaces: (id: number, chapter: string, notes: boolean) => call<{ chapter: string; places: ChapterPlace[] }[]>(`/api/dissertation/words/${id}?${query({ chapter, notes: String(notes) })}`),
   dissertationThrough: (id: number, chapter: string, notes: boolean) => call<Through>(`/api/dissertation/words/${id}/through?${query({ chapter, notes: String(notes) })}`),
   dissertationSharedParagraphs: (id: number, by: string, chapter: string, notes: boolean) => call<SharedParagraph[]>(`/api/dissertation/words/${id}/through/paragraphs?${query({ by, chapter, notes: String(notes) })}`),
+  throughLines: () => call<ThroughLine[]>('/api/dissertation/through-lines/follow', 'POST'),
+  createLine: (said: LineSaid & { name: string }) => call<ThroughLine[]>('/api/dissertation/through-lines', 'POST', said),
+  changeLine: (id: number, said: LineSaid) => call<ThroughLine[]>(`/api/dissertation/through-lines/${id}`, 'PATCH', said),
+  deleteLine: (id: number) => call<ThroughLine[]>(`/api/dissertation/through-lines/${id}`, 'DELETE'),
+  /** Where what the line is about is in the chapters, and which model may be asked of the roles. Asks it nothing. */
+  linePassages: (id: number) => call<LinePassages>(`/api/dissertation/through-lines/${id}/passages`),
+  markLine: (id: number, said: Required<Pick<LineMarkSaid, 'role' | 'place'>>) => call<ThroughLine[]>(`/api/dissertation/through-lines/${id}/marks`, 'POST', said),
+  changeLineMark: (id: number, said: LineMarkSaid) => call<ThroughLine[]>(`/api/dissertation/through-lines/marks/${id}`, 'PATCH', said),
+  deleteLineMark: (id: number) => call<ThroughLine[]>(`/api/dissertation/through-lines/marks/${id}`, 'DELETE'),
+  /** These passages go to the model, which must be the one that the user saw. */
+  suggestRoles: (id: number, model: string, places: NonNullable<LineMarkSaid['place']>[]) => call<{ suggested: number; left_out: number; lines: ThroughLine[] }>(`/api/dissertation/through-lines/${id}/suggest`, 'POST', { model, places }),
+  discardSuggestions: (id: number) => call<ThroughLine[]>(`/api/dissertation/through-lines/${id}/suggestions`, 'DELETE'),
   dissertationScore: (of: ScoreOf, notes: boolean) => call<Score>(`/api/dissertation/score?${query({ of, notes: String(notes) })}`),
   dissertationScorePlaces: (of: ScoreOf, key: string, section: string, notes: boolean) => call<ChapterPlace[]>(`/api/dissertation/score/places?${query({ of, key, section, notes: String(notes) })}`),
   dissertationSupport: () => call<Support>('/api/dissertation/support'),

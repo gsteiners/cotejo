@@ -54,7 +54,8 @@ export function KeepSnapshot({ onChange, onClose }: { onChange: Changed; onClose
 /** When another folder is chosen and the old one is gone: only the user knows whether it is the same dissertation. */
 export function LeftSnapshots({ left, onChange }: { left: NonNullable<Dissertation['left']>; onChange: (d: Dissertation) => void }) {
   const { busy, error, run } = useAction();
-  const kept = [left.count && times(left.count, tr`retrato guardado`, tr`retratos guardados`), left.goals && times(left.goals, tr`meta`, tr`metas`)].filter(Boolean).join(tr` e `);
+  const all = [left.count && times(left.count, tr`retrato guardado`, tr`retratos guardados`), left.goals && times(left.goals, tr`meta`, tr`metas`), left.lines && times(left.lines, tr`fio condutor`, tr`fios condutores`)].filter(Boolean);
+  const kept = [all.slice(0, -1).join(', '), ...all.slice(-1)].filter(Boolean).join(tr` e `);
   const answer = (on: boolean) => run(async () => onChange(await api.bringSnapshots(left.folder, on)));
   return (
     <div role="status" className="mt-3 pt-3 border-t border-line">
