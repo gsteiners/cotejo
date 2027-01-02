@@ -1,5 +1,5 @@
-# The installer, from a clean clone. With a tag `v1.1.0` it leaves a draft of the release, which somebody reads and publishes; by hand
-# (Actions, Release, Run workflow) it does the same but for the draft, and the installer stays some days among the files of that run.
+# The installer of Windows and the package of Linux, from a clean clone. With a tag `v1.1.0` it leaves a draft of the release, which somebody reads and publishes; by hand
+# (Actions, Release, Run workflow) it does the same but for the draft, and the two stay some days among the files of that run.
 name: Release
 
 on:
@@ -55,9 +55,6 @@ jobs:
           # The same with a later number, only to try an update.
           & $iscc /Q "/DVersion=99.0.0" "/DPack=lzma2/fast" "/DFolder=$PWD\build\Cotejo" "/O$PWD\build\newer" packaging\cotejo.iss
           if ($LASTEXITCODE) { exit 1 }
-          cd build\out
-          $sum = (Get-FileHash Cotejo-Setup-$version.exe -Algorithm SHA256).Hash.ToLower()
-          [IO.File]::WriteAllText("$PWD\SHA256SUMS.txt", "$sum  Cotejo-Setup-$version.exe`n")  # with no CR, which sha256sum would take for part of the name
       - name: Install it, use it, update it and uninstall it
         shell: powershell
         run: |
@@ -73,9 +70,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - name: Build
+        run: |
+          (cd frontend && bun install --frozen-lockfile && bun run build)
+          uv run --no-project python packaging/folder.py build/Cotejo
+          (cd backend && uv run --frozen python -c "from tests import files; open('../build/livro.pdf', 'wb').write(files.book())")
+      - name: Pack
+        run: |
+          uv run --no-project python packaging/deb.py build/Cotejo build/out
+          # The same with a later number, only to try an update.
+          uv run --no-project python packaging/deb.py build/Cotejo build/newer --version 99.0.0 --fast
+      # The oldest that it promises and the newest, as they come and with no network: what they have not got is seen.
+      - name: Install it, use it, update it and remove it
+        run: |
+          cp packaging/prove.py build/
+          for system in debian:10-slim debian:13-slim ubuntu:20.04 ubuntu:24.04; do
+            echo "== $system"
+            docker pull --quiet "$system"
+            docker run --rm --init --network none --cap-add SYS_PTRACE --volume "$PWD/build:/x:ro" "$system" bash -c '
+              dpkg-deb -x /x/out/*.deb /tmp/x && /tmp/x/opt/cotejo/python/bin/python3 -B /x/prove.py /x/out/*.deb /x/newer/*.deb /x/livro.pdf'
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux
+          path: build/out/
+          if-no-files-found: error
+          retention-days: 7
+
   draft:
     if: github.ref_type == 'tag'
-    needs: [check, windows]
+    needs: [check, windows, linux]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -89,5 +122,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cd out && sha256sum --check SHA256SUMS.txt
+          cd out && sha256sum *.deb *.exe >SHA256SUMS.txt
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Cotejo ${GITHUB_REF_NAME#v}" --generate-notes ./*

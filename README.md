@@ -32,6 +32,23 @@ Download `Cotejo-Setup-….exe` from the page of [versions](https://github.com/g
 - **To update**, install the new version over the old one. The program does not look for versions by itself: *Settings*, *About Cotejo*, says which one you have.
 - **Your library is in `%LOCALAPPDATA%\Cotejo`**, apart from the program. Updating and uninstalling never touch it. If you uninstall Cotejo and do not want the library any more, delete that folder.
 
+### On Ubuntu, Mint or Debian, with the package
+
+Download `cotejo_…_amd64.deb` from the same page. Open it with the program that installs applications, or in a terminal, in the folder where it is:
+
+```bash
+sudo apt install ./cotejo_*_amd64.deb
+```
+
+It is for computers of 64 bits (x86-64) with Ubuntu 20.04, Debian 10 or later, or what is made from them. Cotejo then opens from the menu, in the browser.
+
+- **Closing the tab does not close Cotejo.** Use the power button at the top right.
+- **To update**, install the new version over the old one. If Cotejo is open, it is closed first; if it is in the middle of something, it asks you.
+- **To remove it**, use the same program, or `sudo apt remove cotejo`. **Your library stays** in `~/.local/share/cotejo`, in the folder of each user, and is never touched. If you do not want it any more, delete that folder.
+- To read again the text of bad scans it uses Tesseract, which you install if you want: `sudo apt install tesseract-ocr tesseract-ocr-por`.
+
+In Fedora, Arch and others, run it from the source.
+
 ### From the source, on Windows or Linux
 
 You need [uv](https://docs.astral.sh/uv/), for Python, and [bun](https://bun.sh/), for the interface. Download the project and, in its folder, run in PowerShell, on Windows:
@@ -48,7 +65,7 @@ bash start.sh
 
 The first time, the program installs what is missing and builds the interface. Then open http://127.0.0.1:8000/. On Windows, if it does not let the file run, use `powershell -ExecutionPolicy Bypass -File .\start.ps1`.
 
-To open it with one click on Windows, and without a terminal, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`. A window flashes for a moment, and then Cotejo opens in the browser. Closing the tab does not close it: use the power button at the top right. If something goes wrong, `data\logs\cotejo.log` says what; it has nothing of what you read or wrote. With the installer, it is in the folder of the library.
+To open it with one click on Windows, and without a terminal, make a shortcut to `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<project folder>\abrir.ps1"`. A window flashes for a moment, and then Cotejo opens in the browser. Closing the tab does not close it: use the power button at the top right. If something goes wrong, `data\logs\cotejo.log` says what; it has nothing of what you read or wrote. With the installer or the package, it is in the folder of the library.
 
 The library starts empty and is kept in `data\meu_acervo.db`. To use another: `.\start.ps1 -DbName other.db`, or `bash start.sh other.db`. When a new version changes the format of the database, a copy of the old one goes first to `data\backups`. An older version refuses to open a library that a newer one has already opened, and leaves it as it is.
 
@@ -94,6 +111,6 @@ cd frontend; bun run lang                    # every text of the interface has i
 cd frontend; bun run dev                     # interface on port 5173, with the server open on 8000
 ```
 
-A new version: change its number in `backend/app/version.py` and in the three files that `tests/test_version.py` names, and push a tag such as `v1.1.0`. GitHub tests it, builds the installer, tries it on a clean computer and leaves a draft among the releases, to be read and published by hand.
+A new version: change its number in `backend/app/version.py` and in the three files that `tests/test_version.py` names, and push a tag such as `v1.1.0`. GitHub tests it, builds the installer and the package, tries both on clean systems and leaves a draft among the releases, to be read and published by hand.
 
 How the code is organised is in [CLAUDE.md](CLAUDE.md).

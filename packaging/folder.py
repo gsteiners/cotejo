@@ -1,9 +1,11 @@
-"""Makes the folder that the installer carries: a Python of its own, the code as it is, the interface and the licences. Built by `bun run build` before it:
+"""Makes the folder that the packages carry: a Python of its own, the code as it is, the interface and the licences. Needs `bun run build` before it:
 
     uv run --no-project python packaging/folder.py build/Cotejo
 
 - Only what git knows goes in it, and so never `data/` nor what else there is beside the code.
-- The Python is that of python.org, which is signed, from its package in NuGet (`PYTHON`). `--python` takes one that is already in this computer.
+- It is made for the system where it runs: `cotejo.iss` packs that of Windows, and `deb.py` that of Linux.
+- The Python of Windows is that of python.org, which is signed, from its package in NuGet. That of Linux is the one of uv, which has inside what others
+  take from the system, and so serves in any distribution. `--python` takes one that is already in this computer.
 - The libraries are those of `uv.lock`, by their digests. Those of `LEFT_OUT` are half of the size, and nothing here asks for them: after PyMuPDF changes
   its version, see what it brings (`uv tree`) and run all the tests in the folder (`--all-tests`).
 - All is compiled here, or the first opening takes 10 seconds, and not by the time of each file, which an installer may change.
@@ -29,15 +31,23 @@ from typing import Dict, Iterator, List, Tuple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app.system import INSTALLED  # noqa: E402
+from app.system import INSTALLED, WINDOWS  # noqa: E402
 from app.version import VERSION  # noqa: E402
 
 PYTHON = "3.14.11"
 PYTHON_SHA512 = "c2e960c7b0befb50d5b10687731d870ecdd690959fd0ae23613876312fe59a03d7d1c87fa6de15152e585760a732ae732d0fd15236e9c2f654794a2805a4b739"
-# What only serves to develop, or to draw windows. Names in the Python, then in its `Lib` and in its `DLLs`.
+SHORT = PYTHON.rpartition(".")[0]
+# Where the modules of the Python are, and those of them that are compiled.
+LIB, COMPILED = ("Lib", "DLLs") if WINDOWS else (f"lib/python{SHORT}", f"lib/python{SHORT}/lib-dynload")
+# What only serves to develop, to draw windows or to write in a terminal.
 NOT_COPIED = ("Doc", "include", "libs", "Scripts", "tcl", "Tools", "NEWS.txt")
-NOT_IN_LIB = ("site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "venv", "pydoc_data", "__pycache__")
-NOT_IN_DLLS = ("_test*", "_ctypes_test*", "_tkinter*", "tcl*", "tk*", "*.ico", "*.pdb")
+NOT_IN_LIB = ("site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "venv", "pydoc_data", "__pycache__", f"config-{SHORT}-x86_64-linux-gnu", "EXTERNALLY-MANAGED")
+NOT_IN_COMPILED = ("_test*", "_ctypes_test*", "_tkinter*", "tcl*", "tk*", "*.ico", "*.pdb", "_curses*", "readline*", "_xxtest*", "xxsubtype*")
+ONLY_LINUX = {".": ("bin", "lib"), "bin": ("python3", f"python{SHORT}"), "lib": (f"python{SHORT}",)}  # the rest there is for the same
+PLACE = "/opt/cotejo"  # where the package of Linux puts the folder
+# What every distribution has, and since which version: that of PyMuPDF, which asks for the newest. `deb.py` says the same to the system.
+OF_LINUX = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "libutil.so.1", "librt.so.1", "ld-linux-x86-64.so.2", "libstdc++.so.6", "libgcc_s.so.1", "libz.so.1"}
+NEWEST = {"GLIBC": (2, 28), "GLIBCXX": (3, 4, 25), "CXXABI": (1, 3, 11), "GCC": (8, 0, 0)}  # those of Debian 10
 # The models that read a page, which PyMuPDF brings and we do not use, with what only they need; and what only serves `uvicorn --reload`.
 LEFT_OUT = ("pymupdf-layout", "pymupdf4llm", "onnxruntime", "flatbuffers", "protobuf", "packaging", "networkx", "tabulate", "watchfiles")
 LEFT_OUT_INSIDE = ("pymupdf4llm", "pymupdf/layout", "pymupdf/mupdf-devel")  # the same, that PyMuPDF has in its own package
@@ -50,7 +60,10 @@ def run(*args: object, **more) -> str:
 
 
 def fetched(into: Path) -> Path:
-    """The Python of NuGet, once its digest is the one that we know."""
+    """The Python of NuGet, once its digest is the one that we know, or that of uv, which checks it."""
+    if not WINDOWS:
+        run("uv", "python", "install", "--quiet", "--no-bin", "--install-dir", into, PYTHON)
+        return next(p for p in into.glob(f"cpython-{PYTHON}*") if not p.is_symlink())
     with urllib.request.urlopen(f"https://api.nuget.org/v3-flatcontainer/python/{PYTHON}/python.{PYTHON}.nupkg", timeout=60) as r:
         raw = r.read()
     if hashlib.sha512(raw).hexdigest() != PYTHON_SHA512:
@@ -62,18 +75,25 @@ def fetched(into: Path) -> Path:
 def copy_python(source: Path, to: Path) -> Path:
     def left(folder: str, names: List[str]) -> List[str]:
         at = Path(folder)
+        if not WINDOWS and (only := ONLY_LINUX.get(at.relative_to(source).as_posix())):
+            return [n for n in names if n not in only]
         if at == source:
             return [n for n in names if n in NOT_COPIED]
-        if at == source / "Lib":
+        if at == source / LIB:
             return [n for n in names if n in NOT_IN_LIB]
-        return shutil.ignore_patterns("__pycache__", *(NOT_IN_DLLS if at == source / "DLLs" else ()))(folder, names)  # type: ignore[return-value]
+        return shutil.ignore_patterns("__pycache__", *(NOT_IN_COMPILED if at == source / COMPILED else ()))(folder, names)  # type: ignore[return-value]
 
-    shutil.copytree(source, to, ignore=left)
-    return to / "python.exe"
+    shutil.copytree(source, to, ignore=left, symlinks=True)
+    if WINDOWS:
+        return to / "python.exe"
+    shutil.copyfile(to / LIB / "LICENSE.txt", to / "LICENSE.txt")
+    for said in (to / LIB).glob("_sysconfig*"):  # uv writes there where it put it
+        said.write_text(said.read_text("utf-8").replace(str(source), f"{PLACE}/python"), "utf-8")
+    return to / "bin" / f"python{SHORT}"
 
 
-def add_libraries(python: Path, work: Path) -> Path:
-    site = python.parent / "Lib" / "site-packages"
+def add_libraries(python: Path, lib: Path, work: Path) -> Path:
+    site = lib / "site-packages"
     wanted = work / "requirements.txt"
     out = [a for name in LEFT_OUT for a in ("--no-emit-package", name)]
     run("uv", "export", "--frozen", "--no-dev", "--no-emit-project", "--quiet", *out, "--output-file", wanted, cwd=ROOT / "backend")
@@ -97,6 +117,21 @@ def add_runtime(python: Path, site: Path) -> None:
              for name in re.findall(rb"(?i)\b(?:msvcp|vcruntime|concrt|vccorlib|vcomp|mfc)\d+\w*\.dll", f.read_bytes())}
     if missing := sorted(name for name in asked if not (python.parent / name).is_file()):
         sys.exit(f"A new Windows does not have {', '.join(missing)}, and the folder does not bring it")
+
+
+def check_linux(folder: Path) -> None:
+    """Whether the compiled files ask the system only for what every distribution has, and not of a version that is too new."""
+    files = [f for f in folder.rglob("*") if f.is_file() and not f.is_symlink() and f.open("rb").read(4) == b"\x7fELF"]
+    ours = {f.name for f in files}
+    bad = []
+    for f in files:
+        said = run("readelf", "--wide", "--dynamic", "--version-info", f, env={**os.environ, "LC_ALL": "C"})
+        bad += [f"{f.name}: {name}" for name in re.findall(r"\(NEEDED\).*\[(.+)\]", said) if name not in OF_LINUX | ours]
+        needs = said.partition("Version needs section")[2]
+        bad += [f"{f.name}: {kind}_{number}" for kind, number in re.findall(r"Name: (\w+?)_([\d.]+)", needs)
+                if kind in NEWEST and tuple(map(int, number.split("."))) > NEWEST[kind]]
+    if bad:
+        sys.exit("Not every Linux has what the folder asks for:\n" + "\n".join(sorted(set(bad))))
 
 
 def copy_code(to: Path) -> None:
@@ -155,6 +190,10 @@ def write_licences(to: Path, site: Path) -> None:
             "The libraries that go with Cotejo, with the licences of each. That of Python is in python/LICENSE.txt.\n\n"
             f"Letras do quadro, trazidas pelo Excalidraw / Letters of the board, brought by Excalidraw: {fonts}.\n"
             "Comic Shanns: MIT. As outras / the others: SIL Open Font License 1.1, cujo texto está abaixo / whose text is below.\n")
+    if not WINDOWS:
+        head += ("\nO Python é o de python-build-standalone, que traz dentro OpenSSL, SQLite e outras bibliotecas livres. As licenças delas estão em / "
+                 "The Python is that of python-build-standalone, which has inside OpenSSL, SQLite and other free libraries. Their licences are at\n"
+                 "https://github.com/astral-sh/python-build-standalone\n")
     (to / "LICENSES" / "bibliotecas.txt").write_text("\n\n".join([head, *(f"{'=' * 78}\n" + "\n".join(dict.fromkeys(who)) + f"\n{'=' * 78}\n\n{text}" for text, who in of.items())]) + "\n", "utf-8")
 
 
@@ -189,9 +228,9 @@ def tests(folder: Path, python: Path, every: bool) -> None:
 
 
 def main() -> None:
-    args = argparse.ArgumentParser(description="Makes the folder that the installer carries.")
+    args = argparse.ArgumentParser(description="Makes the folder that the packages carry.")
     args.add_argument("folder", type=Path)
-    args.add_argument("--python", type=Path, help="the folder of a Python for Windows, in the place of that of NuGet")
+    args.add_argument("--python", type=Path, help="the folder of a Python for this system, in the place of the one that is fetched")
     args.add_argument("--all-tests", action="store_true")
     asked = args.parse_args()
     to: Path = asked.folder.resolve()
@@ -203,13 +242,13 @@ def main() -> None:
     (to / INSTALLED).touch()  # one that stops halfway may be made again
     with tempfile.TemporaryDirectory() as work:
         python = copy_python(asked.python.resolve() if asked.python else fetched(Path(work)), to / "python")
-        site = add_libraries(python, Path(work))
-        add_runtime(python, site)
+        site = add_libraries(python, to / "python" / LIB, Path(work))
+        add_runtime(python, site) if WINDOWS else check_linux(to)
     copy_code(to)
     write_licences(to, site)
     for old in list(to.rglob("__pycache__")):  # of the steps above, with the place of this computer in them
         shutil.rmtree(old)
-    run(python, "-I", "-B", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", "-s", to, to / "python" / "Lib", to / "backend" / "app")
+    run(python, "-I", "-B", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "unchecked-hash", "-s", to, to / "python" / LIB, to / "backend" / "app")
     tests(to, python, asked.all_tests)
     size = sum(f.stat().st_size for f in to.rglob("*") if f.is_file())
     print(f"{to}: Cotejo {VERSION}, {run(python, '-V').strip()}, {size / 1e6:.0f} MB")
